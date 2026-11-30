@@ -334,6 +334,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("climate.heat-min-weight", 6);
         getConfig().addDefault("climate.tubeteika-factor", 0.5);
         getConfig().addDefault("climate.shelter-cold-factor", 0.5);
+        getConfig().addDefault("buddhism.meditation-cooldown-seconds", 120);
+        getConfig().addDefault("buddhism.karma-per-meditation", 5);
         getConfig().addDefault("mystery.starfall.min-days", 3.0);
         getConfig().addDefault("mystery.starfall.max-days", 30.0);
         getConfig().addDefault("mystery.starfall.active-seconds", 300);
@@ -703,6 +705,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             }
             if (faith == ReligionModule.Faith.CHRISTIANITY) {
                 return religionModule.getChristianRankPrefix(religionModule.getPiety(player));
+            }
+            if (faith == ReligionModule.Faith.BUDDHISM) {
+                return religionModule.getBuddhismRankPrefix(religionModule.getKarma(player));
             }
             if (faith == ReligionModule.Faith.SECULAR) {
                 return religionModule.getSecularRankPrefix(religionModule.getSecularMerit(player));
@@ -1270,7 +1275,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
         String cmd = command.getName().toLowerCase();
         switch (cmd) {
-            case "religion", "church", "prayer" -> {
+            case "religion", "church", "prayer", "meditate" -> {
                 return religionModule.handleCommand(sender, command, args);
             }
             case "sultan" -> {
@@ -3107,12 +3112,18 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
         String msg = event.getMessage();
         if (containsProfanity(msg)) {
-            event.setCancelled(true);
-            event.getRecipients().clear();
-            chatMuteUntil.put(player.getUniqueId(), now + 60_000L);
-            Bukkit.getScheduler().runTask(this, () ->
-                    punishSinOrCivil(player, 5, 4.0, "Сквернословие и мат строго запрещены! Мут на 60 сек."));
-            return;
+            ReligionModule.Faith faith = religionModule != null
+                    ? religionModule.getFaith(player)
+                    : ReligionModule.Faith.ISLAM;
+            if (faith == ReligionModule.Faith.ISLAM || faith == ReligionModule.Faith.CHRISTIANITY) {
+                event.setCancelled(true);
+                event.getRecipients().clear();
+                chatMuteUntil.put(player.getUniqueId(), now + 60_000L);
+                Bukkit.getScheduler().runTask(this, () ->
+                        punishSinOrCivil(player, 5, 4.0, "Сквернословие и мат запрещены на этом пути! Мут на 60 сек."));
+                return;
+            }
+            // Нейтральные, буддисты и светские могут говорить свободно — без мута и штрафа.
         }
 
         String prefix = cachedDisplayPrefix.getOrDefault(player.getUniqueId(), "§7[Путник] §f");

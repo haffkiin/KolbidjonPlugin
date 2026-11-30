@@ -68,6 +68,10 @@ commands:
     description: Выбрать религию/путь (с испытаниями) или посмотреть ранг
     usage: /religion [status|items|priest|redeem]
     aliases: [религия, вера]
+  meditate:
+    description: Медитация буддийского пути (Карма и Регенерация)
+    usage: /meditate
+    aliases: [медитация, созерцание]
   church:
     description: Установить/удалить зону Церкви (для OP)
     usage: /church [remove]

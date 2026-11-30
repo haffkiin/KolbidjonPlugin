@@ -675,7 +675,7 @@ public class SultanateModule implements Listener {
             player.sendMessage("§7Границы: §fрадиус " + Math.round(getCityRadius()) + " §7| §fвысота ±" + Math.round(getCityHeight()));
             player.sendMessage("§7Привязка складов (смотреть на сундук): §f/sultan setbarn §7| §f/sultan settreasury");
             player.sendMessage("§7Наём: §f/sultan hire <имя> <farmer|worker|trader|janissary>");
-            player.sendMessage("§7Захват деревни: §f/sultan claim §7| Смена веры города: §f/sultan religion <islam|christianity|secular>");
+            player.sendMessage("§7Захват деревни: §f/sultan claim §7| Смена веры города: §f/sultan religion <islam|christianity|buddhism|secular>");
             player.sendMessage("§8§m----------------------------------------");
             return true;
         }
@@ -859,7 +859,7 @@ public class SultanateModule implements Listener {
                     return true;
                 }
                 if (args.length < 2) {
-                    player.sendMessage("§eИспользование: §f/sultan religion <islam|christianity|secular>");
+                    player.sendMessage("§eИспользование: §f/sultan religion <islam|christianity|buddhism|secular>");
                     return true;
                 }
                 ReligionModule rm = plugin.getReligionModule();

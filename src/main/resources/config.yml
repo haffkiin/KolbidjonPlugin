@@ -50,6 +50,10 @@ climate:
   # Крыша над головой снижает прирост холода, но не отменяет его.
   shelter-cold-factor: 0.5
 
+buddhism:
+  meditation-cooldown-seconds: 120
+  karma-per-meditation: 5
+
 mystery:
   starfall:
     # Пауза между звёздными падениями в игровых сутках (1 сутки = 20 минут).
