@@ -551,7 +551,7 @@ public class ReligionModule implements Listener {
                     return true;
                 }
                 if (args.length > 0 && (args[0].equalsIgnoreCase("priest") || args[0].equalsIgnoreCase("священник"))) {
-                    if (args.length > 1 && args[1].equalsIgnoreCase("spawn") && player.isOp()) {
+                    if (args.length > 1 && args[1].equalsIgnoreCase("spawn") && player.hasPermission("kolbidjon.admin")) {
                         plugin.getNpcAiModule().spawnPriestAt(player.getLocation());
                         player.sendMessage("§e[Церковь] §aОтец Серафим призван!");
                     } else {
@@ -563,7 +563,7 @@ public class ReligionModule implements Listener {
                             player.sendMessage("§f1. Ищи §eСеверную Часовню §fв новых чанках (>160 бл. от спавна).");
                         }
                         player.sendMessage("§f2. Либо соверши §eОбряд Призыва§f: поставь §eКафедру (Аналой)§f, окружи с 4 сторон свечами/факелами и кликни ПКМ книгой (или Евангелием) с §e4 изумрудами§f в инвентаре!");
-                        if (player.isOp()) {
+                        if (player.hasPermission("kolbidjon.admin")) {
                             player.sendMessage("§7(OP: призвать прямо сюда — §f/religion priest spawn§7)");
                         }
                     }
@@ -581,7 +581,7 @@ public class ReligionModule implements Listener {
                 return true;
             }
             case "church" -> {
-                if (!player.isOp()) {
+                if (!player.hasPermission("kolbidjon.admin")) {
                     player.sendMessage("§cКупи Стяг Церкви у Отца Серафима (12 изумрудов, нужно Благочестие ≥ 15) или попроси админа.");
                     return true;
                 }

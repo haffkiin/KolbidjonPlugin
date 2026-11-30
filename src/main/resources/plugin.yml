@@ -88,3 +88,15 @@ commands:
     description: Летопись первооткрывателей и тайных чудес
     usage: /discoveries
     aliases: [открытия, тайны]
+
+permissions:
+  kolbidjon.admin:
+    description: Полный доступ к административным командам KolbidjonPlugin
+    default: op
+  kolbidjon.city.admin:
+    description: Управление любым Султанатом в обход ролей
+    default: op
+  kolbidjon.moderator:
+    description: Модераторские действия (мут, проклятия, зоны)
+    default: op
+

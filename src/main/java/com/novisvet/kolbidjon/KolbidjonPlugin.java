@@ -471,7 +471,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getScheduler().runTaskLater(this, bar::removeAll, 20L * 20);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) {
-                if (!isIslam(p) || isShaitanEnvoy(p) || p.isOp()) {
+                if (!isIslam(p) || isShaitanEnvoy(p) || p.hasPermission("kolbidjon.admin")) {
                     continue;
                 }
                 long lastDone = lastNamazDoneAt.getOrDefault(p.getUniqueId(), 0L);
@@ -1187,7 +1187,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && args[0].equalsIgnoreCase("aitest") && sender.isOp()) {
+        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && args[0].equalsIgnoreCase("aitest") && sender.hasPermission("kolbidjon.admin")) {
             npcAiModule.testConnectionAsync(sender);
             sender.sendMessage("§e[AI Test] Запрос отправлен в OpenCode Go (" + getConfig().getString("ai.model", "deepseek-v4.1-flash") + ")...");
             return true;
@@ -1209,7 +1209,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 return mysteryModule.handleCommand(sender, command, args);
             }
             case "kolbidjon" -> {
-                if (args.length > 0 && player.isOp()) {
+                if (args.length > 0 && player.hasPermission("kolbidjon.admin")) {
                     String sub = args[0].toLowerCase();
                     if (sub.equals("spawn") || sub.equals("призвать")) {
                         spawnKolbidjon(player);
@@ -1384,7 +1384,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 return true;
             }
             case "mosque" -> {
-                if (!player.isOp()) {
+                if (!player.hasPermission("kolbidjon.admin")) {
                     player.sendMessage("§cКупи Знамя Мечети у Колбиджона (/kolbidjon) или попроси администратора.");
                     return true;
                 }
@@ -1436,7 +1436,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     private void handleShaitanCommand(Player player, String[] args) {
         if (args.length > 0 && (args[0].equalsIgnoreCase("shrine") || args[0].equalsIgnoreCase("святилище"))) {
-            if (args.length > 1 && args[1].equalsIgnoreCase("here") && player.isOp()) {
+            if (args.length > 1 && args[1].equalsIgnoreCase("here") && player.hasPermission("kolbidjon.admin")) {
                 structureModule.buildApostateShrine(player.getLocation());
                 player.sendMessage("§4Святилище Отступника построено!");
                 return;
@@ -2413,7 +2413,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             return;
         }
         Block block = loc.getBlock();
-        if (isHolderGameGenerated(holder, block) && !player.isOp()) {
+        if (isHolderGameGenerated(holder, block) && !player.hasPermission("kolbidjon.admin")) {
             event.setCancelled(true);
             punishSinOrCivil(player, 10, 6.0, "Нельзя открывать сундуки, созданные игрой! Открывать можно только сундуки игроков.");
             Bukkit.broadcastMessage("§c[Закон] §e" + player.getName() + " §fпопытался вскрыть игровой сундук и был жестоко наказан!");
@@ -2451,7 +2451,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             saveMosques();
             player.sendMessage("§e[Мечеть] §fЗона Мечети снята.");
         }
-        if (player.isOp()) {
+        if (player.hasPermission("kolbidjon.admin")) {
             return;
         }
         if (isGameGeneratedLootChest(block)) {
@@ -2778,7 +2778,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private void checkHaramInHands(Player player) {
-        if (player.isOp() || !isIslam(player)) {
+        if (player.hasPermission("kolbidjon.admin") || !isIslam(player)) {
             return;
         }
         ItemStack main = player.getInventory().getItemInMainHand();

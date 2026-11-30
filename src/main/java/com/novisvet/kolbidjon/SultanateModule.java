@@ -184,7 +184,7 @@ public class SultanateModule implements Listener {
     }
 
     private boolean canCommandCity(Player p, String cityId) {
-        if (p.isOp()) return true;
+        if (p.hasPermission("kolbidjon.city.admin")) return true;
         String role = getPlayerRole(p, cityId);
         return role.equals("SULTAN") || role.equals("VIZIER") || role.equals("AGA");
     }
@@ -671,7 +671,7 @@ public class SultanateModule implements Listener {
                     player.sendMessage("§b[Магистр Тарик] §fЯ уже неподалёку! Напиши «Тарик, ...» или нажми Shift+ПКМ по мне.");
                     return true;
                 }
-                if (!player.isOp()) {
+                if (!player.hasPermission("kolbidjon.admin")) {
                     if (!player.getInventory().contains(Material.EMERALD, 8)) {
                         player.sendMessage("§cЧтобы пригласить нового Советника, нужно §e8 изумрудов§c.");
                         return true;
@@ -820,7 +820,7 @@ public class SultanateModule implements Listener {
             }
             case "raid", "набег" -> {
                 String cityId = getPlayerCity(player);
-                if (cityId == null || !player.isOp()) return true;
+                if (cityId == null || !player.hasPermission("kolbidjon.admin")) return true;
                 Location c = getCityLocation(cityId, "center");
                 if (c != null) triggerRaid(cityId, c);
                 return true;
