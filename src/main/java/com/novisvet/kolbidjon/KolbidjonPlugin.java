@@ -99,6 +99,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private NamespacedKey playerPlacedKey;
     private NamespacedKey haramVillagerKey;
     private NamespacedKey shaitanKey;
+    private NamespacedKey faithGraceKey;
 
     private final Map<UUID, Long> duaCooldown = new HashMap<>();
     private final Map<UUID, Long> bismillahBuffUntil = new HashMap<>();
@@ -151,6 +152,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
     public boolean isIslam(Player p) { return religionModule == null || religionModule.getFaith(p) == ReligionModule.Faith.ISLAM; }
     public int getIman(Player p) { return getInt(p, imanKey); }
+    public boolean isInFaithGrace(Player p) {
+        if (religionModule == null || religionModule.hasChosenFaith(p)) return false;
+        long until = p.getPersistentDataContainer().getOrDefault(faithGraceKey, PersistentDataType.LONG, 0L);
+        return until > System.currentTimeMillis();
+    }
     private boolean isProtectedVillager(Villager v) {
         return v.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE) ||
                 (structureModule != null && structureModule.isApostate(v)) ||
@@ -291,6 +297,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         playerPlacedKey = new NamespacedKey(this, "player_placed");
         haramVillagerKey = new NamespacedKey(this, "haram_villager");
         shaitanKey = new NamespacedKey(this, "shaitan_mob");
+        faithGraceKey = new NamespacedKey(this, "faith_grace_until");
 
         saveDefaultConfig();
         loadMosques();
@@ -341,7 +348,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
                 int iman = getInt(player, imanKey);
                 // Faith decay: cannot just earn Iman once and chill
-                if (iman > 0) {
+                if (!isInFaithGrace(player) && iman > 0) {
                     long lastFaith = lastFaithActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
                     long graceMs = iman >= 50 ? 420_000L : 600_000L; // 7 min for high Iman, 10 min otherwise
                     long lastDecay = lastImanDecayAt.getOrDefault(player.getUniqueId(), 0L);
@@ -460,7 +467,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         BossBar bar = Bukkit.createBossBar("§6✦ АЗАН! Время Намаза — у вас 90 сек на /namaz ✦", BarColor.YELLOW, BarStyle.SOLID);
         long azanStart = System.currentTimeMillis();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (!isIslam(p)) {
+            if (!isIslam(p) || isInFaithGrace(p)) {
                 continue;
             }
             bar.addPlayer(p);
@@ -471,7 +478,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getScheduler().runTaskLater(this, bar::removeAll, 20L * 20);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) {
-                if (!isIslam(p) || isShaitanEnvoy(p) || p.hasPermission("kolbidjon.admin")) {
+                if (!isIslam(p) || isShaitanEnvoy(p) || p.hasPermission("kolbidjon.admin") || isInFaithGrace(p)) {
                     continue;
                 }
                 long lastDone = lastNamazDoneAt.getOrDefault(p.getUniqueId(), 0L);
@@ -2117,11 +2124,19 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Player player = event.getPlayer();
         updatePlayerRankDisplay(player);
         upgradePlayerBooks(player);
+        if (!player.getPersistentDataContainer().has(faithGraceKey, PersistentDataType.LONG)) {
+            long minutes = Math.max(0L, getConfig().getLong("religion.new-player-grace-minutes", 30L));
+            player.getPersistentDataContainer().set(faithGraceKey, PersistentDataType.LONG,
+                    System.currentTimeMillis() + minutes * 60_000L);
+        }
         if (!player.getPersistentDataContainer().has(receivedQuranKey, PersistentDataType.BYTE)) {
             player.getPersistentDataContainer().set(receivedQuranKey, PersistentDataType.BYTE, (byte) 1);
             player.getInventory().addItem(createQuranBook());
             player.getInventory().addItem(createArabicGuideBook());
             player.sendMessage("§6§l[Салам Алейкум!] §fДобро пожаловать! Открой гид: §e/guide§f, выбери веру: §e/religion§f, и исследуй мир — тебя ждут тайны (§b/discoveries§f)!");
+            if (isInFaithGrace(player)) {
+                player.sendMessage("§7Первые 30 минут путь не выбран: азан и угасание Имана не штрафуют. Выбери путь через §e/religion§7.");
+            }
         }
     }
 

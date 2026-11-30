@@ -169,6 +169,10 @@ public class ReligionModule implements Listener {
         return Faith.fromString(raw);
     }
 
+    public boolean hasChosenFaith(Player player) {
+        return player.getPersistentDataContainer().has(faithChosenKey, PersistentDataType.BYTE);
+    }
+
     public void setFaith(Player player, Faith faith) {
         player.getPersistentDataContainer().set(faithKey, PersistentDataType.STRING, faith.name());
         lastPathActionAt.put(player.getUniqueId(), System.currentTimeMillis());
