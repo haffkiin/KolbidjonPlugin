@@ -177,11 +177,20 @@ public class ClimateArmorModule implements Listener {
                 boolean inSky = b.getLightFromSky() >= 14;
                 boolean safeZone = plugin.isInMosque(player.getLocation()) || plugin.getReligionModule().isInChurch(player.getLocation());
                 boolean wearingTubeteika = "tubeteika".equals(plugin.getSpecialTag(player.getInventory().getHelmet()));
+                double heatTemperature = plugin.getConfig().getDouble("climate.heat-temperature", 1.5);
+                int heatMinWeight = Math.max(1, plugin.getConfig().getInt("climate.heat-min-weight", 6));
+                double coldTemperature = plugin.getConfig().getDouble("climate.cold-temperature", 0.15);
+                int coldAltitude = plugin.getConfig().getInt("climate.cold-altitude", 145);
+                double tubeteikaFactor = Math.max(0.1, Math.min(1.0, plugin.getConfig().getDouble("climate.tubeteika-factor", 0.5)));
+                double shelterFactor = Math.max(0.1, Math.min(1.0, plugin.getConfig().getDouble("climate.shelter-cold-factor", 0.5)));
 
                 // 3. Desert / Savanna Heat
                 int heat = heatLevel.getOrDefault(player.getUniqueId(), 0);
-                if (!player.isInWater() && temp >= 1.5 && daytime && inSky && !safeZone && weight >= 6 && !wearingTubeteika) {
+                if (!player.isInWater() && temp >= heatTemperature && daytime && inSky && !safeZone && weight >= heatMinWeight) {
                     int gain = weight >= 10 ? 11 : 7;
+                    if (wearingTubeteika) {
+                        gain = Math.max(1, (int) Math.round(gain * tubeteikaFactor));
+                    }
                     if (secularVeteran) {
                         gain = Math.max(1, (gain * 7) / 10);
                     }
@@ -199,14 +208,18 @@ public class ClimateArmorModule implements Listener {
                     heatLevel.put(player.getUniqueId(), Math.max(0, heat - 14));
                 }
 
-                // 4. Winter / Cold Biomes & High Peaks (balanced: not overly brutal, warms easily near fire/indoors/leather)
+                // 4. Winter / Cold Biomes & High Peaks (roof helps, but does not fully replace fire/leather)
                 int cold = coldLevel.getOrDefault(player.getUniqueId(), 0);
                 int warmth = getLeatherWarmthCount(player);
-                boolean freezingBiome = temp <= 0.15 || player.getLocation().getY() >= 145;
-                boolean warmed = safeZone || warmth >= 2 || isNearHeatSource(b) || (!inSky && !player.isInWater());
+                boolean freezingBiome = temp <= coldTemperature || player.getLocation().getY() >= coldAltitude;
+                boolean warmed = safeZone || warmth >= 2 || isNearHeatSource(b);
+                boolean sheltered = !inSky && !player.isInWater();
 
                 if (w.getEnvironment() == World.Environment.NORMAL && freezingBiome && !warmed) {
                     int coldGain = player.isInWater() ? 16 : (warmth == 1 ? 3 : 6);
+                    if (sheltered) {
+                        coldGain = Math.max(1, (int) Math.round(coldGain * shelterFactor));
+                    }
                     cold = Math.min(100, cold + coldGain);
                     coldLevel.put(player.getUniqueId(), cold);
                     if (cold >= 55) {

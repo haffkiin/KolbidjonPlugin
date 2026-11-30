@@ -58,6 +58,7 @@ import java.util.UUID;
 public class ReligionModule implements Listener {
 
     public enum Faith {
+        NONE("§7Путь не выбран"),
         ISLAM("§2Ислам (Строгий)"),
         CHRISTIANITY("§eХристианство (Путь Милосердия и Поста)"),
         SECULAR("§7Светский путь (Путь Воли и Меча)");
@@ -73,10 +74,11 @@ public class ReligionModule implements Listener {
         }
 
         public static Faith fromString(String s) {
-            if (s == null) return ISLAM;
+            if (s == null) return NONE;
             return switch (s.toUpperCase()) {
+                case "NONE", "НЕТ", "НЕ ВЫБРАН", "НЕВЫБРАН" -> NONE;
                 case "CHRISTIANITY", "CHRISTIAN", "ХРИСТИАНСТВО" -> CHRISTIANITY;
-                case "SECULAR", "NONE", "СВЕТСКИЙ", "НЕТ" -> SECULAR;
+                case "SECULAR", "СВЕТСКИЙ" -> SECULAR;
                 default -> ISLAM;
             };
         }
@@ -171,6 +173,14 @@ public class ReligionModule implements Listener {
 
     public boolean hasChosenFaith(Player player) {
         return player.getPersistentDataContainer().has(faithChosenKey, PersistentDataType.BYTE);
+    }
+
+    public void migrateLegacyFaith(Player player) {
+        if (hasChosenFaith(player)) return;
+        if (!player.hasPlayedBefore()) return;
+        if (getFaith(player) != Faith.NONE) return;
+        setFaith(player, Faith.ISLAM);
+        player.getPersistentDataContainer().set(faithChosenKey, PersistentDataType.BYTE, (byte) 1);
     }
 
     public void setFaith(Player player, Faith faith) {
@@ -513,6 +523,22 @@ public class ReligionModule implements Listener {
 
     public void sendPathStatus(Player player) {
         Faith faith = getFaith(player);
+        if (faith == Faith.NONE) {
+            long deadline = plugin.getFaithDecisionDeadline(player);
+            long left = deadline - System.currentTimeMillis();
+            player.sendMessage("§8§m----------------------------------------");
+            player.sendMessage("§7§lПуть не выбран");
+            player.sendMessage("§fТы пока нейтрален: азан, угасание Имана и харам не действуют.");
+            if (left > 0) {
+                player.sendMessage("§eНа размышление осталось: §f" + formatDuration(left) + " §7(3 игровых дня).");
+            } else {
+                player.sendMessage("§7Время на размышление истекло, но это не штраф — выбор всегда открыт.");
+            }
+            player.sendMessage("§2Ислам§7 · §eХристианство§7 · §fСветский путь");
+            player.sendMessage("§e/religion§7 — открыть выбор. Испытания входа остаются прежними.");
+            player.sendMessage("§8§m----------------------------------------");
+            return;
+        }
         if (faith == Faith.CHRISTIANITY) {
             int piety = getPiety(player);
             player.sendMessage("§8§m----------------------------------------");
@@ -539,6 +565,16 @@ public class ReligionModule implements Listener {
         } else {
             player.performCommand("halal");
         }
+    }
+
+    private String formatDuration(long ms) {
+        long totalMinutes = Math.max(0L, ms) / 60_000L;
+        long days = totalMinutes / (60L * 24L);
+        long hours = (totalMinutes / 60L) % 24L;
+        long minutes = totalMinutes % 60L;
+        if (days > 0) return days + " дн. " + hours + " ч.";
+        if (hours > 0) return hours + " ч. " + minutes + " мин.";
+        return minutes + " мин.";
     }
 
     public boolean handleCommand(CommandSender sender, Command command, String[] args) {
@@ -803,6 +839,7 @@ public class ReligionModule implements Listener {
 
         Faith cur = getFaith(player);
         String rankSummary = switch (cur) {
+            case NONE -> "путь не выбран";
             case ISLAM -> "Иман: " + plugin.getIman(player);
             case CHRISTIANITY -> getChristianRankTitle(getPiety(player)) + " (" + getPiety(player) + ")";
             case SECULAR -> getSecularRankTitle(getSecularMerit(player)) + " (" + getSecularMerit(player) + ")";
@@ -946,6 +983,7 @@ public class ReligionModule implements Listener {
         }
 
         List<String> missing = switch (target) {
+            case NONE -> List.of();
             case ISLAM -> checkIslamInitiationMissing(player);
             case CHRISTIANITY -> checkChristianInitiationMissing(player);
             case SECULAR -> checkSecularInitiationMissing(player);

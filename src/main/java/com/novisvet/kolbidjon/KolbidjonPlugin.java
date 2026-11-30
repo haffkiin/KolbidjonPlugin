@@ -160,6 +160,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         long until = p.getPersistentDataContainer().getOrDefault(faithGraceKey, PersistentDataType.LONG, 0L);
         return until > System.currentTimeMillis();
     }
+
+    public long getFaithDecisionDeadline(Player p) {
+        return p.getPersistentDataContainer().getOrDefault(faithGraceKey, PersistentDataType.LONG, 0L);
+    }
     private boolean isProtectedVillager(Villager v) {
         return v.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE) ||
                 (structureModule != null && structureModule.isApostate(v)) ||
@@ -323,6 +327,13 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.max-trader-income", 3);
         getConfig().addDefault("sultanate.prosperity-merit", false);
         getConfig().addDefault("religion.new-player-grace-minutes", 30L);
+        getConfig().addDefault("religion.neutral-days", 3L);
+        getConfig().addDefault("climate.heat-temperature", 1.5);
+        getConfig().addDefault("climate.cold-temperature", 0.15);
+        getConfig().addDefault("climate.cold-altitude", 145);
+        getConfig().addDefault("climate.heat-min-weight", 6);
+        getConfig().addDefault("climate.tubeteika-factor", 0.5);
+        getConfig().addDefault("climate.shelter-cold-factor", 0.5);
         getConfig().addDefault("mystery.starfall.min-days", 3.0);
         getConfig().addDefault("mystery.starfall.max-days", 30.0);
         getConfig().addDefault("mystery.starfall.active-seconds", 300);
@@ -687,6 +698,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private String getDisplayPrefix(Player player, int iman) {
         if (religionModule != null) {
             ReligionModule.Faith faith = religionModule.getFaith(player);
+            if (faith == ReligionModule.Faith.NONE) {
+                return "§7[Путь не выбран] §f";
+            }
             if (faith == ReligionModule.Faith.CHRISTIANITY) {
                 return religionModule.getChristianRankPrefix(religionModule.getPiety(player));
             }
@@ -2172,20 +2186,29 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        if (religionModule != null && !player.getPersistentDataContainer().has(faithGraceKey, PersistentDataType.LONG)) {
+            religionModule.migrateLegacyFaith(player);
+        }
         updatePlayerRankDisplay(player);
         upgradePlayerBooks(player);
         if (!player.getPersistentDataContainer().has(faithGraceKey, PersistentDataType.LONG)) {
-            long minutes = Math.max(0L, getConfig().getLong("religion.new-player-grace-minutes", 30L));
+            long days = Math.max(1L, getConfig().getLong("religion.neutral-days", 3L));
             player.getPersistentDataContainer().set(faithGraceKey, PersistentDataType.LONG,
-                    System.currentTimeMillis() + minutes * 60_000L);
+                    System.currentTimeMillis() + days * 1_200_000L);
+        }
+        if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.NONE) {
+            long deadline = getFaithDecisionDeadline(player);
+            if (deadline > 0L && System.currentTimeMillis() > deadline) {
+                player.sendMessage("§e[Путь] §fВремя на размышление истекло, но путь всё ещё не выбран. Это не штраф: выбери §e/religion§f, когда решишь.");
+            }
         }
         if (!player.getPersistentDataContainer().has(receivedQuranKey, PersistentDataType.BYTE)) {
             player.getPersistentDataContainer().set(receivedQuranKey, PersistentDataType.BYTE, (byte) 1);
             player.getInventory().addItem(createQuranBook());
             player.getInventory().addItem(createArabicGuideBook());
             player.sendMessage("§6§l[Салам Алейкум!] §fДобро пожаловать! Открой гид: §e/guide§f, выбери веру: §e/religion§f, и исследуй мир — тебя ждут тайны (§b/discoveries§f)!");
-            if (isInFaithGrace(player)) {
-                player.sendMessage("§7Первые 30 минут путь не выбран: азан и угасание Имана не штрафуют. Выбери путь через §e/religion§7.");
+            if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.NONE) {
+                player.sendMessage("§7Первые §e3 игровых дня§7 — время подумать. Азан, угасание и харам пока не действуют: выбери путь через §e/religion§7.");
             }
         }
     }
