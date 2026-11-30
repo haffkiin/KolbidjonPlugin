@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class NpcAiModule implements Listener {
 
@@ -81,6 +82,7 @@ public class NpcAiModule implements Listener {
     private final Map<String, Deque<ChatTurn>> histories = new ConcurrentHashMap<>();
     private final Map<UUID, Long> aiCooldown = new ConcurrentHashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger activeRequests = new AtomicInteger();
 
     public NpcAiModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
@@ -416,10 +418,21 @@ public class NpcAiModule implements Listener {
             return;
         }
 
-        String apiKey = plugin.getConfig().getString("ai.api_key", "");
+        String apiKey = System.getenv("KOLBIDJON_AI_KEY");
+        if (apiKey == null || apiKey.isBlank()) {
+            apiKey = plugin.getConfig().getString("ai.api_key", "");
+        }
         if (apiKey == null || apiKey.isBlank()) {
             inFlight.remove(player.getUniqueId());
-            player.sendMessage("§c[ИИ] Ключ API не задан в config.yml (ai.api_key).");
+            player.sendMessage("§c[ИИ] Ключ API не задан: переменная KOLBIDJON_AI_KEY или ai.api_key в config.yml.");
+            return;
+        }
+
+        int maxConcurrent = Math.max(1, plugin.getConfig().getInt("ai.max_concurrent", 2));
+        if (activeRequests.incrementAndGet() > maxConcurrent) {
+            activeRequests.decrementAndGet();
+            inFlight.remove(player.getUniqueId());
+            player.sendMessage("§7[" + targetDisplayName + "] Слишком много разговоров одновременно. Попробуй чуть позже.");
             return;
         }
 
@@ -450,7 +463,7 @@ public class NpcAiModule implements Listener {
         }
 
         String cappedUserMsg = msg.length() > 260 ? msg.substring(0, 260) : msg;
-        int maxTokens = Math.max(340, plugin.getConfig().getInt("ai.max_tokens", 340));
+        int maxTokens = Math.min(500, Math.max(120, plugin.getConfig().getInt("ai.max_tokens", 220)));
         String payload = buildChatJsonPayload(
                 plugin.getConfig().getString("ai.model", "deepseek-v4.1-flash"),
                 systemPrompt,
@@ -481,6 +494,7 @@ public class NpcAiModule implements Listener {
                     .build();
         } catch (IllegalArgumentException badUri) {
             inFlight.remove(player.getUniqueId());
+            activeRequests.decrementAndGet();
             plugin.getLogger().warning("Invalid AI endpoint URI: " + endpoint + " (" + badUri.getMessage() + ")");
             player.sendMessage(finalPersona.getColor() + "[" + finalName + "] §7*задумался* (некорректный ai.endpoint в config.yml).");
             return;
@@ -489,6 +503,7 @@ public class NpcAiModule implements Listener {
         httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .whenComplete((resp, err) -> {
                     Bukkit.getScheduler().runTask(plugin, () -> {
+                        activeRequests.decrementAndGet();
                         inFlight.remove(player.getUniqueId());
                         if (!player.isOnline()) return;
 
@@ -791,6 +806,7 @@ public class NpcAiModule implements Listener {
 
     private static String sanitizeReply(String reply) {
         String s = reply.replaceAll("(?i)\\[\\[?[A-Z_]+\\]?\\]", "")
+                .replaceAll("§.", "")
                 .replace("**", "")
                 .replace("__", "")
                 .replace("`", "")
@@ -808,11 +824,14 @@ public class NpcAiModule implements Listener {
     }
 
     public void testConnectionAsync(org.bukkit.command.CommandSender sender) {
-        String apiKey = plugin.getConfig().getString("ai.api_key", "");
+        String apiKey = System.getenv("KOLBIDJON_AI_KEY");
+        if (apiKey == null || apiKey.isBlank()) {
+            apiKey = plugin.getConfig().getString("ai.api_key", "");
+        }
         String endpoint = plugin.getConfig().getString("ai.endpoint", "https://opencode.ai/zen/go/v1/chat/completions");
         String model = plugin.getConfig().getString("ai.model", "deepseek-v4.1-flash");
         if (apiKey == null || apiKey.isBlank()) {
-            sender.sendMessage("§c[AI Test] ai.api_key пуст в config.yml!");
+            sender.sendMessage("§c[AI Test] ключ пуст: KOLBIDJON_AI_KEY или ai.api_key.");
             return;
         }
         String payload = buildChatJsonPayload(

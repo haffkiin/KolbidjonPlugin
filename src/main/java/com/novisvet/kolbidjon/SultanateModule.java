@@ -164,6 +164,8 @@ public class SultanateModule implements Listener {
         if (cityId == null) cityId = findCityNear(player.getLocation());
         if (cityId == null) return "";
         String name = plugin.getConfig().getString("cities." + cityId + ".name", cityId);
+        name = name.replaceAll("[§\\r\\n]", "").trim();
+        if (name.length() > 40) name = name.substring(0, 40);
         int trust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
         int vassals = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
         String faith = plugin.getConfig().getString("cities." + cityId + ".faith", "ISLAM");

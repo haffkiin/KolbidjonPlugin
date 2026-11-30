@@ -6,6 +6,7 @@ ai:
   timeout_seconds: 15
   cooldown_seconds: 5
   max_tokens: 220
+  max_concurrent: 2
 
 sultanate:
   # Горизонтальный радиус города в блоках. Было жёстко 65.
