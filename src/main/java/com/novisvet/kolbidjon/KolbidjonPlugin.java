@@ -154,6 +154,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
     public boolean isIslam(Player p) { return religionModule == null || religionModule.getFaith(p) == ReligionModule.Faith.ISLAM; }
+    public boolean isUnbound(Player p) {
+        if (!getConfig().getBoolean("freedom.unbound-can-grief", true)) return false;
+        if (religionModule == null) return false;
+        ReligionModule.Faith faith = religionModule.getFaith(p);
+        return faith == ReligionModule.Faith.NONE || faith == ReligionModule.Faith.SECULAR;
+    }
     public int getIman(Player p) { return getInt(p, imanKey); }
     public boolean isInFaithGrace(Player p) {
         if (religionModule == null || religionModule.hasChosenFaith(p)) return false;
@@ -336,6 +342,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("climate.shelter-cold-factor", 0.5);
         getConfig().addDefault("buddhism.meditation-cooldown-seconds", 120);
         getConfig().addDefault("buddhism.karma-per-meditation", 5);
+        getConfig().addDefault("freedom.unbound-can-grief", true);
         getConfig().addDefault("mystery.starfall.min-days", 3.0);
         getConfig().addDefault("mystery.starfall.max-days", 30.0);
         getConfig().addDefault("mystery.starfall.active-seconds", 300);
@@ -2506,7 +2513,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             return;
         }
         Block block = loc.getBlock();
-        if (isHolderGameGenerated(holder, block) && !player.hasPermission("kolbidjon.admin")) {
+        if (isHolderGameGenerated(holder, block) && !player.hasPermission("kolbidjon.admin") && !isUnbound(player)) {
             event.setCancelled(true);
             punishSinOrCivil(player, 10, 6.0, "Нельзя открывать сундуки, созданные игрой! Открывать можно только сундуки игроков.");
             Bukkit.broadcastMessage("§c[Закон] §e" + player.getName() + " §fпопытался вскрыть игровой сундук и был жестоко наказан!");
@@ -2547,7 +2554,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (player.hasPermission("kolbidjon.admin")) {
             return;
         }
-        if (isGameGeneratedLootChest(block)) {
+        if (isGameGeneratedLootChest(block) && !isUnbound(player)) {
             event.setCancelled(true);
             punishSinOrCivil(player, 10, 6.0, "Нельзя ломать сундуки, созданные игрой!");
         }

@@ -54,6 +54,11 @@ buddhism:
   meditation-cooldown-seconds: 120
   karma-per-meditation: 5
 
+freedom:
+  # Нейтральные и светские могут вскрывать и ломать игровые сундуки,
+  # а также открывать Казну/Амбар чужого Султаната.
+  unbound-can-grief: true
+
 mystery:
   starfall:
     # Пауза между звёздными падениями в игровых сутках (1 сутки = 20 минут).
