@@ -638,6 +638,10 @@ public class ReligionModule implements Listener {
             }
             case "prayer" -> {
                 Faith f = getFaith(player);
+                if (f == Faith.NONE) {
+                    player.sendMessage("§7Ты ещё не выбрал путь. Сначала §e/religion§7, потом молитвы и покаяние.");
+                    return true;
+                }
                 if (f == Faith.ISLAM) {
                     player.performCommand("namaz");
                     return true;
