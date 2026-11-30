@@ -96,6 +96,27 @@ public class ClimateArmorModule implements Listener {
             String name = piece.getType().name();
             if (name.startsWith("CHAINMAIL_")) {
                 weight += 1;
+            } else if (name.startsWith("COPPER_")) {
+                weight += 2;
+            } else if (name.startsWith("IRON_") || name.startsWith("GOLDEN_")) {
+                weight += 2;
+            } else if (name.startsWith("DIAMOND_") || name.startsWith("NETHERITE_")) {
+                weight += 3;
+            }
+        }
+        return weight;
+    }
+
+    private int getHeatWeight(Player player) {
+        int weight = 0;
+        for (ItemStack piece : player.getInventory().getArmorContents()) {
+            if (piece == null || piece.getType() == Material.AIR) continue;
+            String tag = plugin.getSpecialTag(piece);
+            if ("swim_trunks".equals(tag) || "tubeteika".equals(tag)) continue;
+            String name = piece.getType().name();
+            if (name.startsWith("COPPER_")) continue;
+            if (name.startsWith("CHAINMAIL_")) {
+                weight += 1;
             } else if (name.startsWith("IRON_") || name.startsWith("GOLDEN_")) {
                 weight += 2;
             } else if (name.startsWith("DIAMOND_") || name.startsWith("NETHERITE_")) {
@@ -186,8 +207,9 @@ public class ClimateArmorModule implements Listener {
 
                 // 3. Desert / Savanna Heat
                 int heat = heatLevel.getOrDefault(player.getUniqueId(), 0);
-                if (!player.isInWater() && temp >= heatTemperature && daytime && inSky && !safeZone && weight >= heatMinWeight) {
-                    int gain = weight >= 10 ? 11 : 7;
+                int heatWeight = getHeatWeight(player);
+                if (!player.isInWater() && temp >= heatTemperature && daytime && inSky && !safeZone && heatWeight >= heatMinWeight) {
+                    int gain = heatWeight >= 10 ? 11 : 7;
                     if (wearingTubeteika) {
                         gain = Math.max(1, (int) Math.round(gain * tubeteikaFactor));
                     }

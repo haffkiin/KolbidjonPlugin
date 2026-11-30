@@ -4,22 +4,22 @@
 
 ## Сборка
 
-Нужны JDK 21+ и API Purpur/Paper 26.2 (`paper-api`).
+Нужны JDK 25 и API Purpur 26.2 (`purpur-api-26.2.jar` + его зависимости: Guava и JetBrains annotations). API 26.2 скомпилирован под class version 69, поэтому JDK 21 его уже не читает.
 
 ```powershell
-$env:PAPER_API = "C:\path\to\paper-api.jar"
+$env:PURPUR_API = "C:\path\to\purpur-api-26.2.jar"
 $root = $PSScriptRoot
 Remove-Item "$root\target\classes" -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$root\target\classes" -Force | Out-Null
 $files = Get-ChildItem "$root\src\main\java" -Recurse -Filter *.java | ForEach-Object { $_.FullName }
-javac -encoding UTF-8 --release 21 -proc:none -cp $env:PAPER_API -d "$root\target\classes" $files
+javac -encoding UTF-8 --release 21 -proc:none -cp "$env:PURPUR_API" -d "$root\target\classes" $files
 Copy-Item "$root\src\main\resources\*" "$root\target\classes\" -Recurse -Force
 Push-Location "$root\target\classes"
 jar --create --file "$root\KolbidjonPlugin.jar" .
 Pop-Location
 ```
 
-Без `$env:PAPER_API` сборка не воспроизводится: в репозитории нет бинарной зависимости.
+Без API и его зависимостей сборка не воспроизводится: в репозитории нет бинарных зависимостей.
 
 ## Деплой
 
