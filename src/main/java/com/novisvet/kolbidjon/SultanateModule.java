@@ -26,9 +26,12 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.block.Action;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -208,6 +211,41 @@ public class SultanateModule implements Listener {
         plugin.getConfig().set("cities." + cityId + "." + path,
                 loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
         plugin.saveConfig();
+    }
+
+    private boolean sameBlock(Location a, Location b) {
+        return a != null && b != null && a.getWorld() != null && b.getWorld() != null
+                && a.getWorld().equals(b.getWorld())
+                && a.getBlockX() == b.getBlockX()
+                && a.getBlockY() == b.getBlockY()
+                && a.getBlockZ() == b.getBlockZ();
+    }
+
+    private boolean isCityStorage(String cityId, Location loc) {
+        return sameBlock(getCityLocation(cityId, "barn"), loc)
+                || sameBlock(getCityLocation(cityId, "treasury"), loc);
+    }
+
+    private String getStorageCity(Location loc) {
+        ConfigurationSection sec = plugin.getConfig().getConfigurationSection("cities");
+        if (sec == null) return null;
+        for (String cityId : sec.getKeys(false)) {
+            if (isCityStorage(cityId, loc)) return cityId;
+        }
+        return null;
+    }
+
+    private boolean isTreasury(String cityId, Location loc) {
+        return sameBlock(getCityLocation(cityId, "treasury"), loc);
+    }
+
+    private boolean canAccessStorage(Player p, String cityId, Location loc) {
+        if (p.hasPermission("kolbidjon.city.admin")) return true;
+        if (!cityId.equals(getPlayerCity(p))) return false;
+        if (isTreasury(cityId, loc)) {
+            return canCommandCity(p, cityId);
+        }
+        return true;
     }
 
     // --- Territory settings ---
@@ -693,6 +731,20 @@ public class SultanateModule implements Listener {
                     player.sendMessage("§cПосмотрите на сундук (в радиусе 6 блоков), чтобы назначить Амбар!");
                     return true;
                 }
+                Location cityCenter = getCityLocation(cityId, "center");
+                if (cityCenter == null || !isWithin(cityCenter, target.getLocation(), getCityRadius(), getCityHeight())) {
+                    player.sendMessage("§cАмбар должен находиться внутри границ вашего Султаната.");
+                    return true;
+                }
+                String storageOwner = getStorageCity(target.getLocation());
+                if (storageOwner != null && !storageOwner.equals(cityId)) {
+                    player.sendMessage("§cЭтот сундук уже принадлежит другому Султанату.");
+                    return true;
+                }
+                if (sameBlock(getCityLocation(cityId, "treasury"), target.getLocation())) {
+                    player.sendMessage("§cЭтот сундук уже назначен Казной. Выберите отдельный сундук.");
+                    return true;
+                }
                 setCityLocation(cityId, "barn", target.getLocation());
                 player.sendMessage("§a[Султанат] §fЭтот сундук назначен §eАмбаром§f (еда и стройматериалы).");
                 return true;
@@ -706,6 +758,20 @@ public class SultanateModule implements Listener {
                 Block target = player.getTargetBlockExact(6);
                 if (target == null || !(target.getState() instanceof Chest)) {
                     player.sendMessage("§cПосмотрите на сундук (в радиусе 6 блоков), чтобы назначить Казну!");
+                    return true;
+                }
+                Location cityCenter = getCityLocation(cityId, "center");
+                if (cityCenter == null || !isWithin(cityCenter, target.getLocation(), getCityRadius(), getCityHeight())) {
+                    player.sendMessage("§cКазна должна находиться внутри границ вашего Султаната.");
+                    return true;
+                }
+                String storageOwner = getStorageCity(target.getLocation());
+                if (storageOwner != null && !storageOwner.equals(cityId)) {
+                    player.sendMessage("§cЭтот сундук уже принадлежит другому Султанату.");
+                    return true;
+                }
+                if (sameBlock(getCityLocation(cityId, "barn"), target.getLocation())) {
+                    player.sendMessage("§cЭтот сундук уже назначен Амбаром. Выберите отдельный сундук.");
                     return true;
                 }
                 setCityLocation(cityId, "treasury", target.getLocation());
@@ -883,6 +949,27 @@ public class SultanateModule implements Listener {
     }
 
     // --- Events: Chat Orders, Block Damage Tracking, Capture Victory ---
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onStorageOpen(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        if (!(event.getClickedBlock().getState() instanceof Chest)) return;
+        Location loc = event.getClickedBlock().getLocation();
+        String cityId = getStorageCity(loc);
+        if (cityId == null) return;
+        if (!canAccessStorage(event.getPlayer(), cityId, loc)) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§c[Султанат] §fЭто склад чужого Султаната.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHopperMove(InventoryMoveItemEvent event) {
+        Location source = event.getSource().getLocation();
+        if (source != null && getStorageCity(source) != null) {
+            event.setCancelled(true);
+        }
+    }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockBreakTrack(BlockBreakEvent event) {
