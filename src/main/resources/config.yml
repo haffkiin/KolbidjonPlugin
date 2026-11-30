@@ -21,6 +21,11 @@ sultanate:
   claim-spacing: 160
   # Радиус, в котором экономика города вообще тикает (не меньше city-radius + 16).
   economy-radius: 160
+  # Экономические предохранители: не больше N данников и N торговцев в доходе за тик.
+  max-vassals: 3
+  max-trader-income: 3
+  # Оставлять ли +1 Доблесть за «процветание» (пассивно, раз в 3 минуты).
+  prosperity-merit: false
 
 mystery:
   starfall:

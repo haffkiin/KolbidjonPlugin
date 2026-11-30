@@ -279,6 +279,18 @@ public class SultanateModule implements Listener {
         return Math.max(getCityRadius() + 16.0, plugin.getConfig().getDouble("sultanate.economy-radius", 160.0));
     }
 
+    private int maxVassals() {
+        return Math.max(0, plugin.getConfig().getInt("sultanate.max-vassals", 3));
+    }
+
+    private int maxTraderIncome() {
+        return Math.max(0, plugin.getConfig().getInt("sultanate.max-trader-income", 3));
+    }
+
+    private boolean prosperityMeritEnabled() {
+        return plugin.getConfig().getBoolean("sultanate.prosperity-merit", false);
+    }
+
     private boolean isWithin(Location center, Location loc, double radius, double height) {
         if (center == null || loc == null || center.getWorld() == null || loc.getWorld() == null) return false;
         if (!center.getWorld().equals(loc.getWorld())) return false;
@@ -475,9 +487,9 @@ public class SultanateModule implements Listener {
             if (fed) {
                 trust = Math.min(100, trust + 2);
                 if (treasury != null && traders > 0 && trust >= 20) {
-                    treasury.getInventory().addItem(new ItemStack(Material.EMERALD, traders));
+                    treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(traders, maxTraderIncome())));
                 }
-                if (trust >= 50 && total >= 3 && plugin.getReligionModule() != null) {
+                if (prosperityMeritEnabled() && trust >= 50 && total >= 3 && plugin.getReligionModule() != null) {
                     long nowSec = System.currentTimeMillis();
                     for (Player online : Bukkit.getOnlinePlayers()) {
                         if (cityId.equals(getPlayerCity(online))
@@ -511,7 +523,7 @@ public class SultanateModule implements Listener {
             // Periodic Raid threat check for wealthy/large cities
             int tributes = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
             if (treasury != null && tributes > 0) {
-                treasury.getInventory().addItem(new ItemStack(Material.EMERALD, tributes * 2));
+                treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(tributes, maxVassals()) * 2));
             }
             if (total >= 5 && random.nextInt(14) == 0) {
                 triggerRaid(cityId, center);
@@ -895,6 +907,11 @@ public class SultanateModule implements Listener {
                 String cityId = getPlayerCity(player);
                 if (cityId == null || !canCommandCity(player, cityId)) {
                     player.sendMessage("§cНужно состоять в руководстве Султаната.");
+                    return true;
+                }
+                int currentVassals = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
+                if (currentVassals >= maxVassals()) {
+                    player.sendMessage("§cДостигнут лимит данников: " + maxVassals() + ". Больше деревень этот Султанат не удержит.");
                     return true;
                 }
                 if (findCityNear(player.getLocation()) != null) {
