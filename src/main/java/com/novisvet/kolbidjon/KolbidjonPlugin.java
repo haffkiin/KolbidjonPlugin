@@ -1,0 +1,3063 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.block.TileState;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.IronGolem;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Monster;
+import org.bukkit.entity.Pig;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Villager;
+import org.bukkit.entity.WitherSkeleton;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
+import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.loot.Lootable;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExecutor {
+
+    private NamespacedKey imanKey;
+    private NamespacedKey halalCountKey;
+    private NamespacedKey haramCountKey;
+    private NamespacedKey sinsCountKey;
+    private NamespacedKey namazCountKey;
+    private NamespacedKey zakatCountKey;
+    private NamespacedKey specialItemKey;
+    private NamespacedKey kolbidjonNpcKey;
+    private NamespacedKey receivedQuranKey;
+    private NamespacedKey playerPlacedKey;
+    private NamespacedKey haramVillagerKey;
+    private NamespacedKey shaitanKey;
+
+    private final Map<UUID, Long> duaCooldown = new HashMap<>();
+    private final Map<UUID, Long> bismillahBuffUntil = new HashMap<>();
+    private final Map<UUID, Long> ladderCooldown = new HashMap<>();
+    private final Map<UUID, Long> quranCooldown = new HashMap<>();
+    private final Map<UUID, Long> saintCooldown = new HashMap<>();
+    private final Map<UUID, Long> namazCooldown = new HashMap<>();
+    private final Map<UUID, Long> tawbaCooldown = new HashMap<>();
+    private final Map<UUID, Long> miskCooldown = new HashMap<>();
+    private final Map<UUID, Long> foodImanCooldown = new HashMap<>();
+    private final Map<UUID, Long> chatMuteUntil = new ConcurrentHashMap<>();
+    private final Map<UUID, String> cachedDisplayPrefix = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> zakatCooldown = new HashMap<>();
+    private final Map<UUID, Long> zamzamCooldown = new HashMap<>();
+    private final Map<UUID, Long> shaitanCooldown = new HashMap<>();
+    private final Map<UUID, Long> shaitanSummonCooldown = new HashMap<>();
+    private final Map<UUID, Long> shaitanCurseCooldown = new HashMap<>();
+    private final Map<UUID, Long> banishCooldown = new HashMap<>();
+    private final Map<UUID, Long> blessAllyCooldown = new HashMap<>();
+    private final Map<UUID, Long> guardianCooldown = new HashMap<>();
+    private final Map<UUID, Long> darkEyeCooldown = new HashMap<>();
+    private final Map<UUID, Long> darkLeapCooldown = new HashMap<>();
+    private final Map<UUID, Long> lastFaithActionAt = new HashMap<>();
+    private final Map<UUID, Long> lastImanDecayAt = new HashMap<>();
+    private final Map<UUID, Long> tasbihClickCooldown = new HashMap<>();
+    private final Map<UUID, Long> tasbihRewardCooldown = new HashMap<>();
+    private final Map<UUID, Long> haramHoldCooldown = new HashMap<>();
+    private final Map<UUID, Long> nitwitConvertCooldown = new HashMap<>();
+    private final Set<UUID> prayingVillagers = new java.util.HashSet<>();
+    private final Set<UUID> musicDisabled = new java.util.HashSet<>();
+    private long mosqueGatherUntil = 0L;
+    private int lightWins = 0;
+    private int darkWins = 0;
+
+    private ReligionModule religionModule;
+    private ClimateArmorModule climateArmorModule;
+    private SultanateModule sultanateModule;
+    private StructureModule structureModule;
+    private MysteryModule mysteryModule;
+    private NpcAiModule npcAiModule;
+
+    public NamespacedKey getSpecialItemKey() { return specialItemKey; }
+    public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
+    public NamespacedKey getHaramVillagerKey() { return haramVillagerKey; }
+    public ReligionModule getReligionModule() { return religionModule; }
+    public ClimateArmorModule getClimateArmorModule() { return climateArmorModule; }
+    public SultanateModule getSultanateModule() { return sultanateModule; }
+    public StructureModule getStructureModule() { return structureModule; }
+    public MysteryModule getMysteryModule() { return mysteryModule; }
+    public NpcAiModule getNpcAiModule() { return npcAiModule; }
+    public boolean isIslam(Player p) { return religionModule == null || religionModule.getFaith(p) == ReligionModule.Faith.ISLAM; }
+    public int getIman(Player p) { return getInt(p, imanKey); }
+    private boolean isProtectedVillager(Villager v) {
+        return v.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE) ||
+                (structureModule != null && structureModule.isApostate(v)) ||
+                (sultanateModule != null && sultanateModule.isCitizen(v)) ||
+                (npcAiModule != null && npcAiModule.isAiSpecialNpc(v));
+    }
+    private final Map<UUID, Long> jinnActiveUntil = new HashMap<>();
+    private final Map<UUID, Long> lastNamazDoneAt = new HashMap<>();
+    private final Map<UUID, Long> iftarClaimedDay = new HashMap<>();
+    private final Map<UUID, Integer> tasbihCounter = new HashMap<>();
+    private final Map<UUID, Location> namazPending = new HashMap<>();
+    private final List<Location> mosqueLocations = new ArrayList<>();
+    private long lastAnnouncedDay = -1;
+    private boolean lastSunsetAnnounced = false;
+    private final Random random = new Random();
+
+    private static final Set<String> HOLY_ITEM_TAGS = Set.of(
+            "quran", "prayer_mat", "tasbih", "zamzam", "dates", "misk",
+            "tubeteika", "islamic_banner", "sacred_ladder", "halal_shawarma", "sacred_plov"
+    );
+    private static final String SAINTS_MENU_TITLE = "§6§lПраведники мусульманских стран";
+    private static final String ISLAM_MENU_TITLE = "§2§lАтрибутика (покупается у Колбиджона)";
+    private static final String QURAN_MENU_TITLE = "§6§lКоран — Законы и Знания";
+
+    private static final Set<Material> HALAL_FOODS = EnumSet.of(
+            Material.COOKED_BEEF, Material.BEEF,
+            Material.COOKED_MUTTON, Material.MUTTON,
+            Material.COOKED_CHICKEN, Material.CHICKEN,
+            Material.BREAD, Material.APPLE, Material.GOLDEN_APPLE,
+            Material.ENCHANTED_GOLDEN_APPLE, Material.MELON_SLICE,
+            Material.BAKED_POTATO, Material.CARROT, Material.GOLDEN_CARROT,
+            Material.SWEET_BERRIES, Material.GLOW_BERRIES,
+            Material.COOKIE, Material.PUMPKIN_PIE,
+            Material.RABBIT_STEW, Material.COOKED_RABBIT,
+            Material.COOKED_COD, Material.COOKED_SALMON,
+            Material.HONEY_BOTTLE, Material.MILK_BUCKET
+    );
+
+    private static final Set<Material> HARAM_FOODS = EnumSet.of(
+            Material.PORKCHOP,
+            Material.COOKED_PORKCHOP,
+            Material.ROTTEN_FLESH,
+            Material.SPIDER_EYE,
+            Material.POISONOUS_POTATO,
+            Material.PUFFERFISH
+    );
+
+    private static final List<String> BAD_WORDS_SUBSTRINGS = Arrays.asList(
+            "хуй", "хуя", "хуе", "хуи", "хую", "пизд", "бляд", "блять",
+            "ебан", "ебать", "ебуч", "ебыр", "уеб", "заеб", "выеб", "съеб", "разъеб",
+            "долбо", "долбаеб", "сука", "суку", "сучк", "тварь", "твари", "тварью",
+            "похуй", "похую", "нахуй", "нахуя", "охуе", "ахуе",
+            "даун", "пидор", "пидар", "педик", "гандон", "гондон", "мудак", "мудил",
+            "залуп", "шлюх", "мраз", "дебил", "пидр", "лошар",
+            "pidor", "pidar", "blyat", "blyad", "suka", "cyka", "hui", "huy", "pizd", "eblan", "ebat",
+            "dolbaeb", "gandon", "mudak", "fuck", "bitch", "whore", "faggot", "retard"
+    );
+    private static final Set<String> BAD_WORDS_EXACT = Set.of("бля", "блят", "суки", "чмо", "shit");
+
+    private static final List<String> KOLBIDJON_QUOTES = Arrays.asList(
+            "§6[Колбиджон] §fСалам алейкум! Я больше не ворую золото в деревнях — теперь я служу Аллаху!",
+            "§6[Колбиджон] §fПомни: воровать в деревнях и данжах — тяжкий грех! Аллах всё видит!",
+            "§6[Колбиджон] §fСвященная Лестница вознесёт праведника, иншаллах!",
+            "§6[Колбиджон] §fУчи арабский быстро по книге /arabic и покупай атрибутику у меня!",
+            "§6[Колбиджон] §fСвинина и сквернословие — харам! Наказание будет суровым!"
+    );
+
+    private record SaintInfo(
+            int slot,
+            Material icon,
+            String country,
+            String name,
+            String title,
+            String story,
+            PotionEffectType blessing,
+            int durationSeconds
+    ) {}
+
+    private static final List<SaintInfo> SAINTS = Arrays.asList(
+            new SaintInfo(10, Material.GOLD_BLOCK, "Саудовская Аравия (Мекка и Медина)",
+                    "§6§lАбу Бакр ас-Сиддик и Билал аль-Хабаши",
+                    "Сподвижник Пророка и первый муэдзин",
+                    "Великие праведники Мекки и Медины, пример искренней веры, правдивости и стойкости.",
+                    PotionEffectType.REGENERATION, 12),
+            new SaintInfo(11, Material.BOOK, "Узбекистан (Бухара и Самарканд)",
+                    "§6§lИмам аль-Бухари и Бахауддин Накшбанд",
+                    "Великие учёные и духовные наставники",
+                    "Имам аль-Бухари собрал достовернейшие хадисы, а Бахауддин Накшбанд прославил Бухару своим благочестием.",
+                    PotionEffectType.LUCK, 45),
+            new SaintInfo(12, Material.LANTERN, "Иран и Хорасан",
+                    "§6§lИмам аль-Газали и Джалаладдин Руми",
+                    "Мудрость и чистота сердца",
+                    "Учили очищать сердце от гордыни, зависти и гнева, стремясь к познанию Творца.",
+                    PotionEffectType.NIGHT_VISION, 45),
+            new SaintInfo(13, Material.ENCHANTED_BOOK, "Ирак (Багдад)",
+                    "§6§lШейх Абдул-Кадир аль-Гилани",
+                    "Праведник Багдада",
+                    "Прославился щедростью, помощью бедным и призывом к строгому соблюдению Корана и Сунны.",
+                    PotionEffectType.HERO_OF_THE_VILLAGE, 30),
+            new SaintInfo(14, Material.BELL, "Турция (Стамбул и Конья)",
+                    "§6§lАбу Айюб аль-Ансари и Юнус Эмре",
+                    "Смирение и братство",
+                    "Символы гостеприимства, милосердия и духовной чистоты Анатолии.",
+                    PotionEffectType.RESISTANCE, 25),
+            new SaintInfo(15, Material.PAPER, "Египет (Каир)",
+                    "§6§lИмам аш-Шафии",
+                    "Основатель школы права и справедливости",
+                    "Учёный, посвятивший жизнь знаниям, честному суду и защите слабых.",
+                    PotionEffectType.HASTE, 30),
+            new SaintInfo(16, Material.COMPASS, "Марокко (Фес)",
+                    "§6§lМулай Идрис и Ибн Атаиллах",
+                    "Упование на Аллаха",
+                    "Хранители знаний Магриба, учившие терпению и благодарности.",
+                    PotionEffectType.SPEED, 30),
+            new SaintInfo(21, Material.SHIELD, "Кавказ (Дагестан и Чечня)",
+                    "§6§lКунта-Хаджи Кишиев и Имам Шамиль",
+                    "Честь, мир и стойкость духа",
+                    "Призывали к миру, уважению старших, защите семьи и верности религии.",
+                    PotionEffectType.STRENGTH, 20),
+            new SaintInfo(23, Material.EMERALD, "Палестина (Аль-Кудс / Иерусалим)",
+                    "§6§lСалахуддин аль-Айюби и Рабиа аль-Адавия",
+                    "Милосердие и благородство",
+                    "Салахуддин вошёл в историю своим благородством к побеждённым, а Рабиа — искренней любовью к Аллаху.",
+                    PotionEffectType.SATURATION, 15)
+    );
+
+    @Override
+    public void onEnable() {
+        imanKey = new NamespacedKey(this, "iman");
+        halalCountKey = new NamespacedKey(this, "halal_count");
+        haramCountKey = new NamespacedKey(this, "haram_count");
+        sinsCountKey = new NamespacedKey(this, "sins_count");
+        namazCountKey = new NamespacedKey(this, "namaz_count");
+        zakatCountKey = new NamespacedKey(this, "zakat_count");
+        specialItemKey = new NamespacedKey(this, "special_item");
+        kolbidjonNpcKey = new NamespacedKey(this, "kolbidjon_npc");
+        receivedQuranKey = new NamespacedKey(this, "received_quran");
+        playerPlacedKey = new NamespacedKey(this, "player_placed");
+        haramVillagerKey = new NamespacedKey(this, "haram_villager");
+        shaitanKey = new NamespacedKey(this, "shaitan_mob");
+
+        saveDefaultConfig();
+        loadMosques();
+        lightWins = getConfig().getInt("war.light_wins", 0);
+        darkWins = getConfig().getInt("war.dark_wins", 0);
+        religionModule = new ReligionModule(this);
+        climateArmorModule = new ClimateArmorModule(this);
+        sultanateModule = new SultanateModule(this);
+        structureModule = new StructureModule(this);
+        mysteryModule = new MysteryModule(this);
+        npcAiModule = new NpcAiModule(this);
+
+        Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getPluginManager().registerEvents(religionModule, this);
+        Bukkit.getPluginManager().registerEvents(climateArmorModule, this);
+        Bukkit.getPluginManager().registerEvents(sultanateModule, this);
+        Bukkit.getPluginManager().registerEvents(structureModule, this);
+        Bukkit.getPluginManager().registerEvents(mysteryModule, this);
+        Bukkit.getPluginManager().registerEvents(npcAiModule, this);
+
+        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "sultan", "guide", "discoveries")) {
+            if (getCommand(cmd) != null) {
+                getCommand(cmd).setExecutor(this);
+            }
+        }
+
+        // Azan scheduler every 10 minutes
+        Bukkit.getScheduler().runTaskTimer(this, this::broadcastAzan, 20L * 60 * 10, 20L * 60 * 10);
+
+        // Ramadan & Christian Fast day/sunset check every 15 seconds
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            checkRamadanCycle();
+            if (religionModule != null) {
+                religionModule.checkFastCycleAndBroadcast();
+            }
+        }, 20L * 15, 20L * 15);
+
+        // Strict Low Iman punishment + Faith Decay + Messenger of Shaitan dark buffs + Nitwit haram villagers every 30 seconds
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            long nowTick = System.currentTimeMillis();
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                updatePlayerRankDisplay(player);
+                if (!isIslam(player)) {
+                    if (religionModule != null) {
+                        religionModule.tickChristianAndSecular(player, nowTick);
+                    }
+                    continue;
+                }
+                int iman = getInt(player, imanKey);
+                // Faith decay: cannot just earn Iman once and chill
+                if (iman > 0) {
+                    long lastFaith = lastFaithActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
+                    long graceMs = iman >= 50 ? 420_000L : 600_000L; // 7 min for high Iman, 10 min otherwise
+                    long lastDecay = lastImanDecayAt.getOrDefault(player.getUniqueId(), 0L);
+                    if (nowTick - lastFaith >= graceMs && nowTick - lastDecay >= 300_000L) {
+                        lastImanDecayAt.put(player.getUniqueId(), nowTick);
+                        addInt(player, imanKey, -1);
+                        updatePlayerRankDisplay(player);
+                        player.sendMessage("§e[Испытание Веры] §cТы давно не проявлял веру (Намаз/Коран/Зикр)! Иман угас (-1, всего: " + getInt(player, imanKey) + ").");
+                    }
+                }
+                if (isShaitanEnvoy(player)) {
+                    player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1.0, 0), 18, 0.4, 0.6, 0.4, 0.03);
+                    if (isInMosque(player.getLocation())) {
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 20, 1));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 20, 1));
+                        player.sendActionBar("§4Святыня Мечети жжёт тебя, Посланник Шайтана!");
+                    } else {
+                        int strAmp = iman <= -60 ? 1 : 0;
+                        int spdAmp = iman <= -100 ? 1 : 0;
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20 * 35, strAmp));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 35, spdAmp));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20 * 35, 0));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 25, 0));
+                        if (iman <= -100) {
+                            player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 20 * 35, 0));
+                        }
+                        player.sendActionBar("§4☠ " + getRankPrefix(iman).replace("§f", "").replace("§c", "").trim() + " §8| §cИман: " + iman + " §8| /shaitan");
+                    }
+                } else if (iman <= -15) {
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 20, 0));
+                    player.sendActionBar("§c✖ Твой Иман слишком низок (" + iman + ")! Покайся: /tawba или читай Коран (/quran)");
+                } else if (iman >= 100) {
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
+                    if (isInMosque(player.getLocation())) {
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 20, 0));
+                    }
+                }
+                // Spawn Shaitan at night if not in mosque or church
+                World w = player.getWorld();
+                if (w.getEnvironment() == World.Environment.NORMAL && w.getTime() >= 13500 && w.getTime() <= 22500
+                        && !isInMosque(player.getLocation())
+                        && (religionModule == null || !religionModule.isInChurch(player.getLocation()))) {
+                    long now = System.currentTimeMillis();
+                    long lastShaitan = shaitanCooldown.getOrDefault(player.getUniqueId(), 0L);
+                    int chance = iman < 0 ? 4 : 12;
+                    if (now - lastShaitan >= 150_000L && random.nextInt(chance) == 0) {
+                        shaitanCooldown.put(player.getUniqueId(), now);
+                        spawnShaitanNear(player);
+                    }
+                }
+                // Jinn temptation whisper in darkness (Tubeteika gives 50% protection)
+                ItemStack helmet = player.getInventory().getHelmet();
+                boolean wearingTubeteika = "tubeteika".equals(getSpecialTag(helmet));
+                if (wearingTubeteika) {
+                    player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, player.getLocation().add(0, 2.1, 0), 4, 0.25, 0.1, 0.25);
+                }
+                if (!isInMosque(player.getLocation()) && player.getLocation().getBlock().getLightLevel() <= 4 && random.nextInt(15) == 0) {
+                    if (wearingTubeteika && random.nextBoolean()) {
+                        player.sendActionBar("§2✦ Тюбетейка защитила тебя от шёпота Джинна!");
+                    } else {
+                        long now = System.currentTimeMillis();
+                        if (jinnActiveUntil.getOrDefault(player.getUniqueId(), 0L) < now) {
+                            jinnActiveUntil.put(player.getUniqueId(), now + 15_000L);
+                            player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_AMBIENT, 0.7f, 0.6f);
+                            player.sendMessage("§5[Шёпот Джинна] §7«Зачем тебе этот пост... съешь свинину, открой чужой сундук...» §8(Прогони его за 15 сек: /dua, Миском или ПКМ Кораном!)");
+                        }
+                    }
+                }
+                // Check if holding haram item in main hand or off-hand
+                checkHaramInHands(player);
+                for (Entity e : player.getNearbyEntities(24, 10, 24)) {
+                    if (e instanceof Villager v && !isProtectedVillager(v)
+                            && (sultanateModule == null || sultanateModule.findCityNear(v.getLocation()) == null)) {
+                        if (v.getProfession() == Villager.Profession.NONE &&
+                                !v.getPersistentDataContainer().has(haramVillagerKey, PersistentDataType.BYTE) &&
+                                random.nextInt(10) == 0) {
+                            makeNitwit(v, random.nextBoolean());
+                        }
+                        if (v.getProfession() == Villager.Profession.NITWIT &&
+                                v.getPersistentDataContainer().has(haramVillagerKey, PersistentDataType.BYTE) &&
+                                random.nextInt(3) == 0) {
+                            v.getWorld().dropItemNaturally(v.getLocation().add(0, 1, 0),
+                                    new ItemStack(random.nextBoolean() ? Material.PORKCHOP : Material.ROTTEN_FLESH, 1));
+                            v.getWorld().spawnParticle(Particle.SMOKE, v.getLocation().add(0, 1.5, 0), 8, 0.3, 0.3, 0.3, 0.02);
+                            player.sendMessage("§c[Тунеядец] §7Житель-тунеядец рядом творит харам! Наставь его Кораном (ПКМ)!");
+                            break;
+                        }
+                    }
+                }
+            }
+        }, 20L * 30, 20L * 30);
+
+        getLogger().info("KolbidjonPlugin v4.0.0 запущен!");
+    }
+
+    @Override
+    public void onDisable() {
+        for (UUID id : prayingVillagers) {
+            Entity e = Bukkit.getEntity(id);
+            if (e instanceof Villager v) {
+                v.setAI(true);
+            }
+        }
+        prayingVillagers.clear();
+        getConfig().set("war.light_wins", lightWins);
+        getConfig().set("war.dark_wins", darkWins);
+        saveConfig();
+    }
+
+    private void broadcastAzan() {
+        if (Bukkit.getOnlinePlayers().isEmpty()) {
+            return;
+        }
+        BossBar bar = Bukkit.createBossBar("§6✦ АЗАН! Время Намаза — у вас 90 сек на /namaz ✦", BarColor.YELLOW, BarStyle.SOLID);
+        long azanStart = System.currentTimeMillis();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!isIslam(p)) {
+                continue;
+            }
+            bar.addPlayer(p);
+            playArabicAzanMelody(p);
+            p.sendMessage("§6§l[АЗАН] §fНаступило время молитвы! Введите §e/namaz §fв течение 90 секунд.");
+        }
+        gatherVillagersAtMosques();
+        Bukkit.getScheduler().runTaskLater(this, bar::removeAll, 20L * 20);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (!isIslam(p) || isShaitanEnvoy(p) || p.isOp()) {
+                    continue;
+                }
+                long lastDone = lastNamazDoneAt.getOrDefault(p.getUniqueId(), 0L);
+                long lastCd = namazCooldown.getOrDefault(p.getUniqueId(), 0L);
+                if (lastDone < azanStart && (azanStart - lastCd) > 300_000L && getInt(p, imanKey) > -15) {
+                    addInt(p, imanKey, -1);
+                    updatePlayerRankDisplay(p);
+                    p.sendMessage("§e[Азан] §cТы пропустил время Намаза! (-1 Иман, всего: " + getInt(p, imanKey) + ")");
+                }
+            }
+        }, 20L * 90);
+    }
+
+    private void gatherVillagersAtMosques() {
+        long now = System.currentTimeMillis();
+        if (now < mosqueGatherUntil) {
+            return;
+        }
+        mosqueGatherUntil = now + 13_000L;
+        for (Location mosque : mosqueLocations) {
+            if (mosque.getWorld() == null || !mosque.getWorld().isChunkLoaded(mosque.getBlockX() >> 4, mosque.getBlockZ() >> 4)) {
+                continue;
+            }
+            List<Villager> targets = new ArrayList<>();
+            for (Entity e : mosque.getWorld().getNearbyEntities(mosque, 60, 20, 60)) {
+                if (e instanceof Villager v &&
+                        !v.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE) &&
+                        !v.getPersistentDataContainer().has(haramVillagerKey, PersistentDataType.BYTE) &&
+                        !v.getPersistentDataContainer().has(structureModule.getApostateNpcKey(), PersistentDataType.BYTE) &&
+                        (npcAiModule == null || !npcAiModule.isAiSpecialNpc(v))) {
+                    targets.add(v);
+                }
+            }
+            if (targets.isEmpty()) {
+                continue;
+            }
+
+            // Assign each villager a unique prayer spot around the mosque floor (never on the roof!)
+            List<Location> spots = new ArrayList<>();
+            int baseY = mosque.getBlockY();
+            for (int i = 0; i < targets.size(); i++) {
+                double angle = (2.0 * Math.PI * i) / Math.max(1, targets.size());
+                double radius = 1.8 + (i / 8) * 1.2;
+                Location s = mosque.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+                double floorY = findFloorNearY(mosque.getWorld(), s.getBlockX(), baseY, s.getBlockZ());
+                if (floorY < 0) {
+                    s = mosque.clone();
+                } else {
+                    s.setY(floorY);
+                }
+                spots.add(s);
+            }
+
+            // Drive villagers toward their unique spots every second for 12 seconds, then animate Namaz bows
+            for (int sec = 0; sec < 12; sec++) {
+                final int tickSec = sec;
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (mosque.getWorld() == null) {
+                        return;
+                    }
+                    for (int i = 0; i < targets.size(); i++) {
+                        Villager v = targets.get(i);
+                        Location spot = spots.get(i);
+                        if (!v.isValid() || v.isDead()) {
+                            continue;
+                        }
+                        double distToSpotSq = v.getLocation().distanceSquared(spot);
+                        if (distToSpotSq <= 2.25) {
+                            prayingVillagers.add(v.getUniqueId());
+                            v.getPathfinder().stopPathfinding();
+                            v.setAI(false);
+                            Location look = v.getLocation().clone();
+                            org.bukkit.util.Vector dir = mosque.toVector().subtract(v.getLocation().toVector());
+                            if (dir.lengthSquared() > 0.01) {
+                                look.setDirection(dir);
+                            }
+                            // Alternate head bow down/up every second to look like Namaz
+                            look.setPitch((tickSec % 2 == 0) ? 55.0f : 5.0f);
+                            v.teleport(look);
+                            v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, v.getLocation().add(0, 1.8, 0), 4, 0.2, 0.2, 0.2);
+                        } else if (!prayingVillagers.contains(v.getUniqueId())) {
+                            v.getPathfinder().moveTo(spot, 1.15);
+                            if (tickSec == 5 && distToSpotSq > 16.0) {
+                                v.teleport(spot);
+                            }
+                        }
+                    }
+                }, 20L * sec);
+            }
+
+            // Release villagers after 13 seconds
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                for (Villager v : targets) {
+                    if (prayingVillagers.remove(v.getUniqueId()) && v.isValid()) {
+                        v.setAI(true);
+                    }
+                }
+            }, 20L * 13);
+        }
+    }
+
+    private double findFloorNearY(World w, int x, int baseY, int z) {
+        for (int dy = 0; dy <= 2; dy++) {
+            for (int sign : (dy == 0 ? new int[]{0} : new int[]{1, -1})) {
+                int y = baseY + dy * sign;
+                Block below = w.getBlockAt(x, y - 1, z);
+                Block feet = w.getBlockAt(x, y, z);
+                Block head = w.getBlockAt(x, y + 1, z);
+                if (below.getType().isSolid() && feet.isPassable() && head.isPassable()) {
+                    return y;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void playArabicAzanMelody(Player p) {
+        p.playSound(p.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 0.85f);
+    }
+
+    private void playArabicNamazMelody(Player p) {
+        p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
+    }
+
+    private void playArabicBlessingMelody(Player p) {
+        p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.2f);
+    }
+
+    // --- Ranks, Mosques, Ramadan, Shaitan Helpers ---
+
+    public boolean isShaitanEnvoy(Player player) {
+        return isIslam(player) && getInt(player, imanKey) <= -20;
+    }
+
+    private String getRankPrefix(int iman) {
+        if (iman <= -100) return "§4§l[Архи-Шайтан] §c";
+        if (iman <= -60) return "§4[Владыка Тьмы] §c";
+        if (iman <= -20) return "§4[Посланник Шайтана] §c";
+        if (iman < 0) return "§c[Грешник] §f";
+        if (iman < 25) return "§7[Путник] §f";
+        if (iman < 50) return "§a[Праведник] §f";
+        if (iman < 75) return "§b[Муджахид] §f";
+        if (iman < 100) return "§3[Хафиз] §f";
+        return "§6§l[Алим] §f";
+    }
+
+    public void updatePlayerRankDisplay(Player player) {
+        int iman = getInt(player, imanKey);
+        String prefix = getDisplayPrefix(player, iman);
+        cachedDisplayPrefix.put(player.getUniqueId(), prefix);
+        player.setPlayerListName(prefix + player.getName());
+        getConfig().set("scores." + player.getUniqueId() + ".name", player.getName());
+        getConfig().set("scores." + player.getUniqueId() + ".iman", iman);
+    }
+
+    private String getDisplayPrefix(Player player, int iman) {
+        if (religionModule != null) {
+            ReligionModule.Faith faith = religionModule.getFaith(player);
+            if (faith == ReligionModule.Faith.CHRISTIANITY) {
+                return religionModule.getChristianRankPrefix(religionModule.getPiety(player));
+            }
+            if (faith == ReligionModule.Faith.SECULAR) {
+                return religionModule.getSecularRankPrefix(religionModule.getSecularMerit(player));
+            }
+        }
+        return getRankPrefix(iman);
+    }
+
+    private void loadMosques() {
+        mosqueLocations.clear();
+        List<String> raw = getConfig().getStringList("mosques");
+        for (String s : raw) {
+            String[] parts = s.split(",");
+            if (parts.length == 4) {
+                World w = Bukkit.getWorld(parts[0]);
+                if (w != null) {
+                    try {
+                        mosqueLocations.add(new Location(w,
+                                Double.parseDouble(parts[1]),
+                                Double.parseDouble(parts[2]),
+                                Double.parseDouble(parts[3])));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+
+    private void saveMosques() {
+        List<String> raw = new ArrayList<>();
+        for (Location loc : mosqueLocations) {
+            if (loc.getWorld() != null) {
+                raw.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
+            }
+        }
+        getConfig().set("mosques", raw);
+        saveConfig();
+    }
+
+    public boolean isInMosque(Location loc) {
+        if (loc == null || loc.getWorld() == null) {
+            return false;
+        }
+        for (Location m : mosqueLocations) {
+            if (m.getWorld() != null && m.getWorld().equals(loc.getWorld()) && m.distanceSquared(loc) <= 25.0 * 25.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isRamadanDay(World world) {
+        if (world == null || world.getEnvironment() != World.Environment.NORMAL) {
+            return false;
+        }
+        long day = world.getFullTime() / 24000L;
+        return day % 2 == 0;
+    }
+
+    private void checkRamadanCycle() {
+        World overworld = Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().get(0);
+        if (overworld == null || Bukkit.getOnlinePlayers().isEmpty()) {
+            return;
+        }
+        long day = overworld.getFullTime() / 24000L;
+        long time = overworld.getTime();
+        if (isRamadanDay(overworld)) {
+            if (time < 1200 && lastAnnouncedDay != day) {
+                lastAnnouncedDay = day;
+                lastSunsetAnnounced = false;
+                Bukkit.broadcastMessage("§e§l[РАМАДАН] §fНаступил день поста! От рассвета до заката нельзя есть без крайней нужды.");
+            } else if (time >= 12000 && time < 13500 && !lastSunsetAnnounced) {
+                lastSunsetAnnounced = true;
+                Bukkit.broadcastMessage("§6§l[ИФТАР] §fСолнце зашло! Время разговения — первая халяльная еда даст бонус Имана!");
+            }
+        }
+    }
+
+
+    private void spawnShaitanNear(Player player) {
+        Location base = player.getLocation();
+        double angle = random.nextDouble() * Math.PI * 2;
+        Location spawnLoc = base.clone().add(Math.cos(angle) * 10, 0, Math.sin(angle) * 10);
+        spawnLoc.setY(player.getWorld().getHighestBlockYAt(spawnLoc) + 1);
+
+        WitherSkeleton shaitan = (WitherSkeleton) player.getWorld().spawnEntity(spawnLoc, EntityType.WITHER_SKELETON);
+        shaitan.setCustomName("§4§lШайтан-Искуситель");
+        shaitan.setCustomNameVisible(true);
+        if (shaitan.getAttribute(Attribute.MAX_HEALTH) != null) {
+            shaitan.getAttribute(Attribute.MAX_HEALTH).setBaseValue(36.0);
+            shaitan.setHealth(36.0);
+        }
+        if (shaitan.getEquipment() != null) {
+            shaitan.getEquipment().setHelmet(new ItemStack(Material.NETHERITE_HELMET));
+            shaitan.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
+            shaitan.getEquipment().setHelmetDropChance(0.0f);
+            shaitan.getEquipment().setItemInMainHandDropChance(0.0f);
+        }
+        shaitan.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 120, 0));
+        shaitan.getPersistentDataContainer().set(shaitanKey, PersistentDataType.BYTE, (byte) 1);
+
+        if (isShaitanEnvoy(player)) {
+            Player target = null;
+            for (Entity e : player.getNearbyEntities(20, 8, 20)) {
+                if (e instanceof Player other && !isShaitanEnvoy(other)) {
+                    target = other;
+                    break;
+                }
+            }
+            shaitan.setTarget(target);
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 0.6f, 1.1f);
+            player.sendMessage("§4[Шайтан-Искуситель] §cПриветствую тебя, Посланник Шайтана! Я на твоей стороне!");
+        } else {
+            shaitan.setTarget(player);
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.4f);
+            player.sendMessage("§4[Испытание] §cНочью рядом появился Шайтан-Искуситель! Победи его, чтобы укрепить Иман!");
+        }
+    }
+
+
+    // --- Custom Islamic Books & Items ---
+
+    private ItemStack createArabicGuideBook() {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+        BookMeta meta = (BookMeta) book.getItemMeta();
+        if (meta != null) {
+            meta.setTitle("§a§lАрабский за 5 минут (для русских)");
+            meta.setAuthor("Колбиджон и Учёные");
+            meta.setPages(
+                    "§0§lКАК ЧИТАТЬ ПО-АРАБСКИ\n§8Быстрый старт для русских\n\n1. Читают СПРАВА НАЛЕВО.\n2. Заглавных букв нет.\n3. Почти все буквы в слове соединяются вязью.\n4. Гласные — это чёрточки (огласовки) над/под буквой:\n  َ = [а]   ِ = [и]   ُ = [у]\n  ْ = нет гласной (сукун)\n  ّ = удвоение буквы",
+                    "§0§lАЛФАВИТ: ЧАСТЬ 1\n\nا = [а/э] (палка)\nب = [б] (1 точка снизу)\nت = [т] (2 точки сверху)\nث = [с] (3 точки сверху)\nج = [дж] (точка внутри)\nح = [х] (мягкое х)\nخ = [х'] (твёрдое х)\nد = [д], ذ = [з]\nر = [р], ز = [з]",
+                    "§0§lАЛФАВИТ: ЧАСТЬ 2\n\nس = [с], ش = [ш]\nص/ض = твёрдые [с]/[д]\nط/ظ = твёрдые [т]/[з]\nع = [а'] (гортанная)\nغ = [г'] (картавое г)\nف = [ф], ق = [к]\nك = [к], ل = [л]\nم = [м], ن = [н]\nه = [х], و = [в/у], ي = [й/и]",
+                    "§0§lРАЗБОР ПО СЛОВАМ\n\nبِسْمِ (Би-сми)\nبِ = [би] + سْ = [с] + مِ = [ми]\n\nاللَّهِ (Алла́хи)\nا + ل + ل + ه\n\nالْحَمْدُ (Аль-хамду)\nاَلْ = [аль] + حَمْ = [хам] + دُ = [ду]",
+                    "§0§lФРАЗЫ НА КАЖДЫЙ ДЕНЬ\n\nبِسْمِ اللَّهِ\n[Бисмилля́х] — Во имя Аллаха\n\nالْحَمْدُ لِلَّهِ\n[Альхамдулилля́х] — Хвала Аллаху\n\nسُبْحَانَ اللَّهِ\n[Субханалла́х] — Слава Аллаху\n\nاللَّهُ أَكْبَرُ\n[Алла́ху А́кбар] — Аллах Велик",
+                    "§0§lЕЩЁ ВАЖНЫЕ ФРАЗЫ\n\nأَسْتَغْفِرُ اللَّهَ\n[Астагфирулла́х] — Прости, Аллах\n\nإِنْ شَاءَ اللَّهُ\n[Ин ша́а Алла́х] — Если пожелает Аллах\n\nمَا شَاءَ اللَّهُ\n[Ма ша́а Алла́х] — Как пожелал Аллах\n\nالسَّلَامُ عَلَيْكُمْ\n[Ас-саля́му алейкум] — Мир вам!",
+                    "§0§lСУРА АЛЬ-ФАТИХА\n(транскрипция для чтения)\n\n1. Бисмилля́хи-р-Рахма́ни-р-Рахи́м.\n2. Аль-хамду лилля́хи Раббиль-а́лями́н.\n3. Ар-Рахма́ни-р-Рахи́м.\n4. Ма́лики яуми-д-ди́н.\n5. Ийя́ка на'буду ва ийя́ка наста'и́н.\n6. Ихдина-с-сыра́таль-мустаки́м."
+            );
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "arabic_book");
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private ItemStack createQuranBook() {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+        BookMeta meta = (BookMeta) book.getItemMeta();
+        if (meta != null) {
+            meta.setTitle("§6§lСвященный Коран");
+            meta.setAuthor("Ниспослано верующим");
+            meta.setPages(
+                    "§0§lСВЯЩЕННЫЙ КОРАН\n§8Полное руководство сервера\n\nبِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nВо имя Аллаха, Милостивого, Милосердного!\n\n§2Shift+ПКМ§0 этой книгой или §2/quran menu§0 открывает удобный интерфейс со всеми законами!",
+                    "§0§l1. СУРА АЛЬ-ФАТИХА\n\nХвала Аллаху, Господу миров, Милостивому, Милосердному, Властелину Дня воздаяния!\nТебе одному мы поклоняемся и Тебя одного молим о помощи.\nВеди нас прямым путём!",
+                    "§0§l112. СУРА АЛЬ-ИХЛЯС\n\nقُلْ هُوَ اللَّهُ أَحَدٌ\nСкажи: «Он — Аллах Единый, Аллах Самодостаточный.\nОн не родил и не был рождён, и нет никого, равного Ему».",
+                    "§0§l113. АЛЬ-ФАЛАК И 114. АН-НАС\n\n«Прибегаю к защите Господа рассвета от зла того, что Он сотворил...»\n«Прибегаю к защите Господа людей, Царя людей, от зла искусителя...»",
+                    "§0§lЗАКОНЫ ХАЛЯЛЬ И ХАРАМ\n\n- Ешь только Халяль: говядину, баранину, курицу, рыбу, хлеб, финики.\n- Свинина, гниль, мат и воровство чужих сундуков — ХАРАМ!\n- Держание харама в руках карается!",
+                    "§0§lСВЕТ И ТЬМА\n\n§2Светлый путь (/halal):§0\n+10, +25, +50, +75, +100 (Алим).\n\n§4Тёмный путь (/shaitan):§0\n-20 (Посланник Шайтана), -40, -60, -80, -100 (Архи-Шайтан).\nИскупление: §4/tawba§0 (через боль!).",
+                    "§0§lКОМАНДЫ СЕРВЕРА\n\n/quran menu — интерфейс Корана\n/arabic — учить арабский\n/namaz — намаз\n/halal top — топ игроков\n/saints — праведники\n/islam — атрибутика\n/war — счёт Света и Тьмы"
+            );
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "quran");
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private ItemStack createPrayerMat() {
+        ItemStack item = new ItemStack(Material.RED_CARPET, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lКоврик для Намаза (Саджада)");
+            meta.setLore(Arrays.asList(
+                    "§7Поставь и встань на него при /namaz:",
+                    "§7молитва быстрее (5 сек) и даёт +3 Иман!"
+            ));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "prayer_mat");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createTasbih() {
+        ItemStack item = new ItemStack(Material.AMETHYST_SHARD, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§b§lТасбих (Чётки 33 бусины)");
+            meta.setLore(Arrays.asList(
+                    "§7Нажимай ПКМ для зикра (33 раза):",
+                    "§eНа 33-й бусине: +1 Иман и Удача!"
+            ));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "tasbih");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createZamzamWater() {
+        ItemStack item = new ItemStack(Material.POTION, 1);
+        PotionMeta meta = (PotionMeta) item.getItemMeta();
+        if (meta != null) {
+            meta.setBasePotionType(PotionType.WATER);
+            meta.setDisplayName("§b§lСвященная Вода Зам-Зам");
+            meta.setLore(Arrays.asList("§7Снимает тошноту/отравление и лечит 4 HP (+1 Иман)."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "zamzam");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createDates() {
+        ItemStack item = new ItemStack(Material.SWEET_BERRIES, 4);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lФиники из Медины");
+            meta.setLore(Arrays.asList("§7Благословенный плод Сунны. (+1 Иман)"));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "dates");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createMisk() {
+        ItemStack item = new ItemStack(Material.BLAZE_POWDER, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§d§lМиск (Благовоние Уд)");
+            meta.setLore(Arrays.asList("§7ПКМ — окурить пространство благовонием."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "misk");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createTubeteika() {
+        ItemStack item = new ItemStack(Material.LEATHER_HELMET, 1);
+        LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
+        if (meta != null) {
+            meta.setColor(Color.fromRGB(22, 130, 65));
+            meta.setDisplayName("§2§lБлагословенная Тюбетейка");
+            meta.setLore(Arrays.asList("§7Традиционный головной убор праведника."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "tubeteika");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createIslamicBanner() {
+        ItemStack item = new ItemStack(Material.GREEN_BANNER, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§2§lЗнамя Мечети (Безопасная зона)");
+            meta.setLore(Arrays.asList(
+                    "§7Поставь на землю, чтобы создать Мечеть (радиус 25 бл.):",
+                    "§a- Отключено PvP и спавн монстров",
+                    "§a- Намаз даёт +4 Иман!",
+                    "§cТребует Ислам и Иман ≥ 10!"
+            ));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "islamic_banner");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createSacredLadder() {
+        ItemStack item = new ItemStack(Material.LADDER, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lСвященная Лестница к Аллаху");
+            meta.setLore(Arrays.asList("§7ПКМ в воздухе или подъём дарует вознесение!"));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "sacred_ladder");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createHalalShawarma() {
+        ItemStack item = new ItemStack(Material.COOKED_BEEF, 2);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§a§lХаляльная Шаурма от Колбиджона");
+            meta.setLore(Arrays.asList("§7100% Халяль. +Скорость на 8 сек."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "halal_shawarma");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createSacredPlov() {
+        ItemStack item = new ItemStack(Material.RABBIT_STEW, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lСвященный Плов Колбиджона");
+            meta.setLore(Arrays.asList("§7Приготовлен с молитвой. +Насыщение на 5 сек."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "sacred_plov");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createIblisDagger() {
+        ItemStack item = new ItemStack(Material.IRON_SWORD, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§4§lКинжал Искушения");
+            meta.setLore(Arrays.asList("§7Тёмное оружие Посланника Шайтана.", "§cПри ударе накладывает Иссушение I на 3 сек."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "iblis_dagger");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createJinnEye() {
+        ItemStack item = new ItemStack(Material.SOUL_TORCH, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§5§lОко Джинна");
+            meta.setLore(Arrays.asList("§7ПКМ — ослепляет Тьмой всех праведников", "§7в радиусе 8 блоков (кулдаун 60 сек)."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "jinn_eye");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createAbyssElixir() {
+        ItemStack item = new ItemStack(Material.POTION, 1);
+        PotionMeta meta = (PotionMeta) item.getItemMeta();
+        if (meta != null) {
+            meta.setColor(Color.fromRGB(90, 0, 20));
+            meta.setDisplayName("§4§lЭликсир Бездны");
+            meta.setLore(Arrays.asList("§7Лечит 6 HP и даёт Скорость II Посланнику Шайтана.", "§cПраведников отравляет!"));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "abyss_elixir");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack createDarkLeap() {
+        ItemStack item = new ItemStack(Material.NETHER_BRICK_FENCE, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§4§lТёмный Рывок Бездны");
+            meta.setLore(Arrays.asList("§7ПКМ — тёмный прыжок вперёд (кулдаун 15 сек)."));
+            meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "dark_leap");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public String getSpecialTag(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return null;
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta == null ? null : meta.getPersistentDataContainer().get(specialItemKey, PersistentDataType.STRING);
+    }
+
+    // --- Iman & Strict Punishment Helpers ---
+
+    private int getInt(Player player, NamespacedKey key) {
+        return player.getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, 0);
+    }
+
+    private void addInt(Player player, NamespacedKey key, int delta) {
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        pdc.set(key, PersistentDataType.INTEGER, pdc.getOrDefault(key, PersistentDataType.INTEGER, 0) + delta);
+    }
+
+    public boolean isBlockPlayerPlaced(Block block) {
+        return isPlayerPlaced(block);
+    }
+
+    public boolean hasHaramInInventory(Player player) {
+        for (ItemStack it : player.getInventory().getContents()) {
+            if (it != null && HARAM_FOODS.contains(it.getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasHolyItemInInventory(Player player) {
+        for (ItemStack it : player.getInventory().getContents()) {
+            String tag = getSpecialTag(it);
+            if (tag != null && (HOLY_ITEM_TAGS.contains(tag)
+                    || tag.equals("christian_bible") || tag.equals("christian_cross")
+                    || tag.equals("easter_kulich") || tag.equals("church_banner"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasDarkItemInInventory(Player player) {
+        for (ItemStack it : player.getInventory().getContents()) {
+            String tag = getSpecialTag(it);
+            if (tag != null && (tag.equals("iblis_dagger") || tag.equals("jinn_eye")
+                    || tag.equals("abyss_elixir") || tag.equals("dark_leap") || tag.equals("shadow_seal"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void giveIslamicStarterBooksIfMissing(Player player) {
+        upgradePlayerBooks(player);
+        if (!hasBookTag(player, "quran")) {
+            player.getInventory().addItem(createQuranBook());
+        }
+        if (!hasBookTag(player, "arabic_book")) {
+            player.getInventory().addItem(createArabicGuideBook());
+        }
+    }
+
+    public void renounceLightToDark(Player player) {
+        int cur = getInt(player, imanKey);
+        int next = Math.min(cur, -5);
+        player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, next);
+        player.getWorld().strikeLightningEffect(player.getLocation());
+        if (player.getHealth() > 5.0) {
+            player.damage(4.0);
+        }
+        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1.0, 0), 25, 0.4, 0.6, 0.4, 0.03);
+        player.playSound(player.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 0.8f, 0.75f);
+        updatePlayerRankDisplay(player);
+        player.sendMessage("§4§l[Отречение от Света] §cТы вступил на первую ступень падения (Иман: " + next + " — Грешник). Чтобы стать Посланником Шайтана (-20), докажи верность тьме и пройди Кровавый Ритуал!");
+    }
+
+    public void initiateDarkPact(Player player) {
+        int cur = getInt(player, imanKey);
+        if (cur > -5) {
+            player.sendMessage("§4[Тёмный Ритуал] §cТвоя душа ещё слишком чиста (Иман=" + cur + ", нужно ≤ -5)! Сначала пади во грех.");
+            return;
+        }
+        if (religionModule != null) {
+            List<String> miss = religionModule.checkDarkPactMissing(player);
+            if (!miss.isEmpty()) {
+                player.sendMessage("§4[Кровавый Ритуал] §cОтступник отверг тебя! Не хватает: §e" + String.join(", ", miss));
+                return;
+            }
+            religionModule.consumePlainMaterial(player, Material.COPPER_INGOT, 12);
+            religionModule.consumePlainMaterial(player, Material.ROTTEN_FLESH, 4);
+            religionModule.consumePlainMaterial(player, Material.SPIDER_EYE, 2);
+            religionModule.consumePlainMaterial(player, Material.BONE, 2);
+            player.setLevel(Math.max(0, player.getLevel() - 4));
+        }
+        int next = Math.min(cur, -20);
+        player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, next);
+        player.getWorld().strikeLightningEffect(player.getLocation());
+        double sacrifice = Math.min(10.0, Math.max(0.0, player.getHealth() - 1.0));
+        if (sacrifice > 0.0) {
+            player.damage(sacrifice);
+        }
+        player.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 6, 0));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 6, 0));
+        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1.0, 0), 40, 0.5, 0.7, 0.5, 0.04);
+        player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.8f, 0.7f);
+        updatePlayerRankDisplay(player);
+        Bukkit.broadcastMessage("§4§l[ТЁМНАЯ ПРИСЯГА] §cИгрок §4" + player.getName() + " §cпринёс кровавую жертву у Святилища и стал §4Посланником Шайтана§c!");
+        player.sendMessage("§4§l[Посвящение Бездны] §cТвоя душа отмечена печатью Иблиса! (Иман: " + next + ", команды: §f/shaitan§c)");
+    }
+
+    private double getMaxHealthSafe(Player player) {
+        var attr = player.getAttribute(Attribute.MAX_HEALTH);
+        return attr != null ? attr.getValue() : 20.0;
+    }
+
+    private void punishSin(Player player, int imanPenalty, double damage, String reason) {
+        addInt(player, imanKey, -imanPenalty);
+        addInt(player, sinsCountKey, 1);
+        int iman = getInt(player, imanKey);
+
+        player.getWorld().strikeLightningEffect(player.getLocation());
+        if (damage > 0 && player.getHealth() > damage) {
+            player.damage(damage);
+        }
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 15, 1));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 20, 1));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 5, 0));
+        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 30, 0.4, 0.5, 0.4, 0.05);
+        player.sendMessage("§c§l[НАКАЗАНИЕ АЛЛАХА] §f" + reason + " §c(-" + imanPenalty + " Иман, всего: " + iman + ")");
+        updatePlayerRankDisplay(player);
+
+        if (iman <= -20 && iman + imanPenalty > -20) {
+            Bukkit.broadcastMessage("§4§l[ТЬМА] §cИгрок §4" + player.getName() + " §cокончательно погряз в грехах и стал §4Посланником Шайтана§c!");
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.8f, 0.7f);
+        }
+        if (iman <= -100 && iman + imanPenalty > -100) {
+            Bukkit.broadcastMessage("§4§l[БЕЗДНА] §cИгрок §4" + player.getName() + " §cдостиг -100 Имана и стал §4§lАрхи-Шайтаном§c!");
+            player.getWorld().strikeLightningEffect(player.getLocation());
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.0f, 0.5f);
+        }
+    }
+
+
+    private void punishSinOrCivil(Player player, int imanPenalty, double damage, String reason) {
+        if (isIslam(player)) {
+            punishSin(player, imanPenalty, damage, reason);
+            return;
+        }
+        player.getWorld().strikeLightningEffect(player.getLocation());
+        if (damage > 0 && player.getHealth() > damage) {
+            player.damage(damage);
+        }
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 12, 1));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 15, 1));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 4, 0));
+        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 25, 0.4, 0.5, 0.4, 0.05);
+        if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
+            int pietyPenalty = Math.max(2, (imanPenalty + 1) / 2);
+            religionModule.addPiety(player, -pietyPenalty);
+            updatePlayerRankDisplay(player);
+            player.sendMessage("§c§l[ЗАКОН И ВЕРА] §f" + reason + " §c(-" + pietyPenalty + " Благочестие, всего: " + religionModule.getPiety(player) + ")");
+        } else if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.SECULAR) {
+            int meritPenalty = Math.max(2, (imanPenalty + 1) / 2);
+            religionModule.addSecularMerit(player, -meritPenalty);
+            updatePlayerRankDisplay(player);
+            player.sendMessage("§c§l[ЗАКОН СУЛТАНАТА] §f" + reason + " §c(-" + meritPenalty + " Доблесть, всего: " + religionModule.getSecularMerit(player) + ")");
+        } else {
+            player.sendMessage("§c§l[ЗАКОН СУЛТАНАТА] §f" + reason);
+        }
+    }
+
+    private String normalizeForFilter(String input) {
+        String s = input.toLowerCase()
+                .replace('0', 'о').replace('3', 'з').replace('6', 'б')
+                .replace('@', 'а').replace('1', 'и').replace('$', 'с')
+                .replace('a', 'а').replace('e', 'е').replace('o', 'о')
+                .replace('p', 'р').replace('c', 'с').replace('x', 'х')
+                .replace('y', 'у').replace('k', 'к').replace('m', 'м')
+                .replace('t', 'т');
+        return s.replaceAll("[^а-яёa-z]", "");
+    }
+
+    private boolean containsProfanity(String message) {
+        String[] rawTokens = message.toLowerCase().split("[\\s.,!?;:\"'()\\[\\]{}_/\\\\-]+");
+        for (String tok : rawTokens) {
+            String cleanTok = tok.replaceAll("[^а-яёa-z]", "");
+            String normTok = normalizeForFilter(tok);
+            if (BAD_WORDS_EXACT.contains(cleanTok) || BAD_WORDS_EXACT.contains(normTok)) {
+                return true;
+            }
+        }
+        String lowerCollapsed = message.toLowerCase().replaceAll("[^а-яёa-z]", "");
+        String normCollapsed = normalizeForFilter(message);
+        for (String bad : BAD_WORDS_SUBSTRINGS) {
+            if (lowerCollapsed.contains(bad) || normCollapsed.contains(bad)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- Commands ---
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && args[0].equalsIgnoreCase("aitest") && sender.isOp()) {
+            npcAiModule.testConnectionAsync(sender);
+            sender.sendMessage("§e[AI Test] Запрос отправлен в OpenCode Go (" + getConfig().getString("ai.model", "deepseek-v4.1-flash") + ")...");
+            return true;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Команда доступна только игрокам.");
+            return true;
+        }
+
+        String cmd = command.getName().toLowerCase();
+        switch (cmd) {
+            case "religion", "church", "prayer" -> {
+                return religionModule.handleCommand(sender, command, args);
+            }
+            case "sultan" -> {
+                return sultanateModule.handleCommand(sender, args);
+            }
+            case "guide", "discoveries" -> {
+                return mysteryModule.handleCommand(sender, command, args);
+            }
+            case "kolbidjon" -> {
+                if (args.length > 0 && player.isOp()) {
+                    String sub = args[0].toLowerCase();
+                    if (sub.equals("spawn") || sub.equals("призвать")) {
+                        spawnKolbidjon(player);
+                        return true;
+                    } else if (sub.equals("tent") || sub.equals("шатёр")) {
+                        structureModule.buildKolbidjonTent(player.getLocation());
+                        player.sendMessage("§aШатёр Колбиджона построен!");
+                        return true;
+                    } else if (sub.equals("ladder") || sub.equals("лестница")) {
+                        player.getInventory().addItem(createSacredLadder());
+                        return true;
+                    } else if (sub.equals("shawarma") || sub.equals("шаурма")) {
+                        player.getInventory().addItem(createHalalShawarma());
+                        return true;
+                    } else if (sub.equals("plov") || sub.equals("плов")) {
+                        player.getInventory().addItem(createSacredPlov());
+                        return true;
+                    }
+                }
+                Location nearestTent = structureModule.findNearestTent(player.getLocation());
+                player.sendMessage("§8§m----------------------------------------");
+                player.sendMessage("§6§lКак найти или призвать Колбиджона:");
+                player.sendMessage("§f1. Найти его §aШатёр §fв мире (генерируется за >160 бл. от спавна).");
+                if (nearestTent != null) {
+                    player.sendMessage("§eБлижайший найденный шатёр: §fX=" + nearestTent.getBlockX() + ", Z=" + nearestTent.getBlockZ() + " §7(~" + Math.round(nearestTent.distance(player.getLocation())) + " м)");
+                }
+                player.sendMessage("§f2. Или разгадай §5Тайну Золотого Алтаря §fиз Свитка Загадок (взять в §e/guide§f)!");
+                player.sendMessage("§8§m----------------------------------------");
+                return true;
+            }
+            case "quran" -> {
+                if (args.length > 0 && (args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("меню"))) {
+                    openQuranMenu(player);
+                    return true;
+                }
+                upgradePlayerBooks(player);
+                if (!hasBookTag(player, "quran")) {
+                    player.getInventory().addItem(createQuranBook());
+                }
+                player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
+                player.sendMessage("§6[Коран] §aТвой Священный Коран обновлён! Нажми §eShift+ПКМ §aкнигой или §e/quran menu §aдля интерфейса.");
+                return true;
+            }
+            case "arabic" -> {
+                upgradePlayerBooks(player);
+                if (!hasBookTag(player, "arabic_book")) {
+                    player.getInventory().addItem(createArabicGuideBook());
+                }
+                player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
+                player.sendMessage("§a[Арабский] §fКнига «Арабский за 5 минут» обновлена и выдана!");
+                return true;
+            }
+            case "saints" -> {
+                if (!isIslam(player)) {
+                    player.sendMessage("§7Раздел Праведников Ислама доступен только на пути Ислама (/religion).");
+                    return true;
+                }
+                if (isShaitanEnvoy(player)) {
+                    player.sendMessage("§4[Тьма] §cПосланник Шайтана не может обращаться к праведникам!");
+                    return true;
+                }
+                openSaintsMenu(player);
+                return true;
+            }
+            case "islam" -> {
+                openIslamMenu(player);
+                return true;
+            }
+            case "pillars" -> {
+                int iman = getInt(player, imanKey);
+                int namaz = getInt(player, namazCountKey);
+                int zakat = getInt(player, zakatCountKey);
+                int halal = getInt(player, halalCountKey);
+                player.sendMessage("§8§m----------------------------------------");
+                player.sendMessage("§2§lПять Столпов Ислама (§f" + player.getName() + "§2§l)");
+                player.sendMessage("§e1. Шахада (Вера): §aИман = " + iman);
+                player.sendMessage("§e2. Намаз (/namaz): §f" + namaz + " совершено");
+                player.sendMessage("§e3. Закят (/zakat <ник>): §f" + zakat + " пожертвований");
+                player.sendMessage("§e4. Воздержание от Харама: §f" + halal + " халяль трапез");
+                player.sendMessage("§e5. Знания и Праведники: §a/arabic, /saints");
+                player.sendMessage("§8§m----------------------------------------");
+                return true;
+            }
+            case "zakat" -> {
+                if (!isIslam(player)) {
+                    player.sendMessage("§e[Закят] §7Эта обязанность относится к Исламу. Обычная передача изумрудов не даёт Имана.");
+                    return true;
+                }
+                if (args.length < 1) {
+                    player.sendMessage("§eИспользование: §f/zakat <ник_игрока> §7(держа изумруд в руке)");
+                    return true;
+                }
+                long now = System.currentTimeMillis();
+                long last = zakatCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last < 180_000L) {
+                    player.sendMessage("§eЗакят можно подавать раз в 3 минуты. Осталось: §f" + ((180_000L - (now - last)) / 1000L) + " сек.");
+                    return true;
+                }
+                Player target = Bukkit.getPlayerExact(args[0]);
+                if (target == null || !target.isOnline() || target.equals(player)) {
+                    player.sendMessage("§cИгрок не найден или вы указали самого себя.");
+                    return true;
+                }
+                if (!target.getWorld().equals(player.getWorld()) || target.getLocation().distanceSquared(player.getLocation()) > 16.0 * 16.0) {
+                    player.sendMessage("§cИгрок должен находиться рядом с тобой (до 16 блоков)!");
+                    return true;
+                }
+                ItemStack hand = player.getInventory().getItemInMainHand();
+                if (hand.getType() != Material.EMERALD || hand.getAmount() < 1) {
+                    player.sendMessage("§cВозьмите в главную руку хотя бы 1 изумруд для Закята!");
+                    return true;
+                }
+                zakatCooldown.put(player.getUniqueId(), now);
+                if (hand.getAmount() <= 1) {
+                    player.getInventory().setItemInMainHand(null);
+                } else {
+                    hand.setAmount(hand.getAmount() - 1);
+                }
+                target.getInventory().addItem(new ItemStack(Material.EMERALD, 1));
+                addInt(player, imanKey, 3);
+                addInt(player, zakatCountKey, 1);
+                updatePlayerRankDisplay(player);
+                player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
+                player.sendMessage("§a§l[Закят] §fТы подал милостыню игроку §e" + target.getName() + "§f! (+3 Иман)");
+                target.sendMessage("§a§l[Закят] §fИгрок §e" + player.getName() + " §fподал тебе Закят (1 изумруд).");
+                return true;
+            }
+            case "halal" -> {
+                handleHalalCommand(player, args);
+                return true;
+            }
+            case "dua" -> {
+                if (!isIslam(player)) {
+                    player.sendMessage("§7Дуа относится к Исламу. Для христианской молитвы используй §f/prayer§7.");
+                    return true;
+                }
+                if (isShaitanEnvoy(player)) {
+                    player.sendMessage("§4[Тьма] §cТвои уста прокляты, Посланник Шайтана! Используй /tawba для покаяния.");
+                    return true;
+                }
+                triggerBlessing(player);
+                return true;
+            }
+            case "namaz" -> {
+                if (!isIslam(player)) {
+                    if (religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
+                        religionModule.handleCommand(player, getCommand("prayer"), args);
+                    } else {
+                        player.sendMessage("§7На Светском пути молитвы и религиозные баффы недоступны.");
+                    }
+                    return true;
+                }
+                if (isShaitanEnvoy(player)) {
+                    player.sendMessage("§4[Тьма] §cПосланник Шайтана не может совершать Намаз, пока не покается (/tawba)!");
+                    return true;
+                }
+                startNamaz(player);
+                return true;
+            }
+            case "tawba" -> {
+                if (!isIslam(player)) {
+                    if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
+                        religionModule.performChristianPenance(player);
+                    } else if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.SECULAR) {
+                        religionModule.performSecularRestitution(player);
+                    } else {
+                        player.sendMessage("§7Тауба (покаяние за Иман) относится только к Исламу.");
+                    }
+                    return true;
+                }
+                performTawba(player);
+                return true;
+            }
+            case "mosque" -> {
+                if (!player.isOp()) {
+                    player.sendMessage("§cКупи Знамя Мечети у Колбиджона (/kolbidjon) или попроси администратора.");
+                    return true;
+                }
+                if (args.length > 0 && args[0].equalsIgnoreCase("remove")) {
+                    mosqueLocations.removeIf(m -> m.getWorld() != null && m.getWorld().equals(player.getWorld()) && m.distanceSquared(player.getLocation()) <= 25.0 * 25.0);
+                    saveMosques();
+                    player.sendMessage("§eБлижайшая зона Мечети удалена.");
+                    return true;
+                }
+                mosqueLocations.add(player.getLocation().getBlock().getLocation());
+                saveMosques();
+                player.sendMessage("§a[Мечеть] §fЗона Мечети (радиус 25 блоков) установлена!");
+                return true;
+            }
+            case "shaitan" -> {
+                handleShaitanCommand(player, args);
+                return true;
+            }
+            case "war" -> {
+                handleWarCommand(player);
+                return true;
+            }
+            case "music" -> {
+                player.sendMessage("§e[Музыка] §fФоновые мелодии из нотных блоков отключены по вашей просьбе. Включена стандартная музыка игры.");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void handleWarCommand(Player player) {
+        List<String> light = new ArrayList<>();
+        List<String> dark = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            int iman = getInt(p, imanKey);
+            if (iman >= 25) {
+                light.add("§a" + p.getName() + " §7(" + iman + ")");
+            } else if (iman <= -20) {
+                dark.add("§c" + p.getName() + " §7(" + iman + ")");
+            }
+        }
+        player.sendMessage("§8§m----------------------------------------");
+        player.sendMessage("§6§lПротивостояние Света и Тьмы");
+        player.sendMessage("§eСчёт побед: §aСвет " + lightWins + " §7vs §c" + darkWins + " Тьма");
+        player.sendMessage("§aПраведники (Иман ≥ 25): " + (light.isEmpty() ? "§7никого" : String.join("§7, ", light)));
+        player.sendMessage("§4Посланники Шайтана (Иман ≤ -20): " + (dark.isEmpty() ? "§7никого" : String.join("§7, ", dark)));
+        player.sendMessage("§8§m----------------------------------------");
+    }
+
+    private void handleShaitanCommand(Player player, String[] args) {
+        if (args.length > 0 && (args[0].equalsIgnoreCase("shrine") || args[0].equalsIgnoreCase("святилище"))) {
+            if (args.length > 1 && args[1].equalsIgnoreCase("here") && player.isOp()) {
+                structureModule.buildApostateShrine(player.getLocation());
+                player.sendMessage("§4Святилище Отступника построено!");
+                return;
+            }
+            Location nearestShrine = structureModule.findNearestShrine(player.getLocation());
+            if (nearestShrine != null) {
+                player.sendMessage("§4[Святилище Отступника] §cБлижайшее капище Иблиса: §fX=" + nearestShrine.getBlockX() + ", Z=" + nearestShrine.getBlockZ() + " §7(~" + Math.round(nearestShrine.distance(player.getLocation())) + " м)");
+            } else {
+                player.sendMessage("§4[Святилище Отступника] §7Пока не обнаружено — исследуйте новые чанки дальше 160 блоков от спавна!");
+            }
+            return;
+        }
+        if (args.length > 0 && (args[0].equalsIgnoreCase("pact") || args[0].equalsIgnoreCase("ритуал"))) {
+            if (isShaitanEnvoy(player)) {
+                player.sendMessage("§4[Бездна] §cТы уже отмечен печатью Посланника Шайтана!");
+                return;
+            }
+            if (structureModule.findNearestApostate(player.getLocation(), 8.0) == null) {
+                player.sendMessage("§4[Святилище Отступника] §cКровавый ритуал и отречение можно совершить только рядом с Отступником Иблиса (§f/shaitan shrine§c)!");
+                return;
+            }
+            religionModule.tryInitiateViaNpc(player, NpcAiModule.NpcPersona.APOSTATE);
+            return;
+        }
+        if (!isIslam(player)) {
+            player.sendMessage("§7Путь Шайтана начинается на ветке Ислама (или через отречение у Отступника Иблиса в §f/shaitan shrine§7).");
+            return;
+        }
+        int iman = getInt(player, imanKey);
+        if (iman > -20) {
+            player.sendMessage("§cТы ещё не Посланник Шайтана (нужен Иман ≤ -20, у тебя: " + iman + "). Найди Отступника (§f/shaitan shrine§c) и проведи ритуал (§f/shaitan pact§c или в беседе с ним).");
+            return;
+        }
+        if (args.length > 0 && (args[0].equalsIgnoreCase("shop") || args[0].equalsIgnoreCase("лавка"))) {
+            openShaitanShop(player);
+            return;
+        }
+        if (args.length > 0 && (args[0].equalsIgnoreCase("summon") || args[0].equalsIgnoreCase("призыв"))) {
+            if (iman > -40) {
+                player.sendMessage("§cПризыв союзника открывается при Имане ≤ -40 (у тебя: " + iman + ").");
+                return;
+            }
+            if (isInMosque(player.getLocation())) {
+                player.sendMessage("§cНельзя призывать Шайтана внутри Мечети!");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long last = shaitanSummonCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 180_000L) {
+                long sec = (180_000L - (now - last)) / 1000L;
+                player.sendMessage("§cДо следующего призыва осталось §f" + sec + " сек.");
+                return;
+            }
+            shaitanSummonCooldown.put(player.getUniqueId(), now);
+            int count = iman <= -100 ? 2 : 1;
+            for (int i = 0; i < count; i++) {
+                spawnShaitanNear(player);
+            }
+            return;
+        }
+        if (args.length > 1 && (args[0].equalsIgnoreCase("curse") || args[0].equalsIgnoreCase("проклятие"))) {
+            if (iman > -80) {
+                player.sendMessage("§cПроклятие врага открывается при Имане ≤ -80 (у тебя: " + iman + ").");
+                return;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null || !target.isOnline() || target.equals(player)) {
+                player.sendMessage("§cЦель не найдена.");
+                return;
+            }
+            if (isInMosque(target.getLocation())) {
+                player.sendMessage("§cМечеть защищает " + target.getName() + " от твоего проклятия!");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long last = shaitanCurseCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 120_000L) {
+                long sec = (120_000L - (now - last)) / 1000L;
+                player.sendMessage("§cПерезарядка проклятия: §f" + sec + " сек.");
+                return;
+            }
+            shaitanCurseCooldown.put(player.getUniqueId(), now);
+            target.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 6, 0));
+            target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 5, 0));
+            jinnActiveUntil.put(target.getUniqueId(), now + 15_000L);
+            target.playSound(target.getLocation(), Sound.ENTITY_ENDERMAN_STARE, 0.9f, 0.6f);
+            target.sendMessage("§4[Проклятие Тьмы] §cПосланник Шайтана §4" + player.getName() + " §cнаслал на тебя тьму и шёпот Джинна!");
+            player.sendMessage("§4[Тьма] §fТы проклял §e" + target.getName() + "§f!");
+            return;
+        }
+
+        player.sendMessage("§8§m----------------------------------------");
+        player.sendMessage("§4§lТёмный путь Шайтана §7(Иман: §c" + iman + "§7)");
+        player.sendMessage("§cСвятилище Отступника: §f/shaitan shrine §7| Лавка: §f/shaitan shop");
+        player.sendMessage((iman <= -20 ? "§a✔" : "§7✘") + " §c-20: §fДружба Шайтанов, Сила I, Скорость I, Тьма при ударе");
+        player.sendMessage((iman <= -40 ? "§a✔" : "§7✘") + " §c-40: §f/shaitan summon — призыв Шайтана-союзника");
+        player.sendMessage((iman <= -60 ? "§a✔" : "§7✘") + " §c-60: §fСила II + Иссушение при ударе с Shift");
+        player.sendMessage((iman <= -80 ? "§a✔" : "§7✘") + " §c-80: §f/shaitan curse <ник> — наслать Тьму и Джинна");
+        player.sendMessage((iman <= -100 ? "§a✔" : "§7✘") + " §c-100: §4§lАрхи-Шайтан §f(Огнестойкость, Скорость II, 2 Шайтана)");
+        player.sendMessage("§8§m----------------------------------------");
+    }
+
+    public void openShaitanShop(Player player) {
+        Merchant merchant = Bukkit.createMerchant("§4§lТёмная Лавка Иблиса");
+        List<MerchantRecipe> recipes = new ArrayList<>();
+
+        MerchantRecipe elixir = new MerchantRecipe(createAbyssElixir(), 999);
+        elixir.addIngredient(new ItemStack(Material.COPPER_INGOT, 6));
+        recipes.add(elixir);
+
+        MerchantRecipe eye = new MerchantRecipe(createJinnEye(), 999);
+        eye.addIngredient(new ItemStack(Material.COPPER_INGOT, 8));
+        recipes.add(eye);
+
+        MerchantRecipe leap = new MerchantRecipe(createDarkLeap(), 999);
+        leap.addIngredient(new ItemStack(Material.COPPER_INGOT, 10));
+        recipes.add(leap);
+
+        MerchantRecipe dagger = new MerchantRecipe(createIblisDagger(), 999);
+        dagger.addIngredient(new ItemStack(Material.COPPER_INGOT, 12));
+        recipes.add(dagger);
+
+        merchant.setRecipes(recipes);
+        player.openMerchant(merchant, true);
+    }
+
+    private void handleHalalCommand(Player player, String[] args) {
+        int iman = getInt(player, imanKey);
+        if (args.length > 0 && (args[0].equalsIgnoreCase("top") || args[0].equalsIgnoreCase("топ"))) {
+            showImanTop(player);
+            return;
+        }
+        if (!isIslam(player)) {
+            religionModule.sendPathStatus(player);
+            return;
+        }
+        if (args.length > 0 && (args[0].equalsIgnoreCase("banish") || args[0].equalsIgnoreCase("изгнание"))) {
+            if (isShaitanEnvoy(player)) {
+                player.sendMessage("§4[Тьма] §cПосланник Шайтана не может вызывать волну света!");
+                return;
+            }
+            if (iman < 75) {
+                player.sendMessage("§cСвященное Изгнание открывается при Имане ≥ 75 (у тебя: " + iman + ").");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long last = banishCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 180_000L) {
+                player.sendMessage("§eПерезарядка: §f" + ((180_000L - (now - last)) / 1000L) + " сек.");
+                return;
+            }
+            banishCooldown.put(player.getUniqueId(), now);
+            player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1, 0), 40, 3.0, 1.0, 3.0, 0.05);
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.2f);
+            for (Entity e : player.getNearbyEntities(8, 4, 8)) {
+                if (e instanceof Monster m) {
+                    m.setFireTicks(20 * 5);
+                    m.setVelocity(m.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.1).setY(0.4));
+                } else if (e instanceof Player ally) {
+                    jinnActiveUntil.remove(ally.getUniqueId());
+                }
+            }
+            player.sendMessage("§6✦ [Священное Изгнание] §aВолна света отбросила тьму и нежить!");
+            return;
+        }
+        if (args.length > 1 && (args[0].equalsIgnoreCase("bless") || args[0].equalsIgnoreCase("благословить"))) {
+            if (isShaitanEnvoy(player)) {
+                player.sendMessage("§4[Тьма] §cПосланник Шайтана не может благословлять!");
+                return;
+            }
+            if (iman < 100) {
+                player.sendMessage("§cБлагословение союзника открывается при Имане ≥ 100 (у тебя: " + iman + ").");
+                return;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null || !target.isOnline()) {
+                player.sendMessage("§cИгрок не найден.");
+                return;
+            }
+            if (!target.getWorld().equals(player.getWorld()) || target.getLocation().distanceSquared(player.getLocation()) > 24.0 * 24.0) {
+                player.sendMessage("§cСоюзник должен быть рядом (в радиусе 24 блоков)!");
+                return;
+            }
+            if (isShaitanEnvoy(target)) {
+                player.sendMessage("§4[Запрет] §cНельзя благословить Посланника Шайтана!");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long last = blessAllyCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 300_000L) {
+                player.sendMessage("§eПерезарядка: §f" + ((300_000L - (now - last)) / 1000L) + " сек.");
+                return;
+            }
+            blessAllyCooldown.put(player.getUniqueId(), now);
+            target.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 10, 0));
+            target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 30, 0));
+            target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
+            target.sendMessage("§6✦ [Благословение Алима] §a" + player.getName() + " §fблагословил тебя!");
+            player.sendMessage("§aТы благословил §e" + target.getName() + "§a!");
+            return;
+        }
+
+        int halal = getInt(player, halalCountKey);
+        int haram = getInt(player, haramCountKey);
+        int sins = getInt(player, sinsCountKey);
+        player.sendMessage("§8§m----------------------------------------");
+        player.sendMessage("§6§lДуховная книга: §f" + player.getName() + " " + getRankPrefix(iman).trim());
+        player.sendMessage("§eИман: " + (iman >= 0 ? "§a" + iman : "§c" + iman) + " §7| §aХаляль: §f" + halal + " §7| §cХарам: §f" + haram + " §7| §4Грехи: §f" + sins);
+        player.sendMessage("§6Светлый путь Имана:");
+        player.sendMessage((iman >= 10 ? "§a✔" : "§7✘") + " §e+10: §fНамаз снимает усталость и замедление");
+        player.sendMessage((iman >= 25 ? "§a✔" : "§7✘") + " §e+25: §fЩит Веры (шанс 20% ослабить Шайтана/нежить) + Реген в /dua");
+        player.sendMessage((iman >= 50 ? "§a✔" : "§7✘") + " §e+50: §f+2 урона по Шайтанам и +2 меди с Шайтана-Искусителя");
+        player.sendMessage((iman >= 75 ? "§a✔" : "§7✘") + " §e+75: §f/halal banish — волна света против нежити");
+        player.sendMessage((iman >= 100 ? "§a✔" : "§7✘") + " §6+100 (Алим): §fУдача I + Сопротивление I + /halal bless <ник>");
+        player.sendMessage("§7Топ игроков: §f/halal top");
+        player.sendMessage("§8§m----------------------------------------");
+    }
+
+    private void showImanTop(Player player) {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            updatePlayerRankDisplay(p);
+        }
+        saveConfig();
+        List<Map.Entry<String, Integer>> entries = new ArrayList<>();
+        if (getConfig().isConfigurationSection("scores")) {
+            for (String uuid : getConfig().getConfigurationSection("scores").getKeys(false)) {
+                String name = getConfig().getString("scores." + uuid + ".name", "Игрок");
+                int val = getConfig().getInt("scores." + uuid + ".iman", 0);
+                entries.add(Map.entry(name, val));
+            }
+        }
+        player.sendMessage("§8§m----------------------------------------");
+        player.sendMessage("§a§lТоп-5 Праведников:");
+        entries.stream()
+                .filter(e -> e.getValue() >= 0)
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(5)
+                .forEach(e -> player.sendMessage("  " + getRankPrefix(e.getValue()) + e.getKey() + " §7— §a" + e.getValue() + " Иман"));
+
+        player.sendMessage("§4§lТоп-5 Грешников и Шайтанов:");
+        List<Map.Entry<String, Integer>> sinners = entries.stream()
+                .filter(e -> e.getValue() < 0)
+                .sorted(Map.Entry.comparingByValue())
+                .limit(5)
+                .toList();
+        if (sinners.isEmpty()) {
+            player.sendMessage("  §7Пока все без греха...");
+        } else {
+            for (Map.Entry<String, Integer> e : sinners) {
+                player.sendMessage("  " + getRankPrefix(e.getValue()) + e.getKey() + " §7— §c" + e.getValue() + " Иман");
+            }
+        }
+        player.sendMessage("§8§m----------------------------------------");
+    }
+
+    public void spawnKolbidjonAt(Location loc) {
+        if (loc.getWorld() == null) return;
+        Villager villager = (Villager) loc.getWorld().spawnEntity(loc, EntityType.VILLAGER);
+        villager.setCustomName("§6§lКолбиджон §e(Хранитель Халяль Лавки)");
+        villager.setCustomNameVisible(true);
+        villager.setProfession(Villager.Profession.CLERIC);
+        villager.setVillagerLevel(5);
+        villager.setVillagerExperience(1);
+        villager.setInvulnerable(true);
+        villager.setRemoveWhenFarAway(false);
+        villager.getPersistentDataContainer().set(kolbidjonNpcKey, PersistentDataType.BYTE, (byte) 1);
+    }
+
+    private void spawnKolbidjon(Player player) {
+        Location loc = player.getLocation().add(player.getLocation().getDirection().multiply(2.0));
+        loc.setY(player.getLocation().getY());
+        spawnKolbidjonAt(loc);
+
+        player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, loc.clone().add(0, 1, 0), 25, 0.5, 0.7, 0.5);
+        player.playSound(loc, Sound.ENTITY_VILLAGER_YES, 1.0f, 1.0f);
+        player.sendMessage("§6[Колбиджон] §fСалам алейкум! Я больше не ворую в деревнях. Покупай атрибутику у меня (ПКМ)!");
+    }
+
+    private void openKolbidjonShop(Player player) {
+        Merchant merchant = Bukkit.createMerchant("§6§lЛавка Колбиджона");
+        List<MerchantRecipe> recipes = new ArrayList<>();
+
+        MerchantRecipe shawarma = new MerchantRecipe(createHalalShawarma(), 999);
+        shawarma.addIngredient(new ItemStack(Material.EMERALD, 2));
+        recipes.add(shawarma);
+
+        MerchantRecipe plov = new MerchantRecipe(createSacredPlov(), 999);
+        plov.addIngredient(new ItemStack(Material.EMERALD, 3));
+        recipes.add(plov);
+
+        MerchantRecipe mat = new MerchantRecipe(createPrayerMat(), 999);
+        mat.addIngredient(new ItemStack(Material.EMERALD, 4));
+        recipes.add(mat);
+
+        MerchantRecipe tasbih = new MerchantRecipe(createTasbih(), 999);
+        tasbih.addIngredient(new ItemStack(Material.EMERALD, 5));
+        recipes.add(tasbih);
+
+        MerchantRecipe zamzam = new MerchantRecipe(createZamzamWater(), 999);
+        zamzam.addIngredient(new ItemStack(Material.EMERALD, 3));
+        recipes.add(zamzam);
+
+        MerchantRecipe dates = new MerchantRecipe(createDates(), 999);
+        dates.addIngredient(new ItemStack(Material.EMERALD, 2));
+        recipes.add(dates);
+
+        MerchantRecipe misk = new MerchantRecipe(createMisk(), 999);
+        misk.addIngredient(new ItemStack(Material.EMERALD, 4));
+        recipes.add(misk);
+
+        MerchantRecipe tubeteika = new MerchantRecipe(createTubeteika(), 999);
+        tubeteika.addIngredient(new ItemStack(Material.EMERALD, 5));
+        recipes.add(tubeteika);
+
+        MerchantRecipe ladder = new MerchantRecipe(createSacredLadder(), 999);
+        ladder.addIngredient(new ItemStack(Material.GOLD_INGOT, 8));
+        ladder.addIngredient(new ItemStack(Material.LADDER, 1));
+        recipes.add(ladder);
+
+        MerchantRecipe mosqueBanner = new MerchantRecipe(createIslamicBanner(), 999);
+        mosqueBanner.addIngredient(new ItemStack(Material.EMERALD, 8));
+        recipes.add(mosqueBanner);
+
+        merchant.setRecipes(recipes);
+        player.openMerchant(merchant, true);
+    }
+
+    private void openIslamMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, ISLAM_MENU_TITLE);
+        ItemStack filler = new ItemStack(Material.GREEN_STAINED_GLASS_PANE);
+        ItemMeta fMeta = filler.getItemMeta();
+        if (fMeta != null) {
+            fMeta.setDisplayName(" ");
+            filler.setItemMeta(fMeta);
+        }
+        for (int i = 0; i < 27; i++) {
+            inv.setItem(i, filler);
+        }
+        inv.setItem(10, createQuranBook());
+        inv.setItem(11, createArabicGuideBook());
+        inv.setItem(12, createPrayerMat());
+        inv.setItem(13, createTasbih());
+        inv.setItem(14, createZamzamWater());
+        inv.setItem(15, createDates());
+        inv.setItem(16, createMisk());
+        inv.setItem(21, createTubeteika());
+        inv.setItem(22, createSacredLadder());
+        inv.setItem(23, createIslamicBanner());
+        player.openInventory(inv);
+    }
+
+    public ItemStack menuIcon(Material mat, String title, String... loreLines) {
+        ItemStack item = new ItemStack(mat);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(title);
+            meta.setLore(Arrays.asList(loreLines));
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private void openQuranMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, QURAN_MENU_TITLE);
+        ItemStack filler = menuIcon(Material.YELLOW_STAINED_GLASS_PANE, " ");
+        for (int i = 0; i < 27; i++) {
+            inv.setItem(i, filler);
+        }
+        inv.setItem(10, menuIcon(Material.BOOK, "§6§lСура аль-Фатиха",
+                "§7Открывающая сура Корана", "§eНажми, чтобы прочитать в чате"));
+        inv.setItem(11, menuIcon(Material.PAPER, "§6§lСуры Аль-Ихляс, Фалак, Нас",
+                "§7Короткие суры защиты", "§eНажми, чтобы прочитать в чате"));
+        inv.setItem(12, menuIcon(Material.EMERALD, "§a§lСветлый путь Имана (+10..+100)",
+                "§f+10: §7Намаз снимает усталость",
+                "§f+25: §7Щит Веры (20% смягчения ударов) + /dua реген",
+                "§f+50: §7+2 урона по Шайтанам и +2 меди",
+                "§f+75: §7/halal banish (волна света)",
+                "§f+100 (Алим): §7Удача + Сопротивление + /halal bless",
+                "§8(Еда даёт Иман до 15, Коран/Тасбих/Миск до 35-45; далее — Намаз, Пост, Закят и бой!)"));
+        inv.setItem(13, menuIcon(Material.NETHER_STAR, "§4§lТёмный путь Шайтана (-20..-100)",
+                "§c-20: §7Посланник Шайтана (дружба Шайтанов, Сила I)",
+                "§c-40: §7/shaitan summon (призыв союзника)",
+                "§c-60: §7Сила II + Иссушение с Shift",
+                "§c-80: §7/shaitan curse <ник> (наслать тьму)",
+                "§c-100: §7Архи-Шайтан (Огнестойкость, 2 Шайтана)",
+                "§4Искупление: §f/tawba (19 HP боли в Мечети)"));
+        inv.setItem(14, menuIcon(Material.COOKED_BEEF, "§2§lЗаконы Халяль и Харам",
+                "§aХаляль: §7говядина, баранина, курица, рыба, фрукты",
+                "§cХарам: §7свинина, гниль, паучий глаз, фугу",
+                "§cЗапрещено: §7держать харам в руках, материться,",
+                "§7открывать игровые сундуки, убивать жителей"));
+        inv.setItem(15, menuIcon(Material.GREEN_BANNER, "§2§lМечеть, Намаз и Рамадан",
+                "§fМечеть (25 бл.): §7нет PvP, монстров и взрывов",
+                "§fНамаз (/namaz): §7в Мечети +4 Иман, с другом +2 (Джамаат)",
+                "§fЖители: §7собираются у Мечети на Намаз",
+                "§fРамадан: §7чётные дни — пост днём, Ифтар на закате"));
+        inv.setItem(16, menuIcon(Material.COMPASS, "§b§lВсе команды сервера",
+                "§e/quran menu §7— это меню",
+                "§e/arabic §7— учить арабский",
+                "§e/namaz §7| §e/dua §7| §e/tawba §7| §e/zakat <ник>",
+                "§e/halal top §7— топ игроков",
+                "§e/saints §7| §e/islam §7| §e/shaitan §7| §e/war"));
+        inv.setItem(22, menuIcon(Material.WRITTEN_BOOK, "§a§lОбновить Коран и Арабский",
+                "§7Нажми, чтобы заменить старые книги", "§7на самые новые издания!"));
+        player.openInventory(inv);
+    }
+
+    private boolean hasBookTag(Player player, String tag) {
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (tag.equals(getSpecialTag(item))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void upgradePlayerBooks(Player player) {
+        ItemStack[] contents = player.getInventory().getContents();
+        boolean changed = false;
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack item = contents[i];
+            if (item == null || item.getType() != Material.WRITTEN_BOOK) {
+                continue;
+            }
+            String tag = getSpecialTag(item);
+            String title = item.hasItemMeta() && item.getItemMeta() instanceof BookMeta bm && bm.hasTitle() ? bm.getTitle() : "";
+            if ("quran".equals(tag) || title.contains("Священный Коран")) {
+                ItemStack upgraded = createQuranBook();
+                upgraded.setAmount(item.getAmount());
+                contents[i] = upgraded;
+                changed = true;
+            } else if ("arabic_book".equals(tag) || title.contains("Арабский за 5 минут")) {
+                ItemStack upgraded = createArabicGuideBook();
+                upgraded.setAmount(item.getAmount());
+                contents[i] = upgraded;
+                changed = true;
+            }
+        }
+        if (changed) {
+            player.getInventory().setContents(contents);
+        }
+    }
+
+
+    private void openSaintsMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, SAINTS_MENU_TITLE);
+        ItemStack filler = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
+        ItemMeta fMeta = filler.getItemMeta();
+        if (fMeta != null) {
+            fMeta.setDisplayName(" ");
+            filler.setItemMeta(fMeta);
+        }
+        for (int i = 0; i < 27; i++) {
+            inv.setItem(i, filler);
+        }
+
+        for (SaintInfo s : SAINTS) {
+            ItemStack item = new ItemStack(s.icon());
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                meta.setDisplayName(s.name());
+                meta.setLore(Arrays.asList(
+                        "§eСтрана: §f" + s.country(),
+                        "§7" + s.title(),
+                        "",
+                        "§aНажми, чтобы прочитать историю"
+                ));
+                item.setItemMeta(meta);
+            }
+            inv.setItem(s.slot(), item);
+        }
+        player.openInventory(inv);
+    }
+
+    private void startNamaz(Player player) {
+        long now = System.currentTimeMillis();
+        long last = namazCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 300_000L) {
+            long sec = (300_000L - (now - last)) / 1000L;
+            player.sendMessage("§eДо следующего Намаза осталось §f" + sec + " сек.");
+            return;
+        }
+        if (namazPending.containsKey(player.getUniqueId())) {
+            player.sendMessage("§eТы уже совершаешь Намаз, не двигайся!");
+            return;
+        }
+
+        boolean onPrayerMat = player.getLocation().getBlock().getType() == Material.RED_CARPET;
+        boolean inMosque = isInMosque(player.getLocation());
+        if (inMosque) {
+            gatherVillagersAtMosques();
+        }
+        int waitSec = inMosque ? 4 : (onPrayerMat ? 5 : 8);
+        Location startLoc = player.getLocation().clone();
+        namazPending.put(player.getUniqueId(), startLoc);
+        player.sendMessage(inMosque
+                ? "§a[Намаз в Мечети] §fСтой спокойно 4 секунды..."
+                : (onPrayerMat ? "§a[Намаз на Саджаде] §fСтой спокойно 5 секунд..." : "§a[Намаз] §fСтой спокойно 8 секунд и читай молитву..."));
+        if (onPrayerMat || inMosque) {
+            player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 0.2, 0), 18, 0.6, 0.1, 0.6, 0.01);
+        }
+
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            Location saved = namazPending.remove(player.getUniqueId());
+            if (saved == null || !player.isOnline()) {
+                return;
+            }
+            if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.3) {
+                player.sendMessage("§c[Намаз] Ты сдвинулся с места! Намаз прерван.");
+                return;
+            }
+            long doneNow = System.currentTimeMillis();
+            namazCooldown.put(player.getUniqueId(), doneNow);
+            lastNamazDoneAt.put(player.getUniqueId(), doneNow);
+            lastFaithActionAt.put(player.getUniqueId(), doneNow);
+
+            boolean jamaat = false;
+            for (Entity e : player.getNearbyEntities(10, 5, 10)) {
+                if (e instanceof Player other && !other.equals(player)) {
+                    boolean otherPending = namazPending.containsKey(other.getUniqueId());
+                    boolean otherRecent = (doneNow - lastNamazDoneAt.getOrDefault(other.getUniqueId(), 0L)) <= 30_000L;
+                    if (otherPending || otherRecent) {
+                        jamaat = true;
+                        break;
+                    }
+                }
+            }
+
+            int gain = (inMosque ? 4 : (onPrayerMat ? 3 : 2)) + (jamaat ? 2 : 0);
+            addInt(player, imanKey, gain);
+            addInt(player, namazCountKey, 1);
+            updatePlayerRankDisplay(player);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 25, 0));
+            if (getInt(player, imanKey) >= 10) {
+                player.removePotionEffect(PotionEffectType.MINING_FATIGUE);
+                player.removePotionEffect(PotionEffectType.SLOWNESS);
+            }
+            player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 25, 0.5, 0.6, 0.5, 0.03);
+            playArabicNamazMelody(player);
+            if (jamaat) {
+                player.sendMessage("§6✦ [ДЖАМААТ] §aКоллективный Намаз принят! §f+" + gain + " Иман (Всего: " + getInt(player, imanKey) + "). Аллаху Акбар!");
+            } else {
+                player.sendMessage("§a§lНамаз принят! §f+" + gain + " Иман (Всего: " + getInt(player, imanKey) + "). Аллаху Акбар!");
+            }
+        }, 20L * waitSec);
+    }
+
+    private void performTawba(Player player) {
+        long now = System.currentTimeMillis();
+        long last = tawbaCooldown.getOrDefault(player.getUniqueId(), 0L);
+        int iman = getInt(player, imanKey);
+        long cd = iman <= -20 ? 1_200_000L : 900_000L;
+        if (now - last < cd) {
+            long sec = (cd - (now - last)) / 1000L;
+            player.sendMessage("§eПокаяние (/tawba) недоступно ещё §f" + sec + " сек.");
+            return;
+        }
+        if (namazPending.containsKey(player.getUniqueId())) {
+            player.sendMessage("§cТы уже проходишь испытание!");
+            return;
+        }
+
+        if (iman <= -20) {
+            if (!isInMosque(player.getLocation()) && player.getLocation().getBlock().getType() != Material.RED_CARPET) {
+                player.sendMessage("§4[Искупление] §cПосланник Шайтана может начать искупление ТОЛЬКО в Мечети или на Саджаде!");
+                return;
+            }
+            tawbaCooldown.put(player.getUniqueId(), now);
+            Location startLoc = player.getLocation().clone();
+            namazPending.put(player.getUniqueId(), startLoc);
+            player.sendMessage("§4§l[ЖЕСТОКОЕ ИСКУПЛЕНИЕ] §cСтой неподвижно 16 секунд! Тьма будет рвать тебя изнутри (19 HP урона суммарно)!");
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 17, 3));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 16, 0));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 17, 2));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 17, 2));
+
+            for (int step = 1; step <= 8; step++) {
+                final int tickStep = step;
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    Location saved = namazPending.get(player.getUniqueId());
+                    if (saved == null || !player.isOnline() || player.isDead()) {
+                        namazPending.remove(player.getUniqueId());
+                        return;
+                    }
+                    if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
+                        namazPending.remove(player.getUniqueId());
+                        player.sendMessage("§4[Провал] §cТы сдвинулся и не выдержал мук! Тьма осталась в тебе.");
+                        return;
+                    }
+                    player.getWorld().strikeLightningEffect(player.getLocation());
+                    double dmg = Math.min(2.375, Math.max(0.0, player.getHealth() - 1.0));
+                    if (dmg > 0.0) {
+                        player.damage(dmg);
+                    }
+                    player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 25, 0.4, 0.5, 0.4, 0.04);
+
+                    if (tickStep == 8 && !player.isDead()) {
+                        namazPending.remove(player.getUniqueId());
+                        int oldIman = getInt(player, imanKey);
+                        int nextIman = Math.min(0, oldIman + 8);
+                        player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, nextIman);
+                        updatePlayerRankDisplay(player);
+                        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
+                        player.sendMessage("§a§l[Искупление] §fТы пережил адскую боль! Иман: §e" + nextIman);
+                        if (oldIman <= -20 && nextIman > -20) {
+                            Bukkit.broadcastMessage("§6✦ [Искупление] §a" + player.getName() + " §fпрошёл через кровь и боль и сбросил оковы Шайтана!");
+                        }
+                    }
+                }, 20L * (step * 2));
+            }
+            return;
+        }
+
+        tawbaCooldown.put(player.getUniqueId(), now);
+        Location startLoc = player.getLocation().clone();
+        namazPending.put(player.getUniqueId(), startLoc);
+        player.sendMessage("§e[Покаяние] §fСтой смирно 5 секунд и прими боль очищения...");
+        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 6, 0));
+
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            Location saved = namazPending.remove(player.getUniqueId());
+            if (saved == null || !player.isOnline() || player.isDead()) {
+                return;
+            }
+            if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
+                player.sendMessage("§c[Покаяние] Ты сдвинулся с места — покаяние не принято!");
+                return;
+            }
+            if (player.getHealth() > 2.0) {
+                player.damage(2.0);
+            }
+            int cur = getInt(player, imanKey);
+            if (cur < 0) {
+                int next = Math.min(0, cur + 3);
+                player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, next);
+            } else {
+                addInt(player, imanKey, 1);
+            }
+            updatePlayerRankDisplay(player);
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.0f);
+            player.sendMessage("§a§lАстагфируллах! §fТвоё покаяние принято. Иман: §e" + getInt(player, imanKey));
+        }, 20L * 5);
+    }
+
+    private void triggerBlessing(Player player) {
+        long now = System.currentTimeMillis();
+        if (jinnActiveUntil.getOrDefault(player.getUniqueId(), 0L) >= now) {
+            jinnActiveUntil.remove(player.getUniqueId());
+            addInt(player, imanKey, 2);
+            updatePlayerRankDisplay(player);
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.4f);
+            player.sendMessage("§a§l[Изгнание Джинна] §fСловом «Бисмиллях» ты прогнал искушение! (+2 Иман)");
+            return;
+        }
+        long last = duaCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 180_000L) {
+            long secLeft = (180_000L - (now - last)) / 1000L;
+            player.sendMessage("§eПодожди ещё §f" + secLeft + " сек. §eдо следующего благословения.");
+            return;
+        }
+        duaCooldown.put(player.getUniqueId(), now);
+        lastFaithActionAt.put(player.getUniqueId(), now);
+        bismillahBuffUntil.put(player.getUniqueId(), now + 20_000L);
+
+        player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 20, 0));
+        if (getInt(player, imanKey) >= 25) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 5, 0));
+        }
+        player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 15, 0.5, 0.6, 0.5, 0.03);
+        playArabicBlessingMelody(player);
+        player.sendMessage("§a§lБисмиллях! §fАллах даровал тебе скромное благословение.");
+    }
+
+    // --- Event Listeners ---
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        updatePlayerRankDisplay(player);
+        upgradePlayerBooks(player);
+        if (!player.getPersistentDataContainer().has(receivedQuranKey, PersistentDataType.BYTE)) {
+            player.getPersistentDataContainer().set(receivedQuranKey, PersistentDataType.BYTE, (byte) 1);
+            player.getInventory().addItem(createQuranBook());
+            player.getInventory().addItem(createArabicGuideBook());
+            player.sendMessage("§6§l[Салам Алейкум!] §fДобро пожаловать! Открой гид: §e/guide§f, выбери веру: §e/religion§f, и исследуй мир — тебя ждут тайны (§b/discoveries§f)!");
+        }
+    }
+
+
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
+        String title = event.getView().getTitle();
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        if (QURAN_MENU_TITLE.equals(title)) {
+            event.setCancelled(true);
+            int slot = event.getRawSlot();
+            if (slot == 10) {
+                player.closeInventory();
+                player.sendMessage("§6§l[Сура аль-Фатиха] §fВо имя Аллаха, Милостивого, Милосердного! Хвала Аллаху, Господу миров... Веди нас прямым путём!");
+            } else if (slot == 11) {
+                player.closeInventory();
+                player.sendMessage("§6§l[Сура аль-Ихляс] §fСкажи: «Он — Аллах Единый, Аллах Самодостаточный. Он не родил и не был рождён, и нет никого, равного Ему».");
+            } else if (slot == 22) {
+                upgradePlayerBooks(player);
+                if (!hasBookTag(player, "quran")) player.getInventory().addItem(createQuranBook());
+                if (!hasBookTag(player, "arabic_book")) player.getInventory().addItem(createArabicGuideBook());
+                player.closeInventory();
+                player.sendMessage("§a[Книги] §fТвои Коран и учебник арабского обновлены!");
+            }
+            return;
+        }
+        if (ISLAM_MENU_TITLE.equals(title)) {
+            event.setCancelled(true);
+            player.sendMessage("§e[Атрибутика] §fПокупай эти предметы честно за изумруды (и золото для Лестницы) у Колбиджона (§a/kolbidjon§f)!");
+            return;
+        }
+        if (!SAINTS_MENU_TITLE.equals(title)) {
+            return;
+        }
+        event.setCancelled(true);
+        int slot = event.getRawSlot();
+        for (SaintInfo s : SAINTS) {
+            if (s.slot() == slot) {
+                player.closeInventory();
+                player.sendMessage("§8§m----------------------------------------");
+                player.sendMessage(s.name() + " §7(" + s.country() + ")");
+                player.sendMessage("§f" + s.story());
+                player.sendMessage("§8§m----------------------------------------");
+
+                long now = System.currentTimeMillis();
+                long last = saintCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last >= 300_000L) {
+                    saintCooldown.put(player.getUniqueId(), now);
+                    player.addPotionEffect(new PotionEffect(s.blessing(), 20 * s.durationSeconds(), 0));
+                    player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
+                    player.sendMessage("§a✦ Получено благословение праведника!");
+                }
+                break;
+            }
+        }
+    }
+
+
+    private void makeNitwit(Villager v, boolean doesHaram) {
+        v.setProfession(Villager.Profession.NITWIT);
+        if (doesHaram) {
+            v.setCustomName("§cГрешник-Тунеядец");
+            v.setCustomNameVisible(true);
+            v.getPersistentDataContainer().set(haramVillagerKey, PersistentDataType.BYTE, (byte) 1);
+        } else {
+            v.setCustomName("§7Житель-Тунеядец");
+            v.setCustomNameVisible(true);
+        }
+    }
+
+
+    private boolean isPlayerPlaced(Block block) {
+        if (block.getState() instanceof TileState tile) {
+            return tile.getPersistentDataContainer().has(playerPlacedKey, PersistentDataType.BYTE);
+        }
+        return false;
+    }
+
+    private boolean isGameGeneratedLootChest(Block block) {
+        if (isPlayerPlaced(block)) {
+            return false;
+        }
+        return block.getState() instanceof Lootable lootable && lootable.hasLootTable();
+    }
+
+    private boolean isHolderGameGenerated(InventoryHolder holder, Block fallbackBlock) {
+        if (holder instanceof DoubleChest dc) {
+            boolean leftGame = dc.getLeftSide() instanceof Chest c && isGameGeneratedLootChest(c.getBlock());
+            boolean rightGame = dc.getRightSide() instanceof Chest c && isGameGeneratedLootChest(c.getBlock());
+            return leftGame || rightGame;
+        }
+        return isGameGeneratedLootChest(fallbackBlock);
+    }
+
+    @EventHandler
+    public void onCreatureSpawn(CreatureSpawnEvent event) {
+        if (event.getEntity() instanceof Monster && isInMosque(event.getLocation()) &&
+                event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getEntity() instanceof Villager v &&
+                event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM &&
+                !isProtectedVillager(v) &&
+                (sultanateModule == null || sultanateModule.findCityNear(v.getLocation()) == null)) {
+            if (random.nextInt(5) == 0) {
+                makeNitwit(v, random.nextBoolean());
+            }
+        }
+    }
+
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(b -> isInMosque(b.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(b -> isInMosque(b.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onShaitanTarget(EntityTargetLivingEntityEvent event) {
+        if (event.getEntity() instanceof Monster && event.getTarget() instanceof Villager v && isProtectedVillager(v)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (!event.getEntity().getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE)) {
+            return;
+        }
+        if (event.getTarget() instanceof Player target && isShaitanEnvoy(target)) {
+            event.setCancelled(true);
+            if (event.getEntity() instanceof WitherSkeleton ws) {
+                ws.setTarget(null);
+            }
+        }
+    }
+
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMosquePvp(EntityDamageByEntityEvent event) {
+        if (event.getDamager().getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE) &&
+                event.getEntity() instanceof Player victim && isShaitanEnvoy(victim)) {
+            event.setCancelled(true);
+            return;
+        }
+        // Iman +25 Shield of Faith against monsters/Shaitan
+        if (event.getEntity() instanceof Player victim && event.getDamager() instanceof Monster attacker &&
+                isIslam(victim) && getInt(victim, imanKey) >= 25 && random.nextInt(5) == 0) {
+            event.setDamage(event.getDamage() * 0.65);
+            attacker.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 20 * 4, 0));
+            attacker.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 4, 0));
+            victim.sendActionBar("§e✦ Щит Веры смягчил удар тьмы!");
+        }
+        // Iman +50 bonus damage against Shaitan and Shaitan Envoys
+        if (event.getDamager() instanceof Player attacker && isIslam(attacker) && getInt(attacker, imanKey) >= 50) {
+            boolean targetDark = event.getEntity().getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE) ||
+                    (event.getEntity() instanceof Player p && isShaitanEnvoy(p));
+            if (targetDark) {
+                event.setDamage(event.getDamage() + 2.0);
+                if (event.getEntity() instanceof LivingEntity le) {
+                    le.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 20 * 5, 0));
+                }
+            }
+        }
+        Player projectileAttacker = (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player shooter)
+                ? shooter : null;
+        if (event.getEntity() instanceof Player victim && projectileAttacker != null && !projectileAttacker.equals(victim)) {
+            if (isInMosque(victim.getLocation()) || isInMosque(projectileAttacker.getLocation())) {
+                event.setCancelled(true);
+                projectileAttacker.sendActionBar("§2[Мечеть] §fВ Мечети запрещено сражаться!");
+                return;
+            }
+        }
+        if (event.getEntity() instanceof Player victim && event.getDamager() instanceof Player attacker) {
+            if (isInMosque(victim.getLocation()) || isInMosque(attacker.getLocation())) {
+                event.setCancelled(true);
+                attacker.sendActionBar("§2[Мечеть] §fВ Мечети запрещено сражаться!");
+                return;
+            }
+            if (isShaitanEnvoy(attacker)) {
+                victim.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 3, 0));
+                if (random.nextInt(4) == 0) {
+                    victim.setFoodLevel(Math.max(0, victim.getFoodLevel() - 1));
+                    attacker.setFoodLevel(Math.min(20, attacker.getFoodLevel() + 1));
+                }
+                if (getInt(attacker, imanKey) <= -60 && attacker.isSneaking()) {
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 4, 0));
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 4, 0));
+                }
+                victim.getWorld().spawnParticle(Particle.SMOKE, victim.getLocation().add(0, 1, 0), 10, 0.3, 0.4, 0.3, 0.02);
+                for (Entity e : attacker.getNearbyEntities(24, 10, 24)) {
+                    if (e instanceof WitherSkeleton ws && ws.getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE)) {
+                        ws.setTarget(victim);
+                    }
+                }
+                // Righteous Iman >= 50 summons a temporary Guardian Golem when attacked by Shaitan Envoy
+                if ("iblis_dagger".equals(getSpecialTag(attacker.getInventory().getItemInMainHand()))) {
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 3, 0));
+                }
+                if (isIslam(victim) && getInt(victim, imanKey) >= 50) {
+                    long now = System.currentTimeMillis();
+                    if (now - guardianCooldown.getOrDefault(victim.getUniqueId(), 0L) >= 300_000L) {
+                        guardianCooldown.put(victim.getUniqueId(), now);
+                        IronGolem golem = (IronGolem) victim.getWorld().spawnEntity(victim.getLocation(), EntityType.IRON_GOLEM);
+                        golem.setCustomName("§6§lСтраж Света (" + victim.getName() + ")");
+                        golem.setCustomNameVisible(true);
+                        golem.setTarget(attacker);
+                        victim.sendMessage("§6✦ [Страж Света] §aЖелезный голем встал на твою защиту на 45 секунд!");
+                        Bukkit.getScheduler().runTaskLater(this, () -> {
+                            if (golem.isValid()) {
+                                golem.remove();
+                            }
+                        }, 20L * 45);
+                    }
+                }
+            }
+            if (isShaitanEnvoy(victim)) {
+                if (isIslam(attacker) && getInt(attacker, imanKey) >= 25 && random.nextInt(4) == 0) {
+                    victim.removePotionEffect(PotionEffectType.SPEED);
+                    victim.removePotionEffect(PotionEffectType.STRENGTH);
+                    victim.getWorld().spawnParticle(Particle.END_ROD, victim.getLocation().add(0, 1, 0), 15, 0.4, 0.5, 0.4, 0.03);
+                    attacker.sendActionBar("§e✦ Удар Истины развеял тёмные чары!");
+                }
+                for (Entity e : victim.getNearbyEntities(24, 10, 24)) {
+                    if (e instanceof WitherSkeleton ws && ws.getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE)) {
+                        ws.setTarget(attacker);
+                    }
+                }
+            }
+        }
+    }
+
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSpecialItemPlaceGuard(BlockPlaceEvent event) {
+        String tag = getSpecialTag(event.getItemInHand());
+        if (tag == null) return;
+        if ("sacred_ladder".equals(tag) || "dates".equals(tag) || "jinn_eye".equals(tag) || "dark_leap".equals(tag)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (isShaitanEnvoy(event.getPlayer()) && HOLY_ITEM_TAGS.contains(tag)) {
+            event.setCancelled(true);
+            event.getPlayer().damage(1.0);
+            event.getPlayer().sendMessage("§4[Тьма] §cСвятой предмет обжигает тебя! Посланник Шайтана не может его использовать.");
+            return;
+        }
+        if ("islamic_banner".equals(tag)) {
+            Player player = event.getPlayer();
+            if (!isIslam(player)) {
+                event.setCancelled(true);
+                player.sendMessage("§c[Мечеть] §fВоздвигать Знамя Мечети могут только принявшие Ислам!");
+                return;
+            }
+            if (getInt(player, imanKey) < 10) {
+                event.setCancelled(true);
+                player.sendMessage("§2[Мечеть] §cЧтобы воздвигнуть Знамя Мечети, нужен Иман ≥ 10 (сейчас: " + getInt(player, imanKey) + "). Совершай §f/namaz§c!");
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        Block block = event.getBlockPlaced();
+        if (block.getState() instanceof TileState tile) {
+            tile.getPersistentDataContainer().set(playerPlacedKey, PersistentDataType.BYTE, (byte) 1);
+            tile.update();
+        }
+        if ("islamic_banner".equals(getSpecialTag(event.getItemInHand()))) {
+            mosqueLocations.add(block.getLocation());
+            saveMosques();
+            event.getPlayer().sendMessage("§2[Мечеть] §aТы установил Знамя Мечети! Безопасная зона (радиус 25 бл.) активирована.");
+        }
+    }
+
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVillageContainerOpen(InventoryOpenEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        InventoryHolder holder = event.getInventory().getHolder();
+        Location loc = event.getInventory().getLocation();
+        if (loc == null || holder instanceof Villager) {
+            return;
+        }
+        Block block = loc.getBlock();
+        if (isHolderGameGenerated(holder, block) && !player.isOp()) {
+            event.setCancelled(true);
+            punishSinOrCivil(player, 10, 6.0, "Нельзя открывать сундуки, созданные игрой! Открывать можно только сундуки игроков.");
+            Bukkit.broadcastMessage("§c[Закон] §e" + player.getName() + " §fпопытался вскрыть игровой сундук и был жестоко наказан!");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHopperSteal(InventoryMoveItemEvent event) {
+        InventoryHolder holder = event.getSource().getHolder();
+        Location loc = event.getSource().getLocation();
+        if (loc == null || holder == null) return;
+        if (isHolderGameGenerated(holder, loc.getBlock())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVillageBlockBreak(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        Block block = event.getBlock();
+        boolean removed = removeMosqueIfBanner(block);
+        Block above = block.getRelative(BlockFace.UP);
+        if (above.getType() == Material.GREEN_BANNER) {
+            removed |= removeMosqueIfBanner(above);
+        }
+        for (BlockFace face : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+            Block side = block.getRelative(face);
+            if (side.getType() == Material.GREEN_WALL_BANNER
+                    && side.getBlockData() instanceof org.bukkit.block.data.Directional dir
+                    && side.getRelative(dir.getFacing().getOppositeFace()).equals(block)) {
+                removed |= removeMosqueIfBanner(side);
+            }
+        }
+        if (removed) {
+            saveMosques();
+            player.sendMessage("§e[Мечеть] §fЗона Мечети снята.");
+        }
+        if (player.isOp()) {
+            return;
+        }
+        if (isGameGeneratedLootChest(block)) {
+            event.setCancelled(true);
+            punishSinOrCivil(player, 10, 6.0, "Нельзя ломать сундуки, созданные игрой!");
+        }
+    }
+
+    private boolean removeMosqueIfBanner(Block b) {
+        Material t = b.getType();
+        if (t != Material.GREEN_BANNER && t != Material.GREEN_WALL_BANNER) return false;
+        return mosqueLocations.removeIf(m -> m.getWorld() != null &&
+                m.getWorld().equals(b.getWorld()) &&
+                m.getBlockX() == b.getX() && m.getBlockY() == b.getY() && m.getBlockZ() == b.getZ());
+    }
+
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onInteractEntity(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        Entity entity = event.getRightClicked();
+        Player player = event.getPlayer();
+        if (entity instanceof LivingEntity living &&
+                living.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE)) {
+            event.setCancelled(true);
+            openKolbidjonShop(player);
+            player.sendMessage("§7Подсказка: §eShift + ПКМ §7или напиши «Колбиджон, ...» для живой беседы!");
+            return;
+        }
+        if (entity instanceof Villager v && v.getProfession() == Villager.Profession.NITWIT && !isProtectedVillager(v)) {
+            ItemStack hand = player.getInventory().getItemInMainHand();
+            if ("quran".equals(getSpecialTag(hand))) {
+                event.setCancelled(true);
+                if (!isIslam(player) || isShaitanEnvoy(player)) {
+                    player.sendMessage("§c[Наставление] §7Наставлять Кораном может только правоверный мусульманин.");
+                    return;
+                }
+                v.setProfession(Villager.Profession.FARMER);
+                v.setCustomName("§aРаскаявшийся житель");
+                v.getPersistentDataContainer().remove(haramVillagerKey);
+                long now = System.currentTimeMillis();
+                v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, v.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4);
+                player.playSound(v.getLocation(), Sound.ENTITY_VILLAGER_YES, 1.0f, 1.2f);
+                if (getInt(player, imanKey) < 50 && now - nitwitConvertCooldown.getOrDefault(player.getUniqueId(), 0L) >= 60_000L) {
+                    nitwitConvertCooldown.put(player.getUniqueId(), now);
+                    lastFaithActionAt.put(player.getUniqueId(), now);
+                    addInt(player, imanKey, 2);
+                    updatePlayerRankDisplay(player);
+                    player.sendMessage("§a[Наставление] §fТы наставил тунеядца Кораном на праведный путь! (+2 Иман, всего: " + getInt(player, imanKey) + ")");
+                } else {
+                    player.sendMessage("§a[Наставление] §fТы наставил тунеядца Кораном на праведный путь!");
+                }
+            }
+        }
+    }
+
+
+    @EventHandler
+    public void onItemInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            if (event.getAction() == Action.RIGHT_CLICK_BLOCK && "dates".equals(getSpecialTag(event.getItem()))) {
+                event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+            }
+            return;
+        }
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        Player player = event.getPlayer();
+        ItemStack hand = event.getItem();
+        String tag = getSpecialTag(hand);
+        if (tag == null) {
+            return;
+        }
+        if (isShaitanEnvoy(player) && HOLY_ITEM_TAGS.contains(tag)) {
+            event.setCancelled(true);
+            player.damage(1.0);
+            player.sendMessage("§4[Тьма] §cСвятой предмет обжигает тебя! Посланник Шайтана не может его использовать.");
+            return;
+        }
+
+        switch (tag) {
+            case "dates" -> {
+                if (action == Action.RIGHT_CLICK_BLOCK) {
+                    event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+                }
+            }
+            case "sacred_ladder" -> {
+                event.setCancelled(true);
+                ascendPlayer(player);
+            }
+            case "quran" -> {
+                if (action == Action.RIGHT_CLICK_BLOCK && event.getClickedBlock() != null &&
+                        event.getClickedBlock().getType() == Material.GOLD_BLOCK) {
+                    Block gb = event.getClickedBlock();
+                    boolean altarReady = isTorchBlock(gb.getRelative(1, 0, 0)) &&
+                            isTorchBlock(gb.getRelative(-1, 0, 0)) &&
+                            isTorchBlock(gb.getRelative(0, 0, 1)) &&
+                            isTorchBlock(gb.getRelative(0, 0, -1));
+                    if (altarReady) {
+                        event.setCancelled(true);
+                        for (Entity e : gb.getWorld().getNearbyEntities(gb.getLocation(), 80, 30, 80)) {
+                            if (e.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE)) {
+                                player.sendMessage("§6[Обряд] §eКолбиджон уже находится неподалёку!");
+                                return;
+                            }
+                        }
+                        if (!player.getInventory().contains(Material.EMERALD, 4)) {
+                            player.sendMessage("§c[Обряд] Для призыва Колбиджона нужно 4 изумруда в инвентаре!");
+                            return;
+                        }
+                        player.getInventory().removeItem(new ItemStack(Material.EMERALD, 4));
+                        gb.setType(Material.AIR);
+                        spawnKolbidjonAt(gb.getLocation().add(0.5, 0, 0.5));
+                        gb.getWorld().spawnParticle(Particle.END_ROD, gb.getLocation().add(0.5, 1.0, 0.5), 40, 0.6, 1.0, 0.6, 0.05);
+                        playArabicBlessingMelody(player);
+                        Bukkit.broadcastMessage("§6✦ [Обряд] §e" + player.getName() + " §fпровел обряд и призвал §6Колбиджона§f!");
+                        return;
+                    }
+                }
+                if (player.isSneaking()) {
+                    event.setCancelled(true);
+                    openQuranMenu(player);
+                    return;
+                }
+                if (!isIslam(player)) {
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                lastFaithActionAt.put(player.getUniqueId(), now);
+                long last = quranCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last >= 180_000L) {
+                    quranCooldown.put(player.getUniqueId(), now);
+                    player.removePotionEffect(PotionEffectType.NAUSEA);
+                    if (getInt(player, imanKey) < 35) {
+                        addInt(player, imanKey, 1);
+                        updatePlayerRankDisplay(player);
+                        player.sendActionBar("§6✦ Чтение Корана укрепило твой Иман (+1 Иман, всего: " + getInt(player, imanKey) + ")");
+                    } else {
+                        player.sendActionBar("§6✦ Чтение Корана умиротворило душу (после 35 Имана расти через Намаз, Пост, Закят и бой!)");
+                    }
+                }
+            }
+            case "tasbih" -> {
+                event.setCancelled(true);
+                if (!isIslam(player)) {
+                    player.sendMessage("§7Тасбих используется на пути Ислама (/religion).");
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - tasbihClickCooldown.getOrDefault(player.getUniqueId(), 0L) < 400L) {
+                    return;
+                }
+                tasbihClickCooldown.put(player.getUniqueId(), now);
+                lastFaithActionAt.put(player.getUniqueId(), now);
+                int count = tasbihCounter.getOrDefault(player.getUniqueId(), 0) + 1;
+                player.getWorld().spawnParticle(Particle.ENCHANT, player.getLocation().add(0, 1.3, 0), 8, 0.3, 0.3, 0.3, 0.5);
+                if (count >= 33) {
+                    tasbihCounter.put(player.getUniqueId(), 0);
+                    if (now - tasbihRewardCooldown.getOrDefault(player.getUniqueId(), 0L) >= 120_000L) {
+                        tasbihRewardCooldown.put(player.getUniqueId(), now);
+                        long lastNamaz = namazCooldown.getOrDefault(player.getUniqueId(), 0L);
+                        if (lastNamaz > 0) {
+                            namazCooldown.put(player.getUniqueId(), lastNamaz - 60_000L);
+                        }
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 30, 0));
+                        if (getInt(player, imanKey) < 45) {
+                            addInt(player, imanKey, 1);
+                            updatePlayerRankDisplay(player);
+                            player.sendMessage("§b§l[Тасбих 33/33] §fАллаху Акбар! (+1 Иман, Удача и -1 мин к откату Намаза)");
+                        } else {
+                            player.sendMessage("§b§l[Тасбих 33/33] §fАллаху Акбар! (Удача и -1 мин к откату Намаза)");
+                        }
+                    } else {
+                        player.sendMessage("§b§l[Тасбих 33/33] §fАллаху Акбар! (зикр засчитан)");
+                    }
+                    player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 18, 0.5, 0.5, 0.5, 0.02);
+                    player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.4f);
+                } else {
+                    tasbihCounter.put(player.getUniqueId(), count);
+                    String phrase = count <= 11 ? "Субханаллах" : (count <= 22 ? "Альхамдулиллах" : "Аллаху Акбар");
+                    player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_STEP, 0.7f, 1.5f);
+                    player.sendActionBar("§b✦ Тасбих (" + count + "/33): §f" + phrase);
+                }
+            }
+            case "prayer_mat" -> {
+                if (action == Action.RIGHT_CLICK_AIR) {
+                    Location nearest = null;
+                    double bestDist = Double.MAX_VALUE;
+                    for (Location m : mosqueLocations) {
+                        if (m.getWorld() != null && m.getWorld().equals(player.getWorld())) {
+                            double d = m.distance(player.getLocation());
+                            if (d < bestDist) {
+                                bestDist = d;
+                                nearest = m;
+                            }
+                        }
+                    }
+                    player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 0.8, 0), 12, 0.4, 0.3, 0.4, 0.02);
+                    if (nearest != null) {
+                        player.sendActionBar("§6✦ До ближайшей Мечети: §f" + Math.round(bestDist) + " м §7(Поставь коврик под ноги для /namaz)");
+                    } else {
+                        player.sendActionBar("§6✦ Поставь Саджаду под ноги перед /namaz для бонуса!");
+                    }
+                }
+            }
+            case "misk" -> {
+                event.setCancelled(true);
+                if (!isIslam(player)) {
+                    player.sendMessage("§7Благословение Миска действует на пути Ислама (/religion).");
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                long last = miskCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last < 90_000L) {
+                    player.sendActionBar("§dПерезарядка Миска: " + ((90_000L - (now - last)) / 1000L) + " сек.");
+                    return;
+                }
+                miskCooldown.put(player.getUniqueId(), now);
+                lastFaithActionAt.put(player.getUniqueId(), now);
+                player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1, 0), 35, 2.0, 1.0, 2.0, 0.02);
+                player.getWorld().spawnParticle(Particle.CLOUD, player.getLocation().add(0, 0.8, 0), 15, 1.5, 0.5, 1.5, 0.01);
+                player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.0f);
+                player.removePotionEffect(PotionEffectType.DARKNESS);
+                player.removePotionEffect(PotionEffectType.NAUSEA);
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 20, 0));
+                int miskIman = 0;
+                if (getInt(player, imanKey) < 35) {
+                    addInt(player, imanKey, 1);
+                    updatePlayerRankDisplay(player);
+                    miskIman = 1;
+                }
+                jinnActiveUntil.remove(player.getUniqueId());
+                for (Entity e : player.getNearbyEntities(6, 4, 6)) {
+                    if (e instanceof Player ally && !isShaitanEnvoy(ally)) {
+                        jinnActiveUntil.remove(ally.getUniqueId());
+                        ally.removePotionEffect(PotionEffectType.DARKNESS);
+                        ally.sendActionBar("§d✦ Аромат Миска от " + player.getName() + " развеял тьму!");
+                    }
+                }
+                player.sendMessage("§d[Миск] §fАромат уда очистил пространство, снял тьму и тошноту!" + (miskIman > 0 ? " (+1 Иман)" : ""));
+            }
+            case "jinn_eye" -> {
+                event.setCancelled(true);
+                if (!isShaitanEnvoy(player)) {
+                    player.sendMessage("§cТолько Посланник Шайтана может использовать Око Джинна!");
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                long last = darkEyeCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last < 60_000L) {
+                    player.sendActionBar("§5Перезарядка Ока Джинна: " + ((60_000L - (now - last)) / 1000L) + " сек.");
+                    return;
+                }
+                darkEyeCooldown.put(player.getUniqueId(), now);
+                player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 40, 3.0, 1.0, 3.0, 0.04);
+                player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_SCREAM, 0.7f, 0.6f);
+                for (Entity e : player.getNearbyEntities(8, 4, 8)) {
+                    if (e instanceof Player other && !other.equals(player) && !isShaitanEnvoy(other) && !isInMosque(other.getLocation())) {
+                        other.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 5, 0));
+                    }
+                }
+                player.sendMessage("§5[Око Джинна] §cТьма окутала ближайших праведников!");
+            }
+            case "dark_leap" -> {
+                event.setCancelled(true);
+                if (!isShaitanEnvoy(player)) {
+                    player.sendMessage("§cТолько Посланник Шайтана может использовать Тёмный Рывок!");
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                long last = darkLeapCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last < 15_000L) {
+                    player.sendActionBar("§4Перезарядка: " + ((15_000L - (now - last)) / 1000L) + " сек.");
+                    return;
+                }
+                darkLeapCooldown.put(player.getUniqueId(), now);
+                player.setVelocity(player.getLocation().getDirection().multiply(1.3).setY(0.55));
+                player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation(), 20, 0.4, 0.3, 0.4, 0.04);
+                player.playSound(player.getLocation(), Sound.ENTITY_ENDER_DRAGON_FLAP, 0.7f, 0.8f);
+            }
+        }
+    }
+
+
+    @EventHandler
+    public void onPlayerMove(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
+        if (event.getTo() == null) {
+            return;
+        }
+        if (event.getTo().getY() > event.getFrom().getY() &&
+                player.getLocation().getBlock().getType() == Material.LADDER) {
+            ItemStack main = player.getInventory().getItemInMainHand();
+            ItemStack off = player.getInventory().getItemInOffHand();
+            if ("sacred_ladder".equals(getSpecialTag(main)) || "sacred_ladder".equals(getSpecialTag(off))) {
+                ascendPlayer(player);
+            }
+        }
+    }
+
+
+    private void ascendPlayer(Player player) {
+        long now = System.currentTimeMillis();
+        long last = ladderCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 12_000L) {
+            return;
+        }
+        ladderCooldown.put(player.getUniqueId(), now);
+
+        player.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 20 * 3, 1));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 20 * 6, 0));
+        player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 0.5, 0), 25, 0.4, 0.4, 0.4, 0.05);
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.5f);
+        player.sendMessage("§6§lЛестница к Аллаху! §eТы возносишься к небесам, Субханаллах!");
+    }
+
+    private boolean isTorchBlock(Block b) {
+        Material t = b.getType();
+        return t == Material.TORCH || t == Material.WALL_TORCH;
+    }
+
+    private void checkHaramInHands(Player player) {
+        if (player.isOp() || !isIslam(player)) {
+            return;
+        }
+        ItemStack main = player.getInventory().getItemInMainHand();
+        ItemStack off = player.getInventory().getItemInOffHand();
+        boolean holdingHaram = HARAM_FOODS.contains(main.getType()) || HARAM_FOODS.contains(off.getType());
+        if (!holdingHaram) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long last = haramHoldCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 12_000L) {
+            return;
+        }
+        haramHoldCooldown.put(player.getUniqueId(), now);
+        punishSin(player, 2, 2.0, "Ты держишь ХАРАМ вещь в руках! Выбрось её!");
+        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 6, 0));
+    }
+
+    @EventHandler
+    public void onItemHeld(PlayerItemHeldEvent event) {
+        Player player = event.getPlayer();
+        ItemStack next = player.getInventory().getItem(event.getNewSlot());
+        if (next != null && HARAM_FOODS.contains(next.getType())) {
+            Bukkit.getScheduler().runTask(this, () -> checkHaramInHands(player));
+        }
+    }
+
+
+    @EventHandler
+    public void onConsume(PlayerItemConsumeEvent event) {
+        Player player = event.getPlayer();
+        ItemStack item = event.getItem();
+        Material type = item.getType();
+        String tag = getSpecialTag(item);
+
+        if ("abyss_elixir".equals(tag)) {
+            if (isShaitanEnvoy(player)) {
+                player.setHealth(Math.min(getMaxHealthSafe(player), player.getHealth() + 6.0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 15, 1));
+                player.sendActionBar("§4☠ Эликсир Бездны укрепил твою тьму!");
+            } else {
+                punishSinOrCivil(player, 8, 4.0, "Ты выпил проклятый Эликсир Бездны!");
+                player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 10, 0));
+            }
+            return;
+        }
+        if (tag != null && isShaitanEnvoy(player) && HOLY_ITEM_TAGS.contains(tag)) {
+            event.setCancelled(true);
+            player.damage(2.0);
+            player.sendMessage("§4[Тьма] §cСвятая еда и вода Зам-Зам обжигают тебя!");
+            return;
+        }
+
+        if ("easter_kulich".equals(tag) || "christian_cross".equals(tag)) {
+            return;
+        }
+        if ("zamzam".equals(tag)) {
+            player.setHealth(Math.min(getMaxHealthSafe(player), player.getHealth() + 4.0));
+            player.removePotionEffect(PotionEffectType.POISON);
+            player.removePotionEffect(PotionEffectType.NAUSEA);
+            player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 20, 0.4, 0.4, 0.4, 0.02);
+            long now = System.currentTimeMillis();
+            if (isIslam(player) && getInt(player, imanKey) < 35 && now - zamzamCooldown.getOrDefault(player.getUniqueId(), 0L) >= 60_000L) {
+                zamzamCooldown.put(player.getUniqueId(), now);
+                addInt(player, imanKey, 1);
+                updatePlayerRankDisplay(player);
+                player.sendActionBar("§b✦ Вода Зам-Зам исцелила тебя! (+1 Иман, всего: " + getInt(player, imanKey) + ")");
+            } else {
+                player.sendActionBar("§b✦ Вода Зам-Зам исцелила тебя!");
+            }
+            return;
+        }
+
+        if (HARAM_FOODS.contains(type) && isIslam(player)) {
+            addInt(player, haramCountKey, 1);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 20, 0));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 25, 1));
+            punishSin(player, 8, 6.0, "Ты съел ХАРАМ! Астагфируллах!");
+            return;
+        }
+
+        if (HALAL_FOODS.contains(type) && isIslam(player)) {
+            World w = player.getWorld();
+            if (isRamadanDay(w)) {
+                long time = w.getTime();
+                long day = w.getFullTime() / 24000L;
+                if (time < 12000 && player.getFoodLevel() > 10) {
+                    addInt(player, imanKey, -2);
+                    updatePlayerRankDisplay(player);
+                    player.sendMessage("§e[Рамадан] §cСейчас дневной пост! Ты поел без нужды (-2 Иман, всего: " + getInt(player, imanKey) + ")");
+                    return;
+                } else if (time >= 12000 && iftarClaimedDay.getOrDefault(player.getUniqueId(), -1L) != day) {
+                    iftarClaimedDay.put(player.getUniqueId(), day);
+                    addInt(player, imanKey, 3);
+                    updatePlayerRankDisplay(player);
+                    player.sendMessage("§6[Ифтар] §aС закатом! Разговение принято (+3 Иман, всего: " + getInt(player, imanKey) + ")");
+                }
+            }
+
+            long now = System.currentTimeMillis();
+            long lastFood = foodImanCooldown.getOrDefault(player.getUniqueId(), 0L);
+            int gain = 0;
+            if (getInt(player, imanKey) < 15 && now - lastFood >= 90_000L) {
+                foodImanCooldown.put(player.getUniqueId(), now);
+                boolean hasBismillah = bismillahBuffUntil.getOrDefault(player.getUniqueId(), 0L) > now;
+                gain = hasBismillah ? 2 : 1;
+                addInt(player, imanKey, gain);
+            }
+            addInt(player, halalCountKey, 1);
+            updatePlayerRankDisplay(player);
+            int iman = getInt(player, imanKey);
+
+            if ("halal_shawarma".equals(tag)) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 8, 0));
+            } else if ("sacred_plov".equals(tag)) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SATURATION, 20 * 5, 0));
+            }
+
+            player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, player.getLocation().add(0, 1.2, 0), 10, 0.4, 0.4, 0.4);
+            if (gain > 0) {
+                player.sendActionBar("§a✦ Халяль! +" + gain + " Иман §7(Всего: " + iman + ")");
+            } else {
+                player.sendActionBar("§a✦ Халяль трапеза §7(Иман: " + iman + ")");
+            }
+        }
+    }
+
+
+    @EventHandler
+    public void onEntityDeath(EntityDeathEvent event) {
+        if (event.getEntity().getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE)) {
+            event.getDrops().clear();
+            Player killer = event.getEntity().getKiller();
+            int extraCopper = (killer != null && isIslam(killer) && getInt(killer, imanKey) >= 50) ? 2 : 0;
+            event.getDrops().add(new ItemStack(Material.COPPER_INGOT, 3 + random.nextInt(4) + extraCopper));
+            if (random.nextInt(3) == 0) {
+                event.getDrops().add(new ItemStack(Material.COPPER_BLOCK, 1));
+            }
+            if (random.nextInt(4) == 0) {
+                event.getDrops().add(new ItemStack(Material.LIGHTNING_ROD, 1));
+            }
+            if (killer != null) {
+                if (isIslam(killer)) {
+                    addInt(killer, imanKey, 4);
+                    updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§a§l[Победа!] §fТы одолел Шайтана-Искусителя и получил медные дары! (+4 Иман, всего: " + getInt(killer, imanKey) + ")");
+                } else if (religionModule.getFaith(killer) == ReligionModule.Faith.CHRISTIANITY) {
+                    religionModule.addPiety(killer, 3);
+                    religionModule.markPathAction(killer);
+                    updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§e§l[Победа!] §fТы одолел Шайтана-Искусителя! (+3 Благочестие, всего: " + religionModule.getPiety(killer) + ")");
+                } else if (religionModule.getFaith(killer) == ReligionModule.Faith.SECULAR) {
+                    religionModule.addSecularMerit(killer, 3);
+                    religionModule.markPathAction(killer);
+                    updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§b§l[Победа!] §fТы сразил ночного Шайтана-Искусителя! (+3 Доблесть, всего: " + religionModule.getSecularMerit(killer) + ")");
+                }
+                killer.playSound(killer.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.3f);
+            }
+            return;
+        }
+        Player killer = event.getEntity().getKiller();
+        if (killer == null) {
+            return;
+        }
+        if (event.getEntity() instanceof Player victim && !killer.equals(victim)) {
+            if (isShaitanEnvoy(victim) && !isShaitanEnvoy(killer)) {
+                lightWins++;
+                getConfig().set("war.light_wins", lightWins);
+                if (isIslam(killer)) {
+                    addInt(killer, imanKey, 6);
+                } else if (religionModule.getFaith(killer) == ReligionModule.Faith.CHRISTIANITY) {
+                    religionModule.addPiety(killer, 4);
+                    religionModule.markPathAction(killer);
+                } else if (religionModule.getFaith(killer) == ReligionModule.Faith.SECULAR) {
+                    religionModule.addSecularMerit(killer, 4);
+                    religionModule.markPathAction(killer);
+                }
+                updatePlayerRankDisplay(killer);
+                killer.getInventory().addItem(new ItemStack(Material.EMERALD, 2));
+                killer.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 1));
+                Bukkit.broadcastMessage("§6✦ [Свет победил!] §a" + killer.getName() + " §fодолел Посланника Шайтана §c" + victim.getName() + "§f! §7(Счёт: " + lightWins + ":" + darkWins + ")");
+                return;
+            }
+            if (isShaitanEnvoy(killer) && ((isIslam(victim) && getInt(victim, imanKey) >= 25)
+                    || (religionModule.getFaith(victim) == ReligionModule.Faith.CHRISTIANITY && religionModule.getPiety(victim) >= 35))) {
+                darkWins++;
+                getConfig().set("war.dark_wins", darkWins);
+                addInt(killer, imanKey, -8);
+                updatePlayerRankDisplay(killer);
+                killer.getInventory().addItem(new ItemStack(Material.COPPER_INGOT, 3));
+                killer.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 0));
+                Bukkit.broadcastMessage("§4☠ [Тьма торжествует!] §c" + killer.getName() + " §fсразил праведника §e" + victim.getName() + "§f! §7(Счёт: " + lightWins + ":" + darkWins + ")");
+                return;
+            }
+        }
+        if (event.getEntity() instanceof Pig && isIslam(killer)) {
+            addInt(killer, imanKey, -2);
+            killer.sendActionBar("§c⚠ Свинина — харам! (-2 Иман)");
+        } else if ((event.getEntity() instanceof Sheep || event.getEntity() instanceof Cow) &&
+                isIslam(killer) &&
+                bismillahBuffUntil.getOrDefault(killer.getUniqueId(), 0L) > System.currentTimeMillis()) {
+            Material meat = event.getEntity() instanceof Sheep ? Material.MUTTON : Material.BEEF;
+            event.getDrops().add(new ItemStack(meat, 1 + random.nextInt(2)));
+            killer.sendActionBar("§a✦ Халяльный убой (Бисмиллях)! +Доп. мясо");
+        } else if (event.getEntity() instanceof Villager v) {
+            if (v.getPersistentDataContainer().has(haramVillagerKey, PersistentDataType.BYTE)) {
+                killer.sendActionBar("§eТы прогнал грешника-тунеядца. Но лучше наставлять их Кораном!");
+            } else {
+                punishSinOrCivil(killer, 15, 8.0, "Убийство мирного жителя — великий грех!");
+                Bukkit.broadcastMessage("§c[Закон] §e" + killer.getName() + " §fубил невинного в деревне!");
+            }
+        } else if (event.getEntity() instanceof IronGolem) {
+            punishSinOrCivil(killer, 15, 8.0, "Убийство защитника деревни — великий грех!");
+            Bukkit.broadcastMessage("§c[Закон] §e" + killer.getName() + " §fубил защитника деревни!");
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        namazPending.remove(id);
+        cachedDisplayPrefix.remove(id);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onChat(AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        long now = System.currentTimeMillis();
+        long muteEnd = chatMuteUntil.getOrDefault(player.getUniqueId(), 0L);
+        if (muteEnd > now) {
+            event.setCancelled(true);
+            event.getRecipients().clear();
+            long sec = (muteEnd - now) / 1000L;
+            player.sendMessage("§c[Мут] §fТы не можешь писать в чат ещё §e" + sec + " сек. §fза сквернословие!");
+            return;
+        }
+
+        String msg = event.getMessage();
+        if (containsProfanity(msg)) {
+            event.setCancelled(true);
+            event.getRecipients().clear();
+            chatMuteUntil.put(player.getUniqueId(), now + 60_000L);
+            Bukkit.getScheduler().runTask(this, () ->
+                    punishSinOrCivil(player, 5, 4.0, "Сквернословие и мат строго запрещены! Мут на 60 сек."));
+            return;
+        }
+
+        String prefix = cachedDisplayPrefix.getOrDefault(player.getUniqueId(), "§7[Путник] §f");
+        event.setFormat(prefix + "%s§f: %s");
+
+        if (npcAiModule != null && npcAiModule.isPrivateDialogueMessage(player, msg)) {
+            event.setCancelled(true);
+            event.getRecipients().clear();
+            npcAiModule.handleChatAsync(player, msg, true);
+            return;
+        }
+
+        if (npcAiModule != null) {
+            npcAiModule.handleChatAsync(player, msg, false);
+        }
+
+        String lower = msg.toLowerCase();
+        if (lower.contains("бисмиллях") || lower.contains("иншаллах") || lower.contains("машаллах") || lower.contains("аллах") || lower.contains("альхамдулиллах")) {
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (player.isOnline() && isIslam(player) && !isShaitanEnvoy(player)) {
+                    triggerBlessing(player);
+                }
+            });
+        } else if (lower.contains("астагфируллах")) {
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (player.isOnline() && isIslam(player)) {
+                    player.sendMessage("§e[Покаяние] §fЧтобы принести настоящее покаяние, введи команду §a/tawba §7(нужно стоять на месте).");
+                }
+            });
+        } else if (lower.contains("колбиджон") && !getConfig().getBoolean("ai.enabled", true)) {
+            String quote = KOLBIDJON_QUOTES.get(random.nextInt(KOLBIDJON_QUOTES.size()));
+            Bukkit.getScheduler().runTaskLater(this, () -> Bukkit.broadcastMessage(quote), 5L);
+        }
+    }
+
+}

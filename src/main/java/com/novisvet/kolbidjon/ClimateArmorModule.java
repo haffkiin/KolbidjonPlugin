@@ -1,0 +1,252 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public class ClimateArmorModule implements Listener {
+
+    private final KolbidjonPlugin plugin;
+    private final NamespacedKey itemKey;
+    private final Map<UUID, Integer> heatLevel = new HashMap<>();
+    private final Map<UUID, Integer> coldLevel = new HashMap<>();
+
+    public ClimateArmorModule(KolbidjonPlugin plugin) {
+        this.plugin = plugin;
+        this.itemKey = plugin.getSpecialItemKey();
+        registerRecipes();
+        startTickTask();
+    }
+
+    public ItemStack createSwimTrunks() {
+        ItemStack item = new ItemStack(Material.LEATHER_LEGGINGS, 1);
+        LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
+        if (meta != null) {
+            meta.setColor(Color.fromRGB(45, 165, 220));
+            meta.setDisplayName("§b§lПлавки / Шаровары Путника");
+            meta.setLore(Arrays.asList(
+                    "§7Лёгкая одежда для воды и пустыни.",
+                    "§a- Ускоряет плавание",
+                    "§a- Не вызывает перегрев на жаре"
+            ));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "swim_trunks");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private void registerRecipes() {
+        // 2-row recipes work in any vertical position of the 3x3 grid
+        registerArmorRecipe("chain_helmet", new ItemStack(Material.CHAINMAIL_HELMET), "NIN", "I I");
+        registerArmorRecipe("chain_chest", new ItemStack(Material.CHAINMAIL_CHESTPLATE), "I I", "NIN", "INI");
+        registerArmorRecipe("chain_legs", new ItemStack(Material.CHAINMAIL_LEGGINGS), "NIN", "I I", "N N");
+        registerArmorRecipe("chain_boots", new ItemStack(Material.CHAINMAIL_BOOTS), "N N", "I I");
+
+        ShapedRecipe swim = new ShapedRecipe(new NamespacedKey(plugin, "swim_trunks_recipe"), createSwimTrunks());
+        swim.shape("SLS", "L L");
+        swim.setIngredient('S', Material.STRING);
+        swim.setIngredient('L', Material.LEATHER);
+        safeAddRecipe(swim);
+    }
+
+    private void registerArmorRecipe(String key, ItemStack result, String... rows) {
+        ShapedRecipe rec = new ShapedRecipe(new NamespacedKey(plugin, key), result);
+        rec.shape(rows);
+        rec.setIngredient('I', Material.IRON_INGOT);
+        rec.setIngredient('N', Material.IRON_NUGGET);
+        safeAddRecipe(rec);
+    }
+
+    private void safeAddRecipe(ShapedRecipe rec) {
+        try {
+            if (Bukkit.getRecipe(rec.getKey()) == null) {
+                Bukkit.addRecipe(rec);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int getArmorWeight(Player player) {
+        int weight = 0;
+        for (ItemStack piece : player.getInventory().getArmorContents()) {
+            if (piece == null || piece.getType() == Material.AIR) continue;
+            String tag = plugin.getSpecialTag(piece);
+            if ("swim_trunks".equals(tag) || "tubeteika".equals(tag)) continue;
+
+            String name = piece.getType().name();
+            if (name.startsWith("CHAINMAIL_")) {
+                weight += 1;
+            } else if (name.startsWith("IRON_") || name.startsWith("GOLDEN_")) {
+                weight += 2;
+            } else if (name.startsWith("DIAMOND_") || name.startsWith("NETHERITE_")) {
+                weight += 3;
+            }
+        }
+        return weight;
+    }
+
+    private int getLeatherWarmthCount(Player player) {
+        int count = 0;
+        for (ItemStack piece : player.getInventory().getArmorContents()) {
+            if (piece == null) continue;
+            String tag = plugin.getSpecialTag(piece);
+            if ("swim_trunks".equals(tag)) continue;
+            if ("warm_coat".equals(tag)) {
+                count += 2;
+                continue;
+            }
+            if (piece.getType().name().startsWith("LEATHER_")) count++;
+        }
+        return count;
+    }
+
+    private boolean isNearHeatSource(Block center) {
+        World w = center.getWorld();
+        int bx = center.getX(), by = center.getY(), bz = center.getZ();
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    Material t = w.getBlockAt(bx + dx, by + dy, bz + dz).getType();
+                    if (t == Material.TORCH || t == Material.WALL_TORCH || t == Material.CAMPFIRE ||
+                            t == Material.SOUL_CAMPFIRE || t == Material.FURNACE || t == Material.BLAST_FURNACE ||
+                            t == Material.SMOKER || t == Material.LAVA || t == Material.FIRE) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private void startTickTask() {
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.getGameMode().name().equals("CREATIVE") || player.getGameMode().name().equals("SPECTATOR")) {
+                    continue;
+                }
+                int weight = getArmorWeight(player);
+                ItemStack legs = player.getInventory().getLeggings();
+                boolean hasSwimTrunks = "swim_trunks".equals(plugin.getSpecialTag(legs));
+
+                // 1. Water drag / swim trunks
+                if (player.isInWater()) {
+                    heatLevel.put(player.getUniqueId(), 0);
+                    if (weight >= 5) {
+                        Vector vel = player.getVelocity();
+                        player.setVelocity(vel.setY(Math.min(vel.getY(), -0.08)));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 0, true, false));
+                        player.sendActionBar("§9⚓ Тяжёлая броня («Джаггернаут») тянет ко дну! Сними броню или надень кольчугу/плавки.");
+                    } else if (hasSwimTrunks && weight <= 1) {
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.DOLPHINS_GRACE, 45, 0, true, false));
+                    }
+                }
+
+                boolean secularVeteran = plugin.getReligionModule() != null
+                        && plugin.getReligionModule().getFaith(player) == ReligionModule.Faith.SECULAR
+                        && plugin.getReligionModule().getSecularMerit(player) >= 35;
+
+                // 2. Heavy Juggernaut sprint exhaustion
+                if (!player.isInWater() && weight >= 10 && player.isSprinting()) {
+                    player.setExhaustion(player.getExhaustion() + (secularVeteran ? 0.24f : 0.35f));
+                }
+
+                World w = player.getWorld();
+                Block b = player.getLocation().getBlock();
+                double temp = b.getTemperature();
+                boolean daytime = w.getEnvironment() == World.Environment.NORMAL && w.getTime() < 12000;
+                boolean inSky = b.getLightFromSky() >= 14;
+                boolean safeZone = plugin.isInMosque(player.getLocation()) || plugin.getReligionModule().isInChurch(player.getLocation());
+                boolean wearingTubeteika = "tubeteika".equals(plugin.getSpecialTag(player.getInventory().getHelmet()));
+
+                // 3. Desert / Savanna Heat
+                int heat = heatLevel.getOrDefault(player.getUniqueId(), 0);
+                if (!player.isInWater() && temp >= 1.5 && daytime && inSky && !safeZone && weight >= 6 && !wearingTubeteika) {
+                    int gain = weight >= 10 ? 11 : 7;
+                    if (secularVeteran) {
+                        gain = Math.max(1, (gain * 7) / 10);
+                    }
+                    heat = Math.min(100, heat + gain);
+                    heatLevel.put(player.getUniqueId(), heat);
+                    if (heat >= 60) {
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.MINING_FATIGUE, 50, 0, true, false));
+                        player.setExhaustion(player.getExhaustion() + 0.35f);
+                        player.sendActionBar("§6☀ Перегрев в тяжёлой броне (" + heat + "%)! Надень кольчугу, зайди в тень или выпей воды!");
+                    }
+                    if (heat >= 100) {
+                        player.damage(1.0);
+                    }
+                } else if (heat > 0) {
+                    heatLevel.put(player.getUniqueId(), Math.max(0, heat - 14));
+                }
+
+                // 4. Winter / Cold Biomes & High Peaks (balanced: not overly brutal, warms easily near fire/indoors/leather)
+                int cold = coldLevel.getOrDefault(player.getUniqueId(), 0);
+                int warmth = getLeatherWarmthCount(player);
+                boolean freezingBiome = temp <= 0.15 || player.getLocation().getY() >= 145;
+                boolean warmed = safeZone || warmth >= 2 || isNearHeatSource(b) || (!inSky && !player.isInWater());
+
+                if (w.getEnvironment() == World.Environment.NORMAL && freezingBiome && !warmed) {
+                    int coldGain = player.isInWater() ? 16 : (warmth == 1 ? 3 : 6);
+                    cold = Math.min(100, cold + coldGain);
+                    coldLevel.put(player.getUniqueId(), cold);
+                    if (cold >= 55) {
+                        player.setFreezeTicks(Math.min(140, player.getFreezeTicks() + 25));
+                        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 45, 0, true, false));
+                        player.sendActionBar("§b❄ Холод (" + cold + "%)! Надень кожаную броню, зайди в дом или погрейся у костра/факела!");
+                    }
+                    if (cold >= 100 && player.getHealth() > 2.0) {
+                        player.damage(1.0);
+                    }
+                } else if (cold > 0) {
+                    coldLevel.put(player.getUniqueId(), Math.max(0, cold - 16));
+                }
+            }
+        }, 30L, 30L);
+    }
+
+    @EventHandler
+    public void onDrinkOrEatWarm(PlayerItemConsumeEvent event) {
+        Player p = event.getPlayer();
+        if (event.getItem().getType() == Material.POTION && !"abyss_elixir".equals(plugin.getSpecialTag(event.getItem()))) {
+            int heat = heatLevel.getOrDefault(p.getUniqueId(), 0);
+            if (heat > 0) {
+                heatLevel.put(p.getUniqueId(), Math.max(0, heat - 45));
+                p.sendActionBar("§b❄ Вода охладила тебя!");
+            }
+        }
+        if (event.getItem().getType() == Material.RABBIT_STEW || event.getItem().getType() == Material.COOKED_BEEF) {
+            int cold = coldLevel.getOrDefault(p.getUniqueId(), 0);
+            if (cold > 0) {
+                coldLevel.put(p.getUniqueId(), Math.max(0, cold - 40));
+                p.sendActionBar("§6🔥 Горячая еда согрела тебя!");
+            }
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        heatLevel.remove(id);
+        coldLevel.remove(id);
+    }
+}

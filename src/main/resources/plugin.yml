@@ -1,0 +1,90 @@
+name: KolbidjonPlugin
+version: 4.0.0
+main: com.novisvet.kolbidjon.KolbidjonPlugin
+api-version: '1.21'
+description: "Строгий мусульманский плагин: Коран, быстрый курс арабского, Намаз, Азан, Тасбих, Саджада, Вода Зам-Зам, Закят, Праведники, жёсткий анти-мат, защита от воровства, Колбиджон, Лестница, Халяль и Харам."
+commands:
+  kolbidjon:
+    description: Узнать как найти Колбиджона (Шатёр или обряд Золотого Алтаря)
+    usage: /kolbidjon
+    aliases: [колбиджон]
+  halal:
+    description: Посмотреть уровень Имана, топ и способности
+    usage: /halal [top|banish|bless <ник>]
+    aliases: [iman, иман, халяль]
+  dua:
+    description: Произнести Бисмиллях и получить благословение
+    usage: /dua
+    aliases: [bismillah, бисмиллях]
+  quran:
+    description: Получить Священный Коран
+    usage: /quran
+    aliases: [коран, kuran]
+  arabic:
+    description: Получить книгу для быстрого чтения на арабском
+    usage: /arabic
+    aliases: [арабский, араб]
+  saints:
+    description: Открыть меню праведников и святых мусульманских стран
+    usage: /saints
+    aliases: [праведники, святые, auliya]
+  namaz:
+    description: Совершить Намаз
+    usage: /namaz
+    aliases: [намаз]
+  tawba:
+    description: Совершить покаяние (Тауба) при низком Имане
+    usage: /tawba
+    aliases: [тауба, покаяние]
+  islam:
+    description: Посмотреть мусульманскую атрибутику (покупается у Колбиджона)
+    usage: /islam
+    aliases: [ислам, атрибутика, sunnah]
+  zakat:
+    description: Подать Закят (изумруд из руки) другому игроку
+    usage: /zakat <игрок>
+    aliases: [закят, садака]
+  pillars:
+    description: Посмотреть 5 Столпов Ислама
+    usage: /pillars
+    aliases: [столпы]
+  mosque:
+    description: Управление зоной Мечети (для OP) или получить Знамя Мечети
+    usage: /mosque [remove]
+    aliases: [мечеть]
+  shaitan:
+    description: Тёмная ветка Посланника Шайтана (святилище, ритуал, призыв, проклятие)
+    usage: /shaitan [shrine|shop|pact|summon|curse <ник>]
+    aliases: [шайтан, иблис]
+  war:
+    description: Баланс сил Света (Праведников) и Тьмы (Шайтанов) на сервере
+    usage: /war
+    aliases: [битва, противостояние]
+  music:
+    description: Информация о фоновой музыке сервера
+    usage: /music
+    aliases: [музыка]
+  religion:
+    description: Выбрать религию/путь (с испытаниями) или посмотреть ранг
+    usage: /religion [status|items|priest|redeem]
+    aliases: [религия, вера]
+  church:
+    description: Установить/удалить зону Церкви (для OP)
+    usage: /church [remove]
+    aliases: [церковь]
+  prayer:
+    description: Молитва, покаяние и благословение для христианского пути
+    usage: /prayer [penance|status|bless <ник>]
+    aliases: [молитва]
+  sultan:
+    description: Управление Султанатом, складами, советником, профессиями и захватом деревень
+    usage: /sultan [create|info|advisor|setbarn|settreasury|rank|hire|religion|claim]
+    aliases: [султанат, султан]
+  guide:
+    description: Понятный гид-туториал по серверу (и загадки тайн)
+    usage: /guide
+    aliases: [гид, туториал, helpme]
+  discoveries:
+    description: Летопись первооткрывателей и тайных чудес
+    usage: /discoveries
+    aliases: [открытия, тайны]

@@ -1,0 +1,1548 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.Statistic;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Monster;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.WitherSkeleton;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+public class ReligionModule implements Listener {
+
+    public enum Faith {
+        ISLAM("§2Ислам (Строгий)"),
+        CHRISTIANITY("§eХристианство (Путь Милосердия и Поста)"),
+        SECULAR("§7Светский путь (Путь Воли и Меча)");
+
+        private final String display;
+
+        Faith(String display) {
+            this.display = display;
+        }
+
+        public String getDisplay() {
+            return display;
+        }
+
+        public static Faith fromString(String s) {
+            if (s == null) return ISLAM;
+            return switch (s.toUpperCase()) {
+                case "CHRISTIANITY", "CHRISTIAN", "ХРИСТИАНСТВО" -> CHRISTIANITY;
+                case "SECULAR", "NONE", "СВЕТСКИЙ", "НЕТ" -> SECULAR;
+                default -> ISLAM;
+            };
+        }
+    }
+
+    private static final Set<Material> CHRISTIAN_UNCLEAN_FOODS = EnumSet.of(
+            Material.ROTTEN_FLESH, Material.SPIDER_EYE, Material.POISONOUS_POTATO, Material.PUFFERFISH
+    );
+
+    private static final Set<Material> CHRISTIAN_FAST_FORBIDDEN_MEATS = EnumSet.of(
+            Material.PORKCHOP, Material.COOKED_PORKCHOP,
+            Material.BEEF, Material.COOKED_BEEF,
+            Material.MUTTON, Material.COOKED_MUTTON,
+            Material.CHICKEN, Material.COOKED_CHICKEN,
+            Material.RABBIT, Material.COOKED_RABBIT,
+            Material.RABBIT_STEW
+    );
+
+    private static final Set<Material> CHRISTIAN_FAST_ALLOWED_FOODS = EnumSet.of(
+            Material.BREAD, Material.APPLE, Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE,
+            Material.COOKED_COD, Material.COOKED_SALMON, Material.COD, Material.SALMON, Material.TROPICAL_FISH,
+            Material.BAKED_POTATO, Material.POTATO, Material.CARROT, Material.GOLDEN_CARROT,
+            Material.BEETROOT, Material.BEETROOT_SOUP, Material.MUSHROOM_STEW, Material.DRIED_KELP,
+            Material.SWEET_BERRIES, Material.GLOW_BERRIES, Material.MELON_SLICE,
+            Material.HONEY_BOTTLE, Material.COOKIE, Material.PUMPKIN_PIE
+    );
+
+    private static final Set<Material> SECULAR_MERIT_ORES = EnumSet.of(
+            Material.GOLD_ORE, Material.DEEPSLATE_GOLD_ORE,
+            Material.DIAMOND_ORE, Material.DEEPSLATE_DIAMOND_ORE,
+            Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
+            Material.ANCIENT_DEBRIS
+    );
+
+    private final KolbidjonPlugin plugin;
+    private final NamespacedKey faithKey;
+    private final NamespacedKey pietyKey;
+    private final NamespacedKey secularMeritKey;
+    private final NamespacedKey faithChosenKey;
+    private final NamespacedKey faithSwitchAtKey;
+    private final NamespacedKey itemKey;
+    private final NamespacedKey christianTempterKey;
+    private final List<Location> churchLocations = new ArrayList<>();
+    private final Set<String> placedOreLocations = java.util.Collections.newSetFromMap(
+            new java.util.LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                    return size() > 5000;
+                }
+            }
+    );
+
+    private final Map<UUID, Long> prayerCooldown = new HashMap<>();
+    private final Map<UUID, Long> bibleCooldown = new HashMap<>();
+    private final Map<UUID, Long> kulichCooldown = new HashMap<>();
+    private final Map<UUID, Long> penanceCooldown = new HashMap<>();
+    private final Map<UUID, Long> christianBlessCooldown = new HashMap<>();
+    private final Map<UUID, Location> penancePending = new HashMap<>();
+    private final Map<UUID, Long> lastPathActionAt = new HashMap<>();
+    private final Map<UUID, Long> lastPathDecayAt = new HashMap<>();
+    private final Map<UUID, Long> christianFastClaimedDay = new HashMap<>();
+    private final Map<UUID, Long> tempterSpawnCooldown = new HashMap<>();
+    private final Map<UUID, Integer> secularMobKills = new HashMap<>();
+    private final Map<UUID, Long> secularMobMeritCooldown = new HashMap<>();
+    private final Map<UUID, Integer> secularOreProgress = new HashMap<>();
+    private final Map<UUID, Long> secularOreCooldown = new HashMap<>();
+    private final Map<UUID, Long> secularLowHpCooldown = new HashMap<>();
+
+    private long lastFastAnnouncedDay = -1;
+    private boolean lastFastSunsetAnnounced = false;
+    private final Random random = new Random();
+
+    private static final String RELIGION_MENU_TITLE = "§6§lВыбор Веры и Пути";
+    private static final long FAITH_SWITCH_COOLDOWN_MS = 3_600_000L; // 1 hour
+
+    public ReligionModule(KolbidjonPlugin plugin) {
+        this.plugin = plugin;
+        this.faithKey = new NamespacedKey(plugin, "player_faith");
+        this.pietyKey = new NamespacedKey(plugin, "christian_piety");
+        this.secularMeritKey = new NamespacedKey(plugin, "secular_merit");
+        this.faithChosenKey = new NamespacedKey(plugin, "faith_chosen");
+        this.faithSwitchAtKey = new NamespacedKey(plugin, "faith_switch_at");
+        this.itemKey = plugin.getSpecialItemKey();
+        this.christianTempterKey = new NamespacedKey(plugin, "christian_tempter");
+        loadChurches();
+    }
+
+    public Faith getFaith(Player player) {
+        String raw = player.getPersistentDataContainer().get(faithKey, PersistentDataType.STRING);
+        return Faith.fromString(raw);
+    }
+
+    public void setFaith(Player player, Faith faith) {
+        player.getPersistentDataContainer().set(faithKey, PersistentDataType.STRING, faith.name());
+        lastPathActionAt.put(player.getUniqueId(), System.currentTimeMillis());
+        plugin.updatePlayerRankDisplay(player);
+    }
+
+    public int getPiety(Player player) {
+        return player.getPersistentDataContainer().getOrDefault(pietyKey, PersistentDataType.INTEGER, 0);
+    }
+
+    public void addPiety(Player player, int delta) {
+        int cur = getPiety(player);
+        player.getPersistentDataContainer().set(pietyKey, PersistentDataType.INTEGER, cur + delta);
+    }
+
+    public void setPiety(Player player, int val) {
+        player.getPersistentDataContainer().set(pietyKey, PersistentDataType.INTEGER, val);
+    }
+
+    public int getSecularMerit(Player player) {
+        return player.getPersistentDataContainer().getOrDefault(secularMeritKey, PersistentDataType.INTEGER, 0);
+    }
+
+    public void addSecularMerit(Player player, int delta) {
+        int cur = getSecularMerit(player);
+        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, cur + delta);
+    }
+
+    public void setSecularMerit(Player player, int val) {
+        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, val);
+    }
+
+    public void markPathAction(Player player) {
+        lastPathActionAt.put(player.getUniqueId(), System.currentTimeMillis());
+    }
+
+    public String getChristianRankTitle(int piety) {
+        if (piety < 0) return "Отпавший";
+        if (piety < 15) return "Оглашенный";
+        if (piety < 35) return "Прихожанин";
+        if (piety < 60) return "Праведный";
+        if (piety < 90) return "Подвижник";
+        return "Святой Старец";
+    }
+
+    public String getChristianRankPrefix(int piety) {
+        if (piety < 0) return "§c[Отпавший] §f";
+        if (piety < 15) return "§7[Оглашенный] §f";
+        if (piety < 35) return "§e[Прихожанин] §f";
+        if (piety < 60) return "§6[Праведный] §f";
+        if (piety < 90) return "§b[Подвижник] §f";
+        return "§6§l[Святой Старец] §f";
+    }
+
+    public String getSecularRankTitle(int merit) {
+        if (merit < 0) return "Изгой";
+        if (merit < 15) return "Вольный";
+        if (merit < 35) return "Дружинник";
+        if (merit < 65) return "Ветеран";
+        if (merit < 100) return "Стратег";
+        return "Великий Полководец";
+    }
+
+    public String getSecularRankPrefix(int merit) {
+        if (merit < 0) return "§c[Изгой] §f";
+        if (merit < 15) return "§7[Вольный] §f";
+        if (merit < 35) return "§f[Дружинник] §f";
+        if (merit < 65) return "§b[Ветеран] §f";
+        if (merit < 100) return "§3[Стратег] §f";
+        return "§6§l[Великий Полководец] §f";
+    }
+
+    public boolean isInChurch(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        for (Location c : churchLocations) {
+            if (c.getWorld() != null && c.getWorld().equals(loc.getWorld()) && c.distanceSquared(loc) <= 25.0 * 25.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void addChurchLocation(Location loc) {
+        if (loc == null || loc.getWorld() == null) return;
+        for (Location c : churchLocations) {
+            if (c.getWorld() != null && c.getWorld().equals(loc.getWorld())
+                    && c.getBlockX() == loc.getBlockX()
+                    && c.getBlockY() == loc.getBlockY()
+                    && c.getBlockZ() == loc.getBlockZ()) {
+                return;
+            }
+        }
+        churchLocations.add(loc.getBlock().getLocation());
+        saveChurches();
+    }
+
+    private void loadChurches() {
+        churchLocations.clear();
+        for (String s : plugin.getConfig().getStringList("churches")) {
+            String[] p = s.split(",");
+            if (p.length == 4) {
+                World w = Bukkit.getWorld(p[0]);
+                if (w != null) {
+                    try {
+                        churchLocations.add(new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private void saveChurches() {
+        List<String> raw = new ArrayList<>();
+        for (Location loc : churchLocations) {
+            if (loc.getWorld() != null) {
+                raw.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
+            }
+        }
+        plugin.getConfig().set("churches", raw);
+        plugin.saveConfig();
+    }
+
+    public int countPlainMaterial(Player player, Material mat) {
+        int total = 0;
+        for (ItemStack it : player.getInventory().getStorageContents()) {
+            if (it != null && it.getType() == mat && plugin.getSpecialTag(it) == null) {
+                total += it.getAmount();
+            }
+        }
+        return total;
+    }
+
+    public boolean consumePlainMaterial(Player player, Material mat, int amount) {
+        if (countPlainMaterial(player, mat) < amount) return false;
+        int remaining = amount;
+        ItemStack[] contents = player.getInventory().getStorageContents();
+        for (int i = 0; i < contents.length && remaining > 0; i++) {
+            ItemStack it = contents[i];
+            if (it != null && it.getType() == mat && plugin.getSpecialTag(it) == null) {
+                int take = Math.min(remaining, it.getAmount());
+                if (take >= it.getAmount()) {
+                    contents[i] = null;
+                } else {
+                    it.setAmount(it.getAmount() - take);
+                }
+                remaining -= take;
+            }
+        }
+        player.getInventory().setStorageContents(contents);
+        return remaining == 0;
+    }
+
+    public ItemStack createCross() {
+        ItemStack item = new ItemStack(Material.GOLD_NUGGET, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§e§lНательный Крестик");
+            meta.setLore(Arrays.asList(
+                    "§7Христианский оберег (покупается у Отца Серафима).",
+                    "§aПри Благочестии ≥ 0 снижает урон нежити и Шайтанов на 20%",
+                    "§6(на ранге Праведный +35 — на 25% и может ослепить врага)."
+            ));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "christian_cross");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public ItemStack createKulich() {
+        ItemStack item = new ItemStack(Material.PUMPKIN_PIE, 2);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lПасхальный Кулич");
+            meta.setLore(Arrays.asList(
+                    "§7Праздничная выпечка Отца Серафима.",
+                    "§aДаёт Регенерацию и +2 Благочестие (до 25)."));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "easter_kulich");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public ItemStack createChurchBanner() {
+        ItemStack item = new ItemStack(Material.WHITE_BANNER, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§e§lСтяг Церкви (Безопасная зона)");
+            meta.setLore(Arrays.asList(
+                    "§7Поставь на землю для создания Церкви (радиус 25 бл.).",
+                    "§cТребует Христианство и Благочестие ≥ 15!"));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "church_banner");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public ItemStack createBibleBook() {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+        BookMeta meta = (BookMeta) book.getItemMeta();
+        if (meta != null) {
+            meta.setTitle("§e§lЕвангелие и Устав Веры");
+            meta.setAuthor("Отец Серафим");
+            meta.setPages(
+                    "§0§lХРИСТИАНСКИЙ ПУТЬ\n§8Путь Милосердия и Поста\n\n1. Свинина разрешена, но в §2Постный день§0 (каждый 3-й) днём запрещено мясо — ешь хлеб, рыбу и плоды.\n2. Без молитвы Благочестие угасает!\n3. Нечистая пища, мат, кража и насилие губят душу (< 0 Отпавший).",
+                    "§0§lРАНГИ БЛАГОЧЕСТИЯ\n\n- < 0: Отпавший (Слабость, /prayer penance)\n- 0..14: Оглашенный\n- 15..34: Прихожанин (Стяг Церкви)\n- 35..59: Праведный (Крестик 25% + свет)\n- 60..89: Подвижник (+2 по нежити/Шайтанам)\n- 90+: Святой Старец (/prayer bless)",
+                    "§0§lСЛУЖЕНИЕ И ЛАВКА\n\n- §2/prayer§0: +3 в Церкви, +1 вне её.\n- §2/prayer penance§0 (или §2/tawba§0): покаяние через боль.\n- Крестик (6 изум.), Кулич (4 изум.) и Стяг (12 изум.) покупаются ТОЛЬКО у Отца Серафима!\n- Призыв: Аналой + 4 свечи/факела + 4 изум. + книга.",
+                    "§0§lСВЕТСКИЙ ПУТЬ\n\nПуть Воли и Меча (без чудес):\n- Угасает без сражений, руды и службы Султанату.\n- Ранги: Вольный -> Дружинник (15) -> Ветеран (35) -> Стратег (65) -> Великий Полководец (100).\n- Преступники (< 0 Изгой) искупают вину в §2/religion redeem§0."
+            );
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "christian_bible");
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    public boolean isChristianFastDay(World world) {
+        if (world == null || world.getEnvironment() != World.Environment.NORMAL) return false;
+        long day = world.getFullTime() / 24000L;
+        return day % 3 == 1;
+    }
+
+    public void checkFastCycleAndBroadcast() {
+        World overworld = Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().get(0);
+        if (overworld == null || Bukkit.getOnlinePlayers().isEmpty()) return;
+        long day = overworld.getFullTime() / 24000L;
+        long time = overworld.getTime();
+        if (isChristianFastDay(overworld)) {
+            if (time < 1200 && lastFastAnnouncedDay != day) {
+                lastFastAnnouncedDay = day;
+                lastFastSunsetAnnounced = false;
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (getFaith(p) == Faith.CHRISTIANITY) {
+                        p.sendMessage("§e§l[ХРИСТИАНСКИЙ ПОСТ] §fСегодня день воздержания! От рассвета до заката ешь только хлеб, рыбу и плоды (мясо запрещено).");
+                    }
+                }
+            } else if (time >= 12000 && time < 13500 && !lastFastSunsetAnnounced) {
+                lastFastSunsetAnnounced = true;
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (getFaith(p) == Faith.CHRISTIANITY) {
+                        p.sendMessage("§6§l[ВЕЧЕРНЯ] §fСолнце зашло! Пост завершён — первая благочестивая трапеза укрепит Благочестие (+3)!");
+                    }
+                }
+            }
+        }
+    }
+
+    public void tickChristianAndSecular(Player player, long nowTick) {
+        Faith faith = getFaith(player);
+        if (faith == Faith.CHRISTIANITY) {
+            int piety = getPiety(player);
+            if (piety > 0) {
+                long lastAct = lastPathActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
+                long graceMs = piety >= 40 ? 360_000L : 480_000L; // 6-8 min
+                long lastDec = lastPathDecayAt.getOrDefault(player.getUniqueId(), 0L);
+                if (nowTick - lastAct >= graceMs && nowTick - lastDec >= 300_000L) {
+                    lastPathDecayAt.put(player.getUniqueId(), nowTick);
+                    addPiety(player, -1);
+                    plugin.updatePlayerRankDisplay(player);
+                    player.sendMessage("§e[Испытание Веры] §cТы давно не молился (/prayer) и не творил добрых дел! Благочестие угасло (-1, всего: " + getPiety(player) + ").");
+                }
+            }
+            if (piety < 0) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 20, 0));
+                player.sendActionBar("§c✖ Твоё Благочестие пало (" + piety + ")! Покайся: /prayer penance или /tawba");
+            } else if (piety >= 90) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
+                if (isInChurch(player.getLocation())) {
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 20, 0));
+                }
+            }
+            // Nightly spiritual tempter outside Church and Mosque
+            World w = player.getWorld();
+            if (w.getEnvironment() == World.Environment.NORMAL && w.getTime() >= 13500 && w.getTime() <= 22500
+                    && !isInChurch(player.getLocation()) && !plugin.isInMosque(player.getLocation())) {
+                long lastSp = tempterSpawnCooldown.getOrDefault(player.getUniqueId(), 0L);
+                int chance = piety < 15 ? 6 : 12;
+                if (nowTick - lastSp >= 180_000L && random.nextInt(chance) == 0) {
+                    tempterSpawnCooldown.put(player.getUniqueId(), nowTick);
+                    spawnChristianTempterNear(player);
+                }
+            }
+        } else if (faith == Faith.SECULAR) {
+            int merit = getSecularMerit(player);
+            if (merit > 0) {
+                long lastAct = lastPathActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
+                long graceMs = merit >= 50 ? 360_000L : 480_000L;
+                long lastDec = lastPathDecayAt.getOrDefault(player.getUniqueId(), 0L);
+                if (nowTick - lastAct >= graceMs && nowTick - lastDec >= 300_000L) {
+                    lastPathDecayAt.put(player.getUniqueId(), nowTick);
+                    addSecularMerit(player, -1);
+                    plugin.updatePlayerRankDisplay(player);
+                    player.sendMessage("§7[Светский путь] §cБез сражений, добычи руды и службы Султанату твой авторитет угасает (-1 Доблесть, всего: " + getSecularMerit(player) + ").");
+                }
+            }
+            if (merit < 0) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 20, 0));
+                player.sendActionBar("§c✖ Статус Изгоя (" + merit + ")! Искупи вину в бою или командой /religion redeem");
+            } else if (merit >= 100) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
+            }
+        }
+    }
+
+    private void spawnChristianTempterNear(Player player) {
+        Location base = player.getLocation();
+        double angle = random.nextDouble() * Math.PI * 2;
+        Location spawnLoc = base.clone().add(Math.cos(angle) * 11, 0, Math.sin(angle) * 11);
+        int gy = StructureModule.findNaturalGroundY(player.getWorld(), spawnLoc.getBlockX(), spawnLoc.getBlockZ());
+        spawnLoc.setY(gy > 0 ? gy + 1 : player.getWorld().getHighestBlockYAt(spawnLoc) + 1);
+
+        WitherSkeleton tempter = (WitherSkeleton) player.getWorld().spawnEntity(spawnLoc, EntityType.WITHER_SKELETON);
+        tempter.setCustomName("§4§lБес Искуситель");
+        tempter.setCustomNameVisible(true);
+        if (tempter.getAttribute(Attribute.MAX_HEALTH) != null) {
+            tempter.getAttribute(Attribute.MAX_HEALTH).setBaseValue(32.0);
+            tempter.setHealth(32.0);
+        }
+        if (tempter.getEquipment() != null) {
+            tempter.getEquipment().setHelmet(new ItemStack(Material.IRON_HELMET));
+            tempter.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
+            tempter.getEquipment().setHelmetDropChance(0.0f);
+            tempter.getEquipment().setItemInMainHandDropChance(0.0f);
+        }
+        tempter.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 120, 0));
+        tempter.getPersistentDataContainer().set(christianTempterKey, PersistentDataType.BYTE, (byte) 1);
+        tempter.setTarget(player);
+        player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.3f);
+        player.sendMessage("§4[Ночное Искушение] §cВо тьме явился Бес Искуситель! Одолей его с Крестиком и молитвой!");
+    }
+
+    public boolean isChristianTempter(Entity e) {
+        return e != null && e.getPersistentDataContainer().has(christianTempterKey, PersistentDataType.BYTE);
+    }
+
+    public void sendPathStatus(Player player) {
+        Faith faith = getFaith(player);
+        if (faith == Faith.CHRISTIANITY) {
+            int piety = getPiety(player);
+            player.sendMessage("§8§m----------------------------------------");
+            player.sendMessage("§e§lХристианский Путь: §f" + player.getName() + " " + getChristianRankPrefix(piety).trim());
+            player.sendMessage("§eБлагочестие: " + (piety >= 0 ? "§a" + piety : "§c" + piety) + " §7| Ранг: §f" + getChristianRankTitle(piety));
+            player.sendMessage((piety >= 15 ? "§a✔" : "§7✘") + " §e+15 (Прихожанин): §fПраво ставить Стяг Церкви, усиленная Регенерация от /prayer");
+            player.sendMessage((piety >= 35 ? "§a✔" : "§7✘") + " §e+35 (Праведный): §fКрестик снижает урон нежити на 25% + шанс ослепить врага");
+            player.sendMessage((piety >= 60 ? "§a✔" : "§7✘") + " §e+60 (Подвижник): §f+2 урона по нежити, Бесам и Шайтанам; /prayer даёт Сопротивление");
+            player.sendMessage((piety >= 90 ? "§a✔" : "§7✘") + " §6+90 (Святой Старец): §fУдача I + Сопротивление I + /prayer bless <ник>");
+            player.sendMessage("§7Команды: §f/prayer §7| §f/prayer penance §7| §f/religion priest");
+            player.sendMessage("§8§m----------------------------------------");
+        } else if (faith == Faith.SECULAR) {
+            int merit = getSecularMerit(player);
+            player.sendMessage("§8§m----------------------------------------");
+            player.sendMessage("§b§lСветский Путь (Воля и Меч): §f" + player.getName() + " " + getSecularRankPrefix(merit).trim());
+            player.sendMessage("§bДоблесть: " + (merit >= 0 ? "§a" + merit : "§c" + merit) + " §7| Звание: §f" + getSecularRankTitle(merit));
+            player.sendMessage((merit >= 15 ? "§a✔" : "§7✘") + " §f+15 (Дружинник): §f+1 урон по монстрам/налётчикам, Спешка I при добыче руд");
+            player.sendMessage((merit >= 35 ? "§a✔" : "§7✘") + " §b+35 (Ветеран): §f-30% перегрева/усталости от брони, +1.5 урона по монстрам/налётчикам");
+            player.sendMessage((merit >= 65 ? "§a✔" : "§7✘") + " §3+65 (Стратег): §fАвто-Сопротивление в критическом бою (< 8 HP)");
+            player.sendMessage((merit >= 100 ? "§a✔" : "§7✘") + " §6+100 (Великий Полководец): §fУдача I + Сопротивление I + +2.5 урона по монстрам/налётчикам");
+            player.sendMessage("§7Растёт от: §fбоёв с монстрами/налётчиками, добычи редких руд и развития Султаната.");
+            player.sendMessage("§7Если статус < 0 (Изгой): §f/religion redeem §7или бой с монстрами.");
+            player.sendMessage("§8§m----------------------------------------");
+        } else {
+            player.performCommand("halal");
+        }
+    }
+
+    public boolean handleCommand(CommandSender sender, Command command, String[] args) {
+        if (!(sender instanceof Player player)) return false;
+        String cmd = command.getName().toLowerCase();
+        switch (cmd) {
+            case "religion" -> {
+                if (args.length > 0 && (args[0].equalsIgnoreCase("status") || args[0].equalsIgnoreCase("rank") || args[0].equalsIgnoreCase("статус"))) {
+                    sendPathStatus(player);
+                    return true;
+                }
+                if (args.length > 0 && (args[0].equalsIgnoreCase("redeem") || args[0].equalsIgnoreCase("искупление"))) {
+                    performSecularRestitution(player);
+                    return true;
+                }
+                if (args.length > 0 && (args[0].equalsIgnoreCase("priest") || args[0].equalsIgnoreCase("священник"))) {
+                    if (args.length > 1 && args[1].equalsIgnoreCase("spawn") && player.isOp()) {
+                        plugin.getNpcAiModule().spawnPriestAt(player.getLocation());
+                        player.sendMessage("§e[Церковь] §aОтец Серафим призван!");
+                    } else {
+                        Location nearestChapel = plugin.getStructureModule() != null ? plugin.getStructureModule().findNearestChapel(player.getLocation()) : null;
+                        player.sendMessage("§e§l[Отец Серафим] §fКак найти или призвать Священника:");
+                        if (nearestChapel != null) {
+                            player.sendMessage("§f1. Ближайшая Часовня: §eX=" + nearestChapel.getBlockX() + ", Z=" + nearestChapel.getBlockZ() + " §7(~" + Math.round(nearestChapel.distance(player.getLocation())) + " м)");
+                        } else {
+                            player.sendMessage("§f1. Ищи §eСеверную Часовню §fв новых чанках (>160 бл. от спавна).");
+                        }
+                        player.sendMessage("§f2. Либо соверши §eОбряд Призыва§f: поставь §eКафедру (Аналой)§f, окружи с 4 сторон свечами/факелами и кликни ПКМ книгой (или Евангелием) с §e4 изумрудами§f в инвентаре!");
+                        if (player.isOp()) {
+                            player.sendMessage("§7(OP: призвать прямо сюда — §f/religion priest spawn§7)");
+                        }
+                    }
+                    return true;
+                }
+                if (args.length > 0 && args[0].equalsIgnoreCase("items")) {
+                    if (getFaith(player) != Faith.CHRISTIANITY) {
+                        player.sendMessage("§cЕвангелие выдаётся только принявшим Христианство (/religion).");
+                        return true;
+                    }
+                    issueBibleOnly(player);
+                    return true;
+                }
+                openReligionMenu(player);
+                return true;
+            }
+            case "church" -> {
+                if (!player.isOp()) {
+                    player.sendMessage("§cКупи Стяг Церкви у Отца Серафима (12 изумрудов, нужно Благочестие ≥ 15) или попроси админа.");
+                    return true;
+                }
+                if (args.length > 0 && args[0].equalsIgnoreCase("remove")) {
+                    churchLocations.removeIf(c -> c.getWorld() != null && c.getWorld().equals(player.getWorld()) && c.distanceSquared(player.getLocation()) <= 25.0 * 25.0);
+                    saveChurches();
+                    player.sendMessage("§eБлижайшая зона Церкви удалена.");
+                    return true;
+                }
+                addChurchLocation(player.getLocation().getBlock().getLocation());
+                player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 1.0f);
+                player.sendMessage("§e[Церковь] §fБезопасная зона Церкви (радиус 25 бл.) установлена!");
+                return true;
+            }
+            case "prayer" -> {
+                Faith f = getFaith(player);
+                if (f == Faith.ISLAM) {
+                    player.performCommand("namaz");
+                    return true;
+                }
+                if (f == Faith.SECULAR) {
+                    player.sendMessage("§7У тебя Светский путь — молитвы не действуют. Статус пути: §f/religion status");
+                    return true;
+                }
+                if (args.length > 0 && (args[0].equalsIgnoreCase("status") || args[0].equalsIgnoreCase("статус"))) {
+                    sendPathStatus(player);
+                    return true;
+                }
+                if (args.length > 0 && (args[0].equalsIgnoreCase("penance") || args[0].equalsIgnoreCase("покаяние"))) {
+                    performChristianPenance(player);
+                    return true;
+                }
+                if (args.length > 1 && (args[0].equalsIgnoreCase("bless") || args[0].equalsIgnoreCase("благословить"))) {
+                    int piety = getPiety(player);
+                    if (piety < 90) {
+                        player.sendMessage("§cБлагословение союзника открывается на ранге Святой Старец (Благочестие ≥ 90, сейчас: " + piety + ").");
+                        return true;
+                    }
+                    Player target = Bukkit.getPlayerExact(args[1]);
+                    if (target == null || !target.isOnline()) {
+                        player.sendMessage("§cИгрок не найден.");
+                        return true;
+                    }
+                    if (!target.getWorld().equals(player.getWorld()) || target.getLocation().distanceSquared(player.getLocation()) > 24.0 * 24.0) {
+                        player.sendMessage("§cСоюзник должен быть рядом (в радиусе 24 блоков)!");
+                        return true;
+                    }
+                    if (plugin.isShaitanEnvoy(target)) {
+                        player.sendMessage("§4[Запрет] §cНельзя благословить Посланника Шайтана!");
+                        return true;
+                    }
+                    long now = System.currentTimeMillis();
+                    long last = christianBlessCooldown.getOrDefault(player.getUniqueId(), 0L);
+                    if (now - last < 300_000L) {
+                        player.sendMessage("§eПерезарядка: §f" + ((300_000L - (now - last)) / 1000L) + " сек.");
+                        return true;
+                    }
+                    christianBlessCooldown.put(player.getUniqueId(), now);
+                    markPathAction(player);
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 10, 0));
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 30, 0));
+                    target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
+                    target.sendMessage("§e✦ [Благословение Старца] §a" + player.getName() + " §fблагословил тебя!");
+                    player.sendMessage("§eТы благословил §f" + target.getName() + "§e!");
+                    return true;
+                }
+                long now = System.currentTimeMillis();
+                long last = prayerCooldown.getOrDefault(player.getUniqueId(), 0L);
+                if (now - last < 240_000L) {
+                    player.sendMessage("§eСледующая молитва через §f" + ((240_000L - (now - last)) / 1000L) + " сек.");
+                    return true;
+                }
+                prayerCooldown.put(player.getUniqueId(), now);
+                markPathAction(player);
+                boolean inChurch = isInChurch(player.getLocation());
+                int gain = inChurch ? 3 : 1;
+                addPiety(player, gain);
+                int piety = getPiety(player);
+                plugin.updatePlayerRankDisplay(player);
+
+                int regenSec = piety >= 15 ? 8 : 5;
+                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * regenSec, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 30, 0));
+                if (piety >= 60) {
+                    player.removePotionEffect(PotionEffectType.MINING_FATIGUE);
+                    player.removePotionEffect(PotionEffectType.WEAKNESS);
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 25, 0));
+                }
+                player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.3, 0), 20, 0.4, 0.5, 0.4, 0.02);
+                player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 0.9f, 1.15f);
+                player.sendMessage("§e✦ [Молитва" + (inChurch ? " в Церкви" : "") + "] §fГосподь услышал тебя! +" + gain + " Благочестие (Всего: " + piety + ", Ранг: " + getChristianRankTitle(piety) + ")");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void issueBibleOnly(Player player) {
+        long now = System.currentTimeMillis();
+        long last = bibleCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 300_000L) {
+            player.sendMessage("§eЕвангелие можно обновить раз в 5 минут. Осталось: §f" + ((300_000L - (now - last)) / 1000L) + " сек.");
+            return;
+        }
+        boolean hasBible = false;
+        for (ItemStack it : player.getInventory().getContents()) {
+            if ("christian_bible".equals(plugin.getSpecialTag(it))) {
+                hasBible = true;
+                break;
+            }
+        }
+        bibleCooldown.put(player.getUniqueId(), now);
+        if (!hasBible) {
+            player.getInventory().addItem(createBibleBook());
+            player.sendMessage("§e[Церковь] §fВыдано Евангелие и Устав Веры!");
+        } else {
+            player.sendMessage("§e[Церковь] §fУ тебя уже есть Евангелие. Крестик (6 изум.), Кулич (4 изум.) и Стяг (12 изум.) покупаются у §eОтца Серафима §7(/religion priest)!");
+        }
+    }
+
+    public void performChristianPenance(Player player) {
+        if (getFaith(player) != Faith.CHRISTIANITY) {
+            player.sendMessage("§7Церковное покаяние относится к Христианству.");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long last = penanceCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - last < 600_000L) {
+            player.sendMessage("§eПокаяние (/prayer penance) доступно раз в 10 минут. Осталось: §f" + ((600_000L - (now - last)) / 1000L) + " сек.");
+            return;
+        }
+        if (penancePending.containsKey(player.getUniqueId())) {
+            player.sendMessage("§eТы уже проходишь покаяние, не двигайся!");
+            return;
+        }
+        int piety = getPiety(player);
+        if (piety <= -10 && !isInChurch(player.getLocation())) {
+            player.sendMessage("§c[Епитимья] §fПри глубоком падении (Благочестие ≤ -10) покаяние нужно начать внутри Церкви!");
+            return;
+        }
+        penanceCooldown.put(player.getUniqueId(), now);
+        Location startLoc = player.getLocation().clone();
+        penancePending.put(player.getUniqueId(), startLoc);
+        player.sendMessage("§e[Епитимья и Покаяние] §fСтой неподвижно 8 секунд и прими испытание очищения (6 HP боли)...");
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 9, 2));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 9, 0));
+
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Location saved = penancePending.remove(player.getUniqueId());
+            if (saved == null || !player.isOnline() || player.isDead()) return;
+            if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
+                player.sendMessage("§c[Покаяние] Ты сдвинулся с места — епитимья не принята!");
+                return;
+            }
+            double dmg = Math.min(6.0, Math.max(0.0, player.getHealth() - 1.0));
+            if (dmg > 0.0) player.damage(dmg);
+            int cur = getPiety(player);
+            if (cur < 0) {
+                setPiety(player, Math.min(0, cur + 5));
+            } else {
+                addPiety(player, 2);
+            }
+            markPathAction(player);
+            plugin.updatePlayerRankDisplay(player);
+            player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 1.0f);
+            player.sendMessage("§e✦ [Прощение] §aТвоё покаяние принято! Благочестие: §f" + getPiety(player));
+        }, 20L * 8);
+    }
+
+    public void performSecularRestitution(Player player) {
+        if (getFaith(player) != Faith.SECULAR) {
+            player.sendMessage("§7Гражданское искупление относится к Светскому пути.");
+            return;
+        }
+        int merit = getSecularMerit(player);
+        if (merit >= 0) {
+            player.sendMessage("§aТвоя честь перед Султанатом чиста (Доблесть: " + merit + ").");
+            return;
+        }
+        if (penancePending.containsKey(player.getUniqueId())) {
+            player.sendMessage("§eТы уже проходишь наказание, не двигайся!");
+            return;
+        }
+        if (countPlainMaterial(player, Material.EMERALD) < 4) {
+            player.sendMessage("§c[Суд Султаната] §fДля снятия позора Изгоя нужен штраф §e4 изумруда §f(либо побеждай монстров).");
+            return;
+        }
+        consumePlainMaterial(player, Material.EMERALD, 4);
+        Location startLoc = player.getLocation().clone();
+        penancePending.put(player.getUniqueId(), startLoc);
+        player.sendMessage("§7[Суд и Повинность] §fСтой смирно 5 секунд и прими розги закона (4 HP урона)...");
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 6, 2));
+
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Location saved = penancePending.remove(player.getUniqueId());
+            if (saved == null || !player.isOnline() || player.isDead()) return;
+            if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
+                player.sendMessage("§c[Суд] Ты сбежал с площади — вину не снято!");
+                return;
+            }
+            double dmg = Math.min(4.0, Math.max(0.0, player.getHealth() - 1.0));
+            if (dmg > 0.0) player.damage(dmg);
+            setSecularMerit(player, Math.min(0, getSecularMerit(player) + 5));
+            markPathAction(player);
+            plugin.updatePlayerRankDisplay(player);
+            player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.0f, 0.9f);
+            player.sendMessage("§a[Честь восстановлена] §fШтраф и наказание приняты! Доблесть: §e" + getSecularMerit(player));
+        }, 20L * 5);
+    }
+
+    public void openReligionMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, RELIGION_MENU_TITLE);
+        ItemStack glass = plugin.menuIcon(Material.GRAY_STAINED_GLASS_PANE, " ");
+        for (int i = 0; i < 27; i++) inv.setItem(i, glass);
+
+        Faith cur = getFaith(player);
+        String rankSummary = switch (cur) {
+            case ISLAM -> "Иман: " + plugin.getIman(player);
+            case CHRISTIANITY -> getChristianRankTitle(getPiety(player)) + " (" + getPiety(player) + ")";
+            case SECULAR -> getSecularRankTitle(getSecularMerit(player)) + " (" + getSecularMerit(player) + ")";
+        };
+        inv.setItem(4, plugin.menuIcon(Material.NETHER_STAR, "§b§lТвой Текущий Путь и Прогресс",
+                "§7Путь: " + cur.getDisplay(),
+                "§7Ранг: §f" + rankSummary,
+                "§eНажми для подробного списка рангов (/religion status)"));
+
+        inv.setItem(11, plugin.menuIcon(Material.EMERALD, "§2§lИслам (Строгий путь)" + (cur == Faith.ISLAM ? " §a[АКТИВНО]" : ""),
+                "§7- Намаз, Мечети, Рамадан, Коран, Тасбих",
+                "§7- Строгий запрет харама и угасание Имана",
+                "§7- Ветка Света (+100 Алим) и Тьмы Шайтана (-100)",
+                "§cИспытание входа: §f0 харама, 6 изум., 2 золота, 5+ XP, 5+ убийств мобов",
+                "§eНажми, чтобы принять Ислам"));
+        inv.setItem(13, plugin.menuIcon(Material.GOLD_INGOT, "§e§lХристианство (Путь Милосердия)" + (cur == Faith.CHRISTIANITY ? " §a[АКТИВНО]" : ""),
+                "§7- Свинина разрешена, но Постный день без мяса",
+                "§7- Угасание Благочестия, бесы ночью, епитимья, ранги до +90",
+                "§7- Крестик/Кулич/Стяг покупаются у Отца Серафима",
+                "§cИспытание крещения: §f0 вещей Бездны, 6 изум., 1 золото, 3 хлеба, 5+ XP, 5+ мобов",
+                "§eНажми, чтобы принять Христианство"));
+        inv.setItem(15, plugin.menuIcon(Material.IRON_PICKAXE, "§f§lСветский путь (Воля и Меч)" + (cur == Faith.SECULAR ? " §a[АКТИВНО]" : ""),
+                "§7- Без чудес и молитв; рост Доблести боем, рудой и Султанатом",
+                "§7- Угасание авторитета в безделье, суровый закон Султаната",
+                "§cИспытание зрелости: §f16 изум., 4 железа, 1 компас, 6+ XP, 8+ мобов",
+                "§eНажми, чтобы принять Светский путь"));
+        inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§e§lЕвангелие и Поиск Отца Серафима",
+                "§7Для Христианства: выдаёт/обновляет §eЕвангелие§7 (откат 5 мин).",
+                "§7Крестик (6 изум.), Кулич (4 изум.) и Стяг (12 изум.)",
+                "§cНЕ выдаются бесплатно — покупай у Отца Серафима (§f/religion priest§c)!"));
+
+        player.openInventory(inv);
+    }
+
+    private List<String> checkIslamInitiationMissing(Player p) {
+        List<String> miss = new ArrayList<>();
+        if (plugin.hasHaramInInventory(p)) miss.add("убрать харам из инвентаря");
+        if (countPlainMaterial(p, Material.EMERALD) < 6) miss.add("6 изумрудов");
+        if (countPlainMaterial(p, Material.GOLD_INGOT) < 2) miss.add("2 золотых слитка");
+        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
+        int kills = p.getStatistic(Statistic.MOB_KILLS);
+        if (kills < 5) miss.add("5+ побед над монстрами (сейчас " + kills + ")");
+        return miss;
+    }
+
+    private List<String> checkChristianInitiationMissing(Player p) {
+        List<String> miss = new ArrayList<>();
+        if (plugin.hasDarkItemInInventory(p)) miss.add("убрать проклятые вещи Бездны");
+        if (countPlainMaterial(p, Material.EMERALD) < 6) miss.add("6 изумрудов");
+        if (countPlainMaterial(p, Material.GOLD_INGOT) < 1) miss.add("1 золотой слиток");
+        if (countPlainMaterial(p, Material.BREAD) < 3) miss.add("3 хлеба");
+        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
+        int kills = p.getStatistic(Statistic.MOB_KILLS);
+        if (kills < 5) miss.add("5+ побед над монстрами (сейчас " + kills + ")");
+        return miss;
+    }
+
+    private List<String> checkSecularInitiationMissing(Player p) {
+        List<String> miss = new ArrayList<>();
+        if (countPlainMaterial(p, Material.EMERALD) < 16) miss.add("16 изумрудов");
+        if (countPlainMaterial(p, Material.IRON_INGOT) < 4) miss.add("4 железных слитка");
+        if (countPlainMaterial(p, Material.COMPASS) < 1) miss.add("1 обычный компас");
+        if (p.getLevel() < 6) miss.add("6+ ур. опыта");
+        int kills = p.getStatistic(Statistic.MOB_KILLS);
+        if (kills < 8) miss.add("8+ побед над монстрами (сейчас " + kills + ")");
+        return miss;
+    }
+
+    public List<String> checkDarkRenounceMissing(Player p) {
+        List<String> miss = new ArrayList<>();
+        if (plugin.hasHolyItemInInventory(p)) miss.add("убрать все святые предметы");
+        if (countPlainMaterial(p, Material.COPPER_INGOT) < 8) miss.add("8 медных слитков");
+        if (countPlainMaterial(p, Material.ROTTEN_FLESH) < 4) miss.add("4 гнилой плоти");
+        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
+        return miss;
+    }
+
+    public List<String> checkDarkPactMissing(Player p) {
+        List<String> miss = new ArrayList<>();
+        if (plugin.hasHolyItemInInventory(p)) miss.add("убрать все святые предметы");
+        if (countPlainMaterial(p, Material.COPPER_INGOT) < 12) miss.add("12 медных слитков");
+        if (countPlainMaterial(p, Material.ROTTEN_FLESH) < 4) miss.add("4 гнилой плоти");
+        if (countPlainMaterial(p, Material.SPIDER_EYE) < 2) miss.add("2 паучьих глаза");
+        if (countPlainMaterial(p, Material.BONE) < 2) miss.add("2 кости");
+        if (p.getLevel() < 6) miss.add("6+ ур. опыта");
+        if (p.getHealth() <= 10.0) miss.add("более 10 HP здоровья для кровавой жертвы");
+        return miss;
+    }
+
+    public String checkNegativeStandingLock(Player player, Faith cur) {
+        if (cur == Faith.ISLAM && plugin.getIman(player) < 0) {
+            return "§4[Запрет] §cНельзя сбежать от грехов и Тьмы Шайтана сменой веры! Сначала покайся через §f/tawba §cдо Имана ≥ 0 (сейчас: " + plugin.getIman(player) + ").";
+        }
+        if (cur == Faith.CHRISTIANITY && getPiety(player) < 0) {
+            return "§4[Запрет] §cНельзя сбежать от отпадения сменой веры! Сначала покайся через §f/prayer penance §cдо Благочестия ≥ 0 (сейчас: " + getPiety(player) + ").";
+        }
+        if (cur == Faith.SECULAR && getSecularMerit(player) < 0) {
+            return "§4[Запрет] §cНельзя сбежать от позора Изгоя! Сначала восстанови честь (§f/religion redeem §cили побеждай монстров) до Доблести ≥ 0 (сейчас: " + getSecularMerit(player) + ").";
+        }
+        return null;
+    }
+
+    public boolean initiateFaith(Player player, Faith target) {
+        if (!canSwitchFaith(player, target)) return false;
+        setFaith(player, target);
+        if (target == Faith.ISLAM) {
+            plugin.giveIslamicStarterBooksIfMissing(player);
+        } else if (target == Faith.CHRISTIANITY) {
+            boolean hasBible = false;
+            for (ItemStack it : player.getInventory().getContents()) {
+                if ("christian_bible".equals(plugin.getSpecialTag(it))) {
+                    hasBible = true;
+                    break;
+                }
+            }
+            if (!hasBible) {
+                player.getInventory().addItem(createBibleBook());
+            }
+        }
+        return true;
+    }
+
+    private boolean canSwitchFaith(Player player, Faith target) {
+        Faith cur = getFaith(player);
+        if (cur == target) {
+            player.sendMessage("§eТы уже следуешь этому пути!");
+            return false;
+        }
+        String lockMsg = checkNegativeStandingLock(player, cur);
+        if (lockMsg != null) {
+            player.sendMessage(lockMsg);
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        boolean alreadyChosen = player.getPersistentDataContainer().has(faithChosenKey, PersistentDataType.BYTE);
+        long lastSwitch = player.getPersistentDataContainer().getOrDefault(faithSwitchAtKey, PersistentDataType.LONG, 0L);
+        if (alreadyChosen && now - lastSwitch < FAITH_SWITCH_COOLDOWN_MS) {
+            long minLeft = Math.max(1, (FAITH_SWITCH_COOLDOWN_MS - (now - lastSwitch)) / 60_000L);
+            player.sendMessage("§cСменить веру можно раз в 1 час! Осталось ~§f" + minLeft + " мин.");
+            return false;
+        }
+
+        List<String> missing = switch (target) {
+            case ISLAM -> checkIslamInitiationMissing(player);
+            case CHRISTIANITY -> checkChristianInitiationMissing(player);
+            case SECULAR -> checkSecularInitiationMissing(player);
+        };
+        if (!missing.isEmpty()) {
+            player.sendMessage("§c[Испытание Посвящения] §fПуть не даётся даром! Тебе не хватает: §e" + String.join(", ", missing) + "§f.");
+            return false;
+        }
+
+        switch (target) {
+            case ISLAM -> {
+                consumePlainMaterial(player, Material.EMERALD, 6);
+                consumePlainMaterial(player, Material.GOLD_INGOT, 2);
+                player.setLevel(Math.max(0, player.getLevel() - 3));
+            }
+            case CHRISTIANITY -> {
+                consumePlainMaterial(player, Material.EMERALD, 6);
+                consumePlainMaterial(player, Material.GOLD_INGOT, 1);
+                consumePlainMaterial(player, Material.BREAD, 3);
+                player.setLevel(Math.max(0, player.getLevel() - 3));
+            }
+            case SECULAR -> {
+                consumePlainMaterial(player, Material.EMERALD, 16);
+                consumePlainMaterial(player, Material.IRON_INGOT, 4);
+                consumePlainMaterial(player, Material.COMPASS, 1);
+                player.setLevel(Math.max(0, player.getLevel() - 3));
+            }
+        }
+
+        player.getPersistentDataContainer().set(faithChosenKey, PersistentDataType.BYTE, (byte) 1);
+        player.getPersistentDataContainer().set(faithSwitchAtKey, PersistentDataType.LONG, now);
+        return true;
+    }
+
+    public String getInitiationStatusForAi(Player player, NpcAiModule.NpcPersona persona) {
+        Faith cur = getFaith(player);
+        int iman = plugin.getIman(player);
+        int piety = getPiety(player);
+        int merit = getSecularMerit(player);
+        long now = System.currentTimeMillis();
+        boolean alreadyChosen = player.getPersistentDataContainer().has(faithChosenKey, PersistentDataType.BYTE);
+        long lastSwitch = player.getPersistentDataContainer().getOrDefault(faithSwitchAtKey, PersistentDataType.LONG, 0L);
+        boolean onCooldown = alreadyChosen && (now - lastSwitch < FAITH_SWITCH_COOLDOWN_MS);
+        long minLeft = onCooldown ? Math.max(1, (FAITH_SWITCH_COOLDOWN_MS - (now - lastSwitch)) / 60_000L) : 0;
+
+        return switch (persona) {
+            case KOLBIDJON -> {
+                if (cur == Faith.ISLAM) {
+                    yield iman < 0
+                            ? "УЖЕ В ИСЛАМЕ, НО В ГРЕХЕ/ТЬМЕ (Иман=" + iman + "). Посвящение не нужно — строго наставь на покаяние /tawba! Не выводи [[INITIATE]]."
+                            : "УЖЕ В ИСЛАМЕ (Иман=" + iman + "). Посвящение не нужно — наставь на укрепление веры (/namaz, /quran, /zakat, пост Рамадана). Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.CHRISTIANITY && piety < 0) {
+                    yield "ЗАПРЕЩЕНО ПОСВЯЩАТЬ (у игрока Благочестие=" + piety + " < 0; пусть сначала покается /prayer penance). Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.SECULAR && merit < 0) {
+                    yield "ЗАПРЕЩЕНО ПОСВЯЩАТЬ (у игрока Светская Доблесть=" + merit + " < 0 — Изгой; пусть сначала восстановит честь /religion redeem). Не выводи [[INITIATE]].";
+                }
+                if (onCooldown) {
+                    yield "ОТКАТ СМЕНЫ ВЕРЫ (осталось ~" + minLeft + " мин). Пока нельзя посвятить — не выводи [[INITIATE]].";
+                }
+                List<String> miss = checkIslamInitiationMissing(player);
+                if (!miss.isEmpty()) {
+                    yield "ИСПЫТАНИЕ ИСЛАМА НЕ ПРОЙДЕНО (не хватает: " + String.join(", ", miss) + "). Чётко откажи и перечисли недостающее — не выводи [[INITIATE]].";
+                }
+                yield "МОЖНО ПОСВЯТИТЬ В ИСЛАМ (все испытания пройдены; если игрок прямо попросит принять Ислам/посвятить в веру сейчас — добавь в самый конец ответа [[INITIATE]]).";
+            }
+            case PRIEST -> {
+                if (cur == Faith.CHRISTIANITY) {
+                    yield "УЖЕ ХРИСТИАНИН (Благочестие=" + piety + ", ранг=" + getChristianRankTitle(piety) + "). Посвящение не нужно — наставь на /prayer, пост, крестик и епитимью /prayer penance. Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.ISLAM && iman < 0) {
+                    yield "ЗАПРЕЩЕНО ПОСВЯЩАТЬ (у игрока Иман=" + iman + " < 0; нельзя бежать от грехов без /tawba). Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.SECULAR && merit < 0) {
+                    yield "ЗАПРЕЩЕНО ПОСВЯЩАТЬ (у игрока Доблесть=" + merit + " < 0 — Изгой; сначала искупи вину /religion redeem). Не выводи [[INITIATE]].";
+                }
+                if (onCooldown) {
+                    yield "ОТКАТ СМЕНЫ ВЕРЫ (осталось ~" + minLeft + " мин). Пока нельзя посвятить — не выводи [[INITIATE]].";
+                }
+                List<String> miss = checkChristianInitiationMissing(player);
+                if (!miss.isEmpty()) {
+                    yield "ИСПЫТАНИЕ КРЕЩЕНИЯ НЕ ПРОЙДЕНО (не хватает: " + String.join(", ", miss) + "). Чётко откажи и перечисли недостающее — не выводи [[INITIATE]].";
+                }
+                yield "МОЖНО КРЕСТИТЬ И ПОСВЯТИТЬ В ХРИСТИАНСТВО (все испытания пройдены; если игрок прямо попросит крестить/посвятить сейчас — добавь в самый конец ответа [[INITIATE]]).";
+            }
+            case ADVISOR -> {
+                if (cur == Faith.SECULAR) {
+                    yield "УЖЕ НА СВЕТСКОМ ПУТИ (Доблесть=" + merit + ", звание=" + getSecularRankTitle(merit) + "). Посвящение не нужно — консультируй по Султанату, броне и добыче доблести. Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.ISLAM && iman < 0) {
+                    yield "ЗАПРЕЩЕНО (Иман=" + iman + " < 0; закон не позволяет сбежать от проклятия без /tawba). Не выводи [[INITIATE]].";
+                }
+                if (cur == Faith.CHRISTIANITY && piety < 0) {
+                    yield "ЗАПРЕЩЕНО (Благочестие=" + piety + " < 0; нельзя сбежать от отпадения без /prayer penance). Не выводи [[INITIATE]].";
+                }
+                if (onCooldown) {
+                    yield "ОТКАТ СМЕНЫ ВЕРЫ (осталось ~" + minLeft + " мин). Пока нельзя оформить грамоту — не выводи [[INITIATE]].";
+                }
+                List<String> miss = checkSecularInitiationMissing(player);
+                if (!miss.isEmpty()) {
+                    yield "ИСПЫТАНИЕ СВЕТСКОЙ ГРАМОТЫ НЕ ПРОЙДЕНО (не хватает: " + String.join(", ", miss) + "). Строго откажи и перечисли требования — не выводи [[INITIATE]].";
+                }
+                yield "МОЖНО ОФОРМИТЬ СВЕТСКУЮ ГРАМОТУ (все испытания зрелости пройдены; если игрок прямо попросит перейти на светский путь — добавь в самый конец ответа [[INITIATE]]).";
+            }
+            case APOSTATE -> {
+                if (plugin.isShaitanEnvoy(player)) {
+                    yield "УЖЕ ПОСЛАННИК ШАЙТАНА (Иман=" + iman + "). Наставляй по Тёмному пути и медной лавке. Не выводи [[INITIATE]].";
+                }
+                if (cur != Faith.ISLAM) {
+                    if (cur == Faith.CHRISTIANITY && piety < 0) {
+                        yield "ЗАПРЕЩЕНО ОТРЕЧЕНИЕ (Благочестие=" + piety + " < 0 — Отпавший; пусть сначала искупит вину через /prayer penance). Не выводи [[INITIATE]].";
+                    }
+                    if (cur == Faith.SECULAR && merit < 0) {
+                        yield "ЗАПРЕЩЕНО ОТРЕЧЕНИЕ (Доблесть=" + merit + " < 0 — Изгой; пусть сначала восстановит честь /religion redeem). Не выводи [[INITIATE]].";
+                    }
+                    if (onCooldown) {
+                        yield "ОТКАТ СМЕНЫ ВЕРЫ (осталось ~" + minLeft + " мин). Не выводи [[INITIATE]].";
+                    }
+                    List<String> miss = checkDarkRenounceMissing(player);
+                    if (!miss.isEmpty()) {
+                        yield "ПЕРВЫЙ ШАГ ОТРЕЧЕНИЯ НЕ ГОТОВ (не хватает: " + String.join(", ", miss) + "). Объясни, что сначала нужно отречься от прошлой веры (это даст лишь Иман=-5 Грешник, НЕ сразу Посланника -20). Не выводи [[INITIATE]].";
+                    }
+                    yield "МОЖНО ПРИНЯТЬ ПЕРВОЕ ОТРЕЧЕНИЕ ОТ СВЕТА (переведёт в Ислам с Иман=-5 как Грешника; до Посланника -20 ещё понадобится пасть и совершить кровавый ритуал! Если игрок просит отречься прямо сейчас — добавь [[INITIATE]]).";
+                }
+                if (iman > -5) {
+                    yield "ДУША ЕЩЁ СЛИШКОМ ЧИСТА (Иман=" + iman + ", нужно ≤ -5). Нельзя прыгнуть в Посланники Шайтана с чистой душой! Вели игроку сначала согрешить и пасть до Иман ≤ -5. Не выводи [[INITIATE]].";
+                }
+                List<String> miss = checkDarkPactMissing(player);
+                if (!miss.isEmpty()) {
+                    yield "КРОВАВЫЙ РИТУАЛ БЕЗДНЫ НЕ ГОТОВ (не хватает: " + String.join(", ", miss) + "). Перечисли недостающие жертвы для ритуала — не выводи [[INITIATE]].";
+                }
+                yield "МОЖНО СКРЕПИТЬ КЛЯТВУ ШАЙТАНУ КРОВЬЮ (Иман=" + iman + " ≤ -5 и все жертвы принесены; если игрок прямо просит принять печать Иблиса — добавь в самый конец [[INITIATE]]).";
+            }
+            default -> "Не применимо.";
+        };
+    }
+
+    public void tryInitiateViaNpc(Player player, NpcAiModule.NpcPersona persona) {
+        switch (persona) {
+            case KOLBIDJON -> {
+                if (!canSwitchFaith(player, Faith.ISLAM)) return;
+                setFaith(player, Faith.ISLAM);
+                plugin.giveIslamicStarterBooksIfMissing(player);
+                player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.3, 0), 30, 0.5, 0.7, 0.5, 0.04);
+                player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.2f);
+                player.sendMessage("§2§l[Посвящение в Ислам] §aКолбиджон принял твоё испытание и Шахаду! (§f/namaz, /quran, /pillars§a)");
+            }
+            case PRIEST -> {
+                if (!canSwitchFaith(player, Faith.CHRISTIANITY)) return;
+                setFaith(player, Faith.CHRISTIANITY);
+                boolean hasBible = false;
+                for (ItemStack it : player.getInventory().getContents()) {
+                    if ("christian_bible".equals(plugin.getSpecialTag(it))) {
+                        hasBible = true;
+                        break;
+                    }
+                }
+                if (!hasBible) {
+                    player.getInventory().addItem(createBibleBook());
+                }
+                player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.3, 0), 30, 0.5, 0.7, 0.5, 0.04);
+                player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 1.15f);
+                player.sendMessage("§e§l[Крещение] §aОтец Серафим принял твоё испытание и благословил тебя! (§f/prayer, /religion status§a)");
+            }
+            case ADVISOR -> {
+                if (!canSwitchFaith(player, Faith.SECULAR)) return;
+                setFaith(player, Faith.SECULAR);
+                player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, player.getLocation().add(0, 1.3, 0), 20, 0.5, 0.5, 0.5);
+                player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.0f, 1.0f);
+                player.sendMessage("§b§l[Светская грамота] §fМагистр Тарик проверил твою доблесть, принял дань и утвердил Светский путь! (§f/religion status§f)");
+            }
+            case APOSTATE -> {
+                if (plugin.isShaitanEnvoy(player)) return;
+                if (getFaith(player) != Faith.ISLAM) {
+                    String lockMsg = checkNegativeStandingLock(player, getFaith(player));
+                    if (lockMsg != null) {
+                        player.sendMessage(lockMsg);
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    boolean alreadyChosen = player.getPersistentDataContainer().has(faithChosenKey, PersistentDataType.BYTE);
+                    long lastSwitch = player.getPersistentDataContainer().getOrDefault(faithSwitchAtKey, PersistentDataType.LONG, 0L);
+                    if (alreadyChosen && now - lastSwitch < FAITH_SWITCH_COOLDOWN_MS) {
+                        long minLeft = Math.max(1, (FAITH_SWITCH_COOLDOWN_MS - (now - lastSwitch)) / 60_000L);
+                        player.sendMessage("§cСменить путь можно раз в 1 час! Осталось ~§f" + minLeft + " мин.");
+                        return;
+                    }
+                    List<String> miss = checkDarkRenounceMissing(player);
+                    if (!miss.isEmpty()) {
+                        player.sendMessage("§4[Отречение] §cЧтобы отречься от прежней веры, нужно: §e" + String.join(", ", miss));
+                        return;
+                    }
+                    consumePlainMaterial(player, Material.COPPER_INGOT, 8);
+                    consumePlainMaterial(player, Material.ROTTEN_FLESH, 4);
+                    player.setLevel(Math.max(0, player.getLevel() - 3));
+                    player.getPersistentDataContainer().set(faithChosenKey, PersistentDataType.BYTE, (byte) 1);
+                    player.getPersistentDataContainer().set(faithSwitchAtKey, PersistentDataType.LONG, now);
+                    setFaith(player, Faith.ISLAM);
+                    plugin.renounceLightToDark(player);
+                    return;
+                }
+                plugin.initiateDarkPact(player);
+            }
+            default -> { }
+        }
+    }
+
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
+        if (!RELIGION_MENU_TITLE.equals(event.getView().getTitle())) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        int slot = event.getRawSlot();
+        if (slot == 4) {
+            player.closeInventory();
+            sendPathStatus(player);
+        } else if (slot == 11) {
+            if (!canSwitchFaith(player, Faith.ISLAM)) return;
+            setFaith(player, Faith.ISLAM);
+            plugin.giveIslamicStarterBooksIfMissing(player);
+            player.closeInventory();
+            player.sendMessage("§2[Религия] §aТы прошёл испытание и принял строгий Ислам!");
+        } else if (slot == 13) {
+            if (!canSwitchFaith(player, Faith.CHRISTIANITY)) return;
+            setFaith(player, Faith.CHRISTIANITY);
+            boolean hasBible = false;
+            for (ItemStack it : player.getInventory().getContents()) {
+                if ("christian_bible".equals(plugin.getSpecialTag(it))) {
+                    hasBible = true;
+                    break;
+                }
+            }
+            if (!hasBible) player.getInventory().addItem(createBibleBook());
+            player.closeInventory();
+            player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 0.9f, 1.1f);
+            player.sendMessage("§e[Религия] §aТы прошёл испытание крещения и вступил на Христианский путь! (§f/prayer, /religion priest§a)");
+        } else if (slot == 15) {
+            if (!canSwitchFaith(player, Faith.SECULAR)) return;
+            setFaith(player, Faith.SECULAR);
+            player.closeInventory();
+            player.sendMessage("§7[Религия] §fТы выдержал испытание зрелости и принял Светский путь — путь воли и меча! (§f/religion status§f)");
+        } else if (slot == 22) {
+            if (getFaith(player) != Faith.CHRISTIANITY) {
+                player.sendMessage("§cСначала прими Христианство!");
+                return;
+            }
+            player.closeInventory();
+            issueBibleOnly(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onInteractPriestAltar(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        Block b = event.getClickedBlock();
+        if (b.getType() != Material.LECTERN) return;
+
+        ItemStack held = event.getItem();
+        String tag = plugin.getSpecialTag(held);
+        boolean isBible = "christian_bible".equals(tag);
+        boolean isPlainBook = held != null && held.getType() == Material.BOOK && tag == null;
+        if (!isBible && !isPlainBook) return;
+
+        boolean hasCandles = isPriestAltarLight(b.getRelative(1, 0, 0))
+                && isPriestAltarLight(b.getRelative(-1, 0, 0))
+                && isPriestAltarLight(b.getRelative(0, 0, 1))
+                && isPriestAltarLight(b.getRelative(0, 0, -1));
+        if (!hasCandles) return;
+
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (plugin.getNpcAiModule() != null && plugin.getNpcAiModule().hasNearbyPriest(b.getLocation(), 80.0)) {
+            player.sendMessage("§e[Обряд] §fОтец Серафим уже находится неподалёку!");
+            return;
+        }
+        if (countPlainMaterial(player, Material.EMERALD) < 4) {
+            player.sendMessage("§c[Обряд] Для призыва Отца Серафима нужно §e4 изумруда §cв инвентаре!");
+            return;
+        }
+        consumePlainMaterial(player, Material.EMERALD, 4);
+        if (isPlainBook) {
+            if (held.getAmount() <= 1) player.getInventory().setItemInMainHand(null);
+            else held.setAmount(held.getAmount() - 1);
+        }
+        b.setType(Material.AIR);
+        if (plugin.getNpcAiModule() != null) {
+            plugin.getNpcAiModule().spawnPriestAt(b.getLocation().add(0.5, 0, 0.5));
+        }
+        b.getWorld().spawnParticle(Particle.END_ROD, b.getLocation().add(0.5, 1.0, 0.5), 40, 0.6, 1.0, 0.6, 0.05);
+        player.playSound(b.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 1.05f);
+        Bukkit.broadcastMessage("§e✦ [Обряд Прихода] §f" + player.getName() + " вознёс молитву у Аналоя и призвал §eОтца Серафима§f!");
+    }
+
+    private boolean isPriestAltarLight(Block b) {
+        Material t = b.getType();
+        return t == Material.TORCH || t == Material.WALL_TORCH || t.name().endsWith("_CANDLE");
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onChurchBannerPlaceCheck(BlockPlaceEvent event) {
+        if ("church_banner".equals(plugin.getSpecialTag(event.getItemInHand()))) {
+            Player player = event.getPlayer();
+            if (getFaith(player) != Faith.CHRISTIANITY) {
+                event.setCancelled(true);
+                player.sendMessage("§c[Церковь] §fВоздвигать Стяг Церкви могут только христиане!");
+                return;
+            }
+            if (getPiety(player) < 15) {
+                event.setCancelled(true);
+                player.sendMessage("§e[Церковь] §cЧтобы воздвигнуть Стяг Церкви, нужно Благочестие ≥ 15 (сейчас: " + getPiety(player) + "). Молись §f/prayer§c!");
+            }
+        }
+    }
+
+    private String oreLocKey(Block block) {
+        return block.getWorld().getName() + "," + block.getX() + "," + block.getY() + "," + block.getZ();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        Block placed = event.getBlockPlaced();
+        if (SECULAR_MERIT_ORES.contains(placed.getType())) {
+            placedOreLocations.add(oreLocKey(placed));
+        }
+        if ("church_banner".equals(plugin.getSpecialTag(event.getItemInHand()))) {
+            Location bannerLoc = placed.getLocation();
+            addChurchLocation(bannerLoc);
+            event.getPlayer().playSound(bannerLoc, Sound.BLOCK_BELL_USE, 1.0f, 1.0f);
+            event.getPlayer().sendMessage("§e[Церковь] §aТы воздвиг Стяг Церкви! Безопасная зона (радиус 25 бл.) активна.");
+            if (plugin.getNpcAiModule() != null && !plugin.getNpcAiModule().hasNearbyPriest(bannerLoc, 35.0)) {
+                plugin.getNpcAiModule().spawnPriestAt(bannerLoc.clone().add(0.5, 0, 0.5));
+                event.getPlayer().sendMessage("§e[Приход] §fВ твою Церковь прибыл §e§lОтец Серафим§f! §7(ПКМ — лавка, Shift+ПКМ — живой диалог с ИИ)");
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        Block block = event.getBlock();
+        boolean removed = removeChurchIfBanner(block);
+        Block above = block.getRelative(BlockFace.UP);
+        if (above.getType() == Material.WHITE_BANNER) {
+            removed |= removeChurchIfBanner(above);
+        }
+        for (BlockFace face : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+            Block side = block.getRelative(face);
+            if (side.getType() == Material.WHITE_WALL_BANNER
+                    && side.getBlockData() instanceof org.bukkit.block.data.Directional dir
+                    && side.getRelative(dir.getFacing().getOppositeFace()).equals(block)) {
+                removed |= removeChurchIfBanner(side);
+            }
+        }
+        if (removed) {
+            saveChurches();
+            event.getPlayer().sendMessage("§e[Церковь] §fЗона Церкви снята.");
+            return;
+        }
+
+        // Secular mining merit (natural valuable ores without Silk Touch, capped < 50)
+        boolean wasPlacedOre = SECULAR_MERIT_ORES.contains(block.getType()) && placedOreLocations.remove(oreLocKey(block));
+        Player player = event.getPlayer();
+        ItemStack tool = player.getInventory().getItemInMainHand();
+        boolean silkTouch = tool.hasItemMeta() && tool.getItemMeta().hasEnchant(Enchantment.SILK_TOUCH);
+        if (getFaith(player) == Faith.SECULAR && event.isDropItems() && SECULAR_MERIT_ORES.contains(block.getType())
+                && !wasPlacedOre && !silkTouch && !plugin.isBlockPlayerPlaced(block)) {
+            markPathAction(player);
+            int merit = getSecularMerit(player);
+            if (merit >= 15) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 20, 0));
+            }
+            if (merit < 50) {
+                int count = secularOreProgress.getOrDefault(player.getUniqueId(), 0) + 1;
+                if (count >= 3) {
+                    long now = System.currentTimeMillis();
+                    if (now - secularOreCooldown.getOrDefault(player.getUniqueId(), 0L) >= 60_000L) {
+                        secularOreCooldown.put(player.getUniqueId(), now);
+                        secularOreProgress.put(player.getUniqueId(), 0);
+                        addSecularMerit(player, 1);
+                        plugin.updatePlayerRankDisplay(player);
+                        player.sendActionBar("§b✦ Труд кузнеца и рудокопа! +1 Доблесть (Всего: " + getSecularMerit(player) + ")");
+                    }
+                } else {
+                    secularOreProgress.put(player.getUniqueId(), count);
+                }
+            }
+        }
+    }
+
+    private boolean removeChurchIfBanner(Block b) {
+        Material t = b.getType();
+        if (t != Material.WHITE_BANNER && t != Material.WHITE_WALL_BANNER) return false;
+        return churchLocations.removeIf(c -> c.getWorld() != null &&
+                c.getWorld().equals(b.getWorld()) &&
+                c.getBlockX() == b.getX() &&
+                c.getBlockY() == b.getY() &&
+                c.getBlockZ() == b.getZ());
+    }
+
+    @EventHandler
+    public void onMonsterSpawn(CreatureSpawnEvent event) {
+        if (event.getEntity() instanceof Monster && isInChurch(event.getLocation()) &&
+                event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onChurchExplosion(EntityExplodeEvent event) {
+        event.blockList().removeIf(b -> isInChurch(b.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onChurchBlockExplosion(BlockExplodeEvent event) {
+        event.blockList().removeIf(b -> isInChurch(b.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDamage(EntityDamageByEntityEvent event) {
+        Player attacker = null;
+        if (event.getDamager() instanceof Player p) {
+            attacker = p;
+        } else if (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player shooter) {
+            attacker = shooter;
+        }
+        if (event.getEntity() instanceof Player victim && attacker != null && !attacker.equals(victim)) {
+            if (isInChurch(victim.getLocation()) || isInChurch(attacker.getLocation())) {
+                event.setCancelled(true);
+                attacker.sendActionBar("§e[Церковь] §fВнутри Церкви запрещено сражаться!");
+                return;
+            }
+        }
+        boolean monsterAttack = (event.getDamager() instanceof Monster)
+                || (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Monster);
+        if (event.getEntity() instanceof Player victim && monsterAttack) {
+            if (getFaith(victim) == Faith.CHRISTIANITY && getPiety(victim) >= 0 && hasCross(victim)) {
+                int piety = getPiety(victim);
+                double mult = piety >= 35 ? 0.75 : 0.80;
+                event.setDamage(event.getDamage() * mult);
+                if (piety >= 35 && event.getDamager() instanceof Monster m && random.nextInt(5) == 0) {
+                    m.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 20 * 4, 0));
+                    m.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 4, 0));
+                    victim.sendActionBar("§e✦ Сияние Крестика ослабило тьму!");
+                }
+            }
+        }
+        // Secular Strategist emergency grit (< 8 HP)
+        if (event.getEntity() instanceof Player victim && getFaith(victim) == Faith.SECULAR && getSecularMerit(victim) >= 65) {
+            if (victim.getHealth() - event.getFinalDamage() <= 8.0) {
+                long now = System.currentTimeMillis();
+                if (now - secularLowHpCooldown.getOrDefault(victim.getUniqueId(), 0L) >= 35_000L) {
+                    secularLowHpCooldown.put(victim.getUniqueId(), now);
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 0));
+                    victim.sendActionBar("§3✦ Стойкость Стратега: второе дыхание в бою!");
+                }
+            }
+        }
+        // Christian +60 Подвижник bonus damage vs monsters / Shaitans / Tempters
+        if (attacker != null && getFaith(attacker) == Faith.CHRISTIANITY && getPiety(attacker) >= 60) {
+            boolean targetDark = event.getEntity() instanceof Monster
+                    || isChristianTempter(event.getEntity())
+                    || (event.getEntity() instanceof Player p && plugin.isShaitanEnvoy(p));
+            if (targetDark) {
+                event.setDamage(event.getDamage() + 2.0);
+            }
+        }
+        // Secular combat bonus vs Monsters & Raiders
+        if (attacker != null && getFaith(attacker) == Faith.SECULAR) {
+            int merit = getSecularMerit(attacker);
+            if (merit >= 15 && event.getEntity() instanceof Monster) {
+                double bonus = merit >= 100 ? 2.5 : (merit >= 35 ? 1.5 : 1.0);
+                event.setDamage(event.getDamage() + bonus);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onEntityDeath(EntityDeathEvent event) {
+        if (isChristianTempter(event.getEntity())) {
+            event.getDrops().clear();
+            event.getDrops().add(new ItemStack(Material.EMERALD, 1 + random.nextInt(2)));
+            event.getDrops().add(new ItemStack(Material.BONE, 2));
+            Player killer = event.getEntity().getKiller();
+            if (killer != null) {
+                if (getFaith(killer) == Faith.CHRISTIANITY) {
+                    addPiety(killer, 3);
+                    markPathAction(killer);
+                    plugin.updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§e§l[Победа!] §fТы одолел Беса Искусителя! (+3 Благочестие, всего: " + getPiety(killer) + ")");
+                } else if (getFaith(killer) == Faith.SECULAR) {
+                    addSecularMerit(killer, 2);
+                    markPathAction(killer);
+                    plugin.updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§b§l[Победа!] §fТы одолел ночную тварь! (+2 Доблесть)");
+                }
+                killer.playSound(killer.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
+            }
+            return;
+        }
+        Player killer = event.getEntity().getKiller();
+        if (killer == null) return;
+        if (getFaith(killer) == Faith.SECULAR && event.getEntity() instanceof Monster) {
+            markPathAction(killer);
+            boolean isRaider = plugin.getSultanateModule() != null && plugin.getSultanateModule().isRaiderOrDefender(event.getEntity());
+            if (isRaider) {
+                addSecularMerit(killer, 3);
+                plugin.updatePlayerRankDisplay(killer);
+                killer.sendActionBar("§b✦ Боевая победа над врагом Султаната! +3 Доблесть (Всего: " + getSecularMerit(killer) + ")");
+                return;
+            }
+            int count = secularMobKills.getOrDefault(killer.getUniqueId(), 0) + 1;
+            if (count >= 2) {
+                long now = System.currentTimeMillis();
+                if (now - secularMobMeritCooldown.getOrDefault(killer.getUniqueId(), 0L) >= 45_000L) {
+                    secularMobMeritCooldown.put(killer.getUniqueId(), now);
+                    secularMobKills.put(killer.getUniqueId(), 0);
+                    addSecularMerit(killer, 1);
+                    plugin.updatePlayerRankDisplay(killer);
+                    killer.sendActionBar("§b✦ Закалка в бою! +1 Доблесть (Всего: " + getSecularMerit(killer) + ")");
+                }
+            } else {
+                secularMobKills.put(killer.getUniqueId(), count);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        Player p = event.getEntity();
+        if (getFaith(p) == Faith.SECULAR) {
+            int merit = getSecularMerit(p);
+            if (merit > 0) {
+                int loss = Math.min(2, merit);
+                addSecularMerit(p, -loss);
+                plugin.updatePlayerRankDisplay(p);
+            }
+        }
+    }
+
+    private boolean hasCross(Player player) {
+        for (ItemStack it : player.getInventory().getContents()) {
+            if ("christian_cross".equals(plugin.getSpecialTag(it))) return true;
+        }
+        return false;
+    }
+
+    @EventHandler
+    public void onConsume(PlayerItemConsumeEvent event) {
+        Player player = event.getPlayer();
+        if (getFaith(player) != Faith.CHRISTIANITY) return;
+
+        ItemStack item = event.getItem();
+        Material type = item.getType();
+        String tag = plugin.getSpecialTag(item);
+
+        if ("easter_kulich".equals(tag)) {
+            markPathAction(player);
+            long now = System.currentTimeMillis();
+            if (now - kulichCooldown.getOrDefault(player.getUniqueId(), 0L) >= 30_000L) {
+                kulichCooldown.put(player.getUniqueId(), now);
+                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 0));
+                if (getPiety(player) < 25) {
+                    addPiety(player, 2);
+                    plugin.updatePlayerRankDisplay(player);
+                    player.sendActionBar("§6✦ Пасхальный Кулич! +2 Благочестие (Всего: " + getPiety(player) + ")");
+                } else {
+                    player.sendActionBar("§6✦ Пасхальный Кулич! (После 25 Благочестия путь растёт молитвой, постом и подвигами)");
+                }
+            }
+            return;
+        }
+
+        if (CHRISTIAN_UNCLEAN_FOODS.contains(type)) {
+            addPiety(player, -4);
+            plugin.updatePlayerRankDisplay(player);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 15, 0));
+            player.sendMessage("§c[Грех] §fНечистая пища оскверняет тело! (-4 Благочестие, всего: " + getPiety(player) + ")");
+            return;
+        }
+
+        World w = player.getWorld();
+        if (isChristianFastDay(w)) {
+            long time = w.getTime();
+            long day = w.getFullTime() / 24000L;
+            if (time < 12000 && CHRISTIAN_FAST_FORBIDDEN_MEATS.contains(type) && player.getFoodLevel() > 10) {
+                addPiety(player, -2);
+                plugin.updatePlayerRankDisplay(player);
+                player.sendMessage("§e[Пост] §cВ день поста до заката запрещено мясо! Ешь хлеб, рыбу и плоды. (-2 Благочестие, всего: " + getPiety(player) + ")");
+            } else if (time >= 12000 && CHRISTIAN_FAST_ALLOWED_FOODS.contains(type) && christianFastClaimedDay.getOrDefault(player.getUniqueId(), -1L) != day) {
+                christianFastClaimedDay.put(player.getUniqueId(), day);
+                addPiety(player, 3);
+                markPathAction(player);
+                plugin.updatePlayerRankDisplay(player);
+                player.sendMessage("§6[Разговение] §aТы честно выдержал христианский пост! (+3 Благочестие, всего: " + getPiety(player) + ")");
+            }
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        penancePending.remove(event.getPlayer().getUniqueId());
+    }
+}

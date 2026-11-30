@@ -1,0 +1,726 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Sign;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+public class MysteryModule implements Listener {
+
+    private final KolbidjonPlugin plugin;
+    private final NamespacedKey itemKey;
+    private final List<Location> monolithLocations = new ArrayList<>();
+    private final Map<UUID, Long> shadowSealCooldown = new HashMap<>();
+    private final Map<UUID, Long> compassCooldown = new HashMap<>();
+    private final Map<UUID, Long> scrollCooldown = new HashMap<>();
+    private final Map<UUID, Long> starfallSigilCooldown = new HashMap<>();
+    private final Set<UUID> starfallClaimed = new HashSet<>();
+    private Location activeMeteorLoc = null;
+    private long activeMeteorUntil = 0L;
+    private long nextStarfallAt = 0L;
+    private final Random random = new Random();
+
+    private static final String GUIDE_MENU_TITLE = "§6§lГид по Султанату и Миру";
+
+    public MysteryModule(KolbidjonPlugin plugin) {
+        this.plugin = plugin;
+        this.itemKey = plugin.getSpecialItemKey();
+        loadMonoliths();
+        loadStarfallSchedule();
+        startMiracleScheduler();
+    }
+
+    private void loadMonoliths() {
+        monolithLocations.clear();
+        for (String s : plugin.getConfig().getStringList("monoliths")) {
+            String[] p = s.split(",");
+            if (p.length == 4) {
+                World w = Bukkit.getWorld(p[0]);
+                if (w != null) {
+                    try {
+                        monolithLocations.add(new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private void saveMonoliths() {
+        List<String> raw = new ArrayList<>();
+        for (Location l : monolithLocations) {
+            if (l.getWorld() != null) {
+                raw.add(l.getWorld().getName() + "," + l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ());
+            }
+        }
+        plugin.getConfig().set("monoliths", raw);
+        plugin.saveConfig();
+    }
+
+    private void loadStarfallSchedule() {
+        nextStarfallAt = plugin.getConfig().getLong("mystery.starfall.next-at", 0L);
+        if (nextStarfallAt <= 0L) {
+            nextStarfallAt = System.currentTimeMillis() + starfallDelayMs();
+            plugin.getConfig().set("mystery.starfall.next-at", nextStarfallAt);
+            plugin.saveConfig();
+        }
+    }
+
+    private long starfallDelayMs() {
+        double minDays = Math.max(0.1, plugin.getConfig().getDouble("mystery.starfall.min-days", 3.0));
+        double maxDays = Math.max(minDays, plugin.getConfig().getDouble("mystery.starfall.max-days", 30.0));
+        double days = minDays + random.nextDouble() * (maxDays - minDays);
+        return (long) (days * 1_200_000L);
+    }
+
+    private int starfallMinDistance() {
+        return Math.max(16, plugin.getConfig().getInt("mystery.starfall.min-distance", 35));
+    }
+
+    private int starfallMaxDistance() {
+        return Math.max(starfallMinDistance(), plugin.getConfig().getInt("mystery.starfall.max-distance", 75));
+    }
+
+    private int starfallActiveSeconds() {
+        return Math.max(30, plugin.getConfig().getInt("mystery.starfall.active-seconds", 300));
+    }
+
+    private void startMiracleScheduler() {
+        // Every 5s: update meteor beacon particles and check the rare starfall timer.
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            long now = System.currentTimeMillis();
+            if (activeMeteorLoc != null && activeMeteorLoc.getWorld() != null) {
+                if (now >= activeMeteorUntil) {
+                    if (activeMeteorLoc.getBlock().getType() == Material.AMETHYST_CLUSTER) {
+                        activeMeteorLoc.getBlock().setType(Material.AIR);
+                    }
+                    activeMeteorLoc = null;
+                    starfallClaimed.clear();
+                } else if (activeMeteorLoc.getBlock().getType() != Material.AMETHYST_CLUSTER) {
+                    activeMeteorLoc = null;
+                    starfallClaimed.clear();
+                } else {
+                    for (int y = 0; y < 18; y++) {
+                        activeMeteorLoc.getWorld().spawnParticle(Particle.END_ROD,
+                                activeMeteorLoc.clone().add(0.5, y * 0.8, 0.5), 3, 0.1, 0.2, 0.1, 0.01);
+                    }
+                }
+            }
+            if (activeMeteorLoc != null || Bukkit.getOnlinePlayers().isEmpty() || now < nextStarfallAt) return;
+
+            List<Player> candidates = new ArrayList<>();
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                World w = online.getWorld();
+                if (w.getEnvironment() == World.Environment.NORMAL && w.getTime() >= 13000 && w.getTime() <= 22000) {
+                    candidates.add(online);
+                }
+            }
+            if (candidates.isEmpty()) return;
+
+            Player p = candidates.get(random.nextInt(candidates.size()));
+            World w = p.getWorld();
+            double ang = random.nextDouble() * Math.PI * 2;
+            int min = starfallMinDistance();
+            int max = starfallMaxDistance();
+            int dist = min + random.nextInt(Math.max(1, max - min + 1));
+            Location m = p.getLocation().add(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+            int gy = StructureModule.findNaturalGroundY(w, m.getBlockX(), m.getBlockZ());
+            if (gy < w.getMinHeight() + 5) return;
+
+            Block ground = w.getBlockAt(m.getBlockX(), gy, m.getBlockZ());
+            Block above = ground.getRelative(0, 1, 0);
+            if (ground.isLiquid() || !ground.getType().isOccluding() || (!above.isEmpty() && !above.isPassable())) return;
+
+            above.setType(Material.AMETHYST_CLUSTER);
+            activeMeteorLoc = above.getLocation();
+            activeMeteorUntil = now + starfallActiveSeconds() * 1000L;
+            starfallClaimed.clear();
+            nextStarfallAt = now + starfallDelayMs();
+            plugin.getConfig().set("mystery.starfall.next-at", nextStarfallAt);
+            plugin.saveConfig();
+            int activeMin = Math.max(1, starfallActiveSeconds() / 60);
+            Bukkit.broadcastMessage("§b✦ [Знамение] §fНочное небо прорезал звёздный свет! "
+                    + "Упавший кристалл будет светиться ещё " + activeMin + " мин. — ищите столб света.");
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                online.playSound(online.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 0.7f);
+            }
+        }, 20L * 15, 20L * 5);
+    }
+
+    // --- Secret Items & Riddle Book ---
+
+    public ItemStack createRiddleScroll(int index) {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+        BookMeta meta = (BookMeta) book.getItemMeta();
+        if (meta != null) {
+            meta.setTitle("§5§lЗагадочный Свиток #" + index);
+            meta.setAuthor("Древний Путник");
+            String page = switch (index) {
+                case 1 -> "§0§lТАЙНА ЗОЛОТОГО АЛТАРЯ\n\n«Когда четыре огня окружат чистое золото земли, и мудрость Книги коснётся его с четырьмя зелёными камнями — пустынный торговец явится на зов».";
+                case 2 -> "§0§lТАЙНА ЧИСТОГО КОТЛА\n\n«В глубине воды или у тихого котла брось плод садов и зелёный камень в воду — и жажда превратится в живую влагу чуда».";
+                case 3 -> "§0§lТАЙНА КОСТРА ДУШ\n\n«В чёрном святилище Отступника накорми синий огонь четырьмя кусками меди и плотью тьмы — и получишь Печать Тени».";
+                default -> "§0§lТАЙНА МОНОЛИТА ВЕТРОВ\n\n«Среди забытых земель стоит столб из аметиста и камня. Встань на него и произнеси: \"Свет ведёт путника\" — и небо ответит».";
+            };
+            meta.setPages(page);
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "riddle_scroll_" + index);
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    public ItemStack createAncientCompass() {
+        ItemStack item = new ItemStack(Material.COMPASS, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§b§lКомпас Древних");
+            meta.setLore(Arrays.asList("§7Артефакт первооткрывателя.", "§eПКМ — указывает направление к тайнам мира!"));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "ancient_compass");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public ItemStack createShadowSeal() {
+        ItemStack item = new ItemStack(Material.ECHO_SHARD, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§5§lПечать Тени");
+            meta.setLore(Arrays.asList("§7Тайный артефакт Бездны.", "§cПКМ — невидимость на 12 сек (откат 3 мин)."));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "shadow_seal");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    public ItemStack createStarfallSigil() {
+        ItemStack item = new ItemStack(Material.NETHER_STAR, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§b§lЗвёздный Знак");
+            meta.setLore(Arrays.asList(
+                    "§7Осколок упавшей звезды, сохранивший свет.",
+                    "§eПКМ — звёздный рывок и медленное падение.",
+                    "§7Откат: 60 секунд."
+            ));
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "starfall_sigil");
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack rollStarfallBonus() {
+        return switch (random.nextInt(6)) {
+            case 0 -> new ItemStack(Material.DIAMOND, 3 + random.nextInt(4));
+            case 1 -> new ItemStack(Material.ANCIENT_DEBRIS, 1);
+            case 2 -> new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 1);
+            case 3 -> new ItemStack(Material.AMETHYST_SHARD, 8 + random.nextInt(9));
+            case 4 -> new ItemStack(Material.EXPERIENCE_BOTTLE, 8 + random.nextInt(9));
+            default -> createStarfallBook();
+        };
+    }
+
+    private ItemStack createStarfallBook() {
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK, 1);
+        ItemMeta meta = book.getItemMeta();
+        if (meta instanceof EnchantmentStorageMeta esm) {
+            Enchantment[] pool = {
+                    Enchantment.SHARPNESS, Enchantment.PROTECTION, Enchantment.EFFICIENCY,
+                    Enchantment.FORTUNE, Enchantment.MENDING, Enchantment.UNBREAKING
+            };
+            Enchantment enchantment = pool[random.nextInt(pool.length)];
+            int level = enchantment.equals(Enchantment.MENDING) ? 1 : 3 + random.nextInt(2);
+            esm.addStoredEnchant(enchantment, level, true);
+            esm.setDisplayName("§b§lЗвёздный Фолиант");
+            esm.setLore(Arrays.asList("§7Страница, опалённая светом звезды."));
+            book.setItemMeta(esm);
+        }
+        return book;
+    }
+
+    private void giveOrDrop(Player player, ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return;
+        Map<Integer, ItemStack> left = player.getInventory().addItem(item);
+        for (ItemStack stack : left.values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), stack);
+        }
+    }
+
+    private void claimStarfall(Player player) {
+        if (activeMeteorLoc == null) return;
+        if (!starfallClaimed.add(player.getUniqueId())) {
+            player.sendActionBar("§7Ты уже принял дар этой звезды. Дождись следующей.");
+            return;
+        }
+        Location loc = activeMeteorLoc.clone().add(0.5, 0.8, 0.5);
+        player.getWorld().spawnParticle(Particle.END_ROD, loc, 60, 0.7, 0.9, 0.7, 0.06);
+        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.25f);
+
+        giveOrDrop(player, createStarfallSigil());
+        giveOrDrop(player, rollStarfallBonus());
+        player.giveExpLevels(5 + random.nextInt(8));
+        player.sendMessage("§b§l✦ [Звёздный дар] §fТы принял свет упавшей звезды: §bЗвёздный Знак§f, редкий дар и опыт.");
+
+        boolean first = !plugin.getConfig().contains("discoveries.starfall");
+        plugin.getConfig().set("discoveries_claimed." + player.getUniqueId() + ".starfall", true);
+        if (first) {
+            plugin.getConfig().set("discoveries.starfall.player", player.getName());
+            plugin.getConfig().set("discoveries.starfall.title", "Звёздный Знак");
+            Bukkit.broadcastMessage("§6§l✦ [ПЕРВООТКРЫВАТЕЛЬ!] §e" + player.getName()
+                    + " §fпервым на сервере принял §bЗвёздный Знак§f!");
+        }
+        plugin.saveConfig();
+    }
+
+    // --- Discovery Hall of Fame ---
+
+    private boolean hasClaimedDiscovery(Player player, String secretId) {
+        return plugin.getConfig().getBoolean("discoveries_claimed." + player.getUniqueId() + "." + secretId, false);
+    }
+
+    private void recordDiscovery(Player player, String secretId, String secretTitle, ItemStack reward) {
+        String path = "discoveries." + secretId;
+        boolean isFirstServer = !plugin.getConfig().contains(path);
+        String playerClaimPath = "discoveries_claimed." + player.getUniqueId() + "." + secretId;
+        boolean playerAlreadyClaimed = plugin.getConfig().getBoolean(playerClaimPath, false);
+
+        if (isFirstServer) {
+            plugin.getConfig().set(path + ".player", player.getName());
+            plugin.getConfig().set(path + ".title", secretTitle);
+            Bukkit.broadcastMessage("§6§l✦ [ПЕРВООТКРЫВАТЕЛЬ!] §e" + player.getName() + " §fпервым на сервере раскрыл тайну: §b" + secretTitle + "§f!");
+            player.getWorld().strikeLightningEffect(player.getLocation());
+        } else if (!playerAlreadyClaimed) {
+            player.sendMessage("§b✦ [Чудо] §fТы впервые разгадал древний секрет «" + secretTitle + "»!");
+        } else {
+            player.sendMessage("§b✦ [Чудо] §7Ты уже получал дар этой тайны ранее.");
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 1.0f);
+            return;
+        }
+
+        plugin.getConfig().set(playerClaimPath, true);
+        plugin.saveConfig();
+        if (reward != null) {
+            player.getInventory().addItem(reward);
+        }
+        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.1f);
+        player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.5, 0), 35, 0.7, 0.8, 0.7, 0.04);
+    }
+
+    // --- Commands: /guide & /discoveries ---
+
+    public boolean handleCommand(CommandSender sender, Command command, String[] args) {
+        if (!(sender instanceof Player player)) return true;
+        String cmd = command.getName().toLowerCase();
+        if (cmd.equals("guide")) {
+            openGuideMenu(player);
+            return true;
+        }
+        if (cmd.equals("discoveries")) {
+            player.sendMessage("§8§m----------------------------------------");
+            player.sendMessage("§b§lЛетопись Первооткрывателей (Секреты мира)");
+            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall"};
+            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак"};
+            for (int i = 0; i < keys.length; i++) {
+                String path = "discoveries." + keys[i] + ".player";
+                if (plugin.getConfig().contains(path)) {
+                    player.sendMessage("§a✔ " + names[i] + " §7— открыл §e" + plugin.getConfig().getString(path));
+                } else {
+                    player.sendMessage("§7? Тайна #" + (i + 1) + " — §8ещё не открыта никем...");
+                }
+            }
+            player.sendMessage("§7Ищи загадочные свитки или изучай знаки в мире!");
+            player.sendMessage("§8§m----------------------------------------");
+            return true;
+        }
+        return false;
+    }
+
+    public void openGuideMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, GUIDE_MENU_TITLE);
+        ItemStack glass = plugin.menuIcon(Material.BLUE_STAINED_GLASS_PANE, " ");
+        for (int i = 0; i < 27; i++) inv.setItem(i, glass);
+
+        inv.setItem(10, plugin.menuIcon(Material.BOOK, "§6§l1. Основы и Религия",
+                "§f/religion §7— выбор пути (каждый путь требует испытания!)",
+                "§f/religion status §7или §f/halal §7— твой ранг и прогресс",
+                "§f/namaz §7или §f/prayer §7— молитва, §f/tawba §7— покаяние",
+                "§aЖивые ИИ-НПС (Shift+ПКМ или имя в чат): §fКолбиджон, Серафим, Тарик, Отступник"));
+        inv.setItem(11, plugin.menuIcon(Material.GOLDEN_HELMET, "§e§l2. Султанат и Подданные",
+                "§f/sultan create <Имя> §7— основать город (+Советник Тарик)",
+                "§f/sultan setbarn §7и §f/sultan settreasury §7— сундуки города",
+                "§f/sultan hire <Имя> <farmer|worker|trader|janissary>",
+                "§aПиши жителям в чат: §f«Юсуф, за мной / охраняй / почини / дорожка»"));
+        inv.setItem(12, plugin.menuIcon(Material.CHAINMAIL_CHESTPLATE, "§b§l3. Климат и Броня («Джаггернаут»)",
+                "§7Железо/Алмаз/Незерит топят в воде и греют в пустыне!",
+                "§aКольчуга §7крафтится из железных слитков и самородков — лучшая в жару.",
+                "§bПлавки §7(кожа + нитки) ускоряют плавание.",
+                "§fВ снежных горах/зиме грейтесь у костра, дома или в коже."));
+        inv.setItem(13, plugin.menuIcon(Material.VILLAGER_SPAWN_EGG, "§6§l4. Налёты и Захват",
+                "§7Богатый город периодически атакуют налётчики.",
+                "§7Ваши Янычары сами отбивают врагов!",
+                "§f/sultan claim §7в чужой деревне — бой со стражей за дань.",
+                "§f/sultan religion <...> §7меняет веру всего города."));
+        inv.setItem(15, plugin.menuIcon(Material.PAPER, "§5§l5. Тайны, Загадки и Чудеса",
+                "§7Не всё на этом сервере написано в гиде...",
+                "§7В мире спрятаны Монолиты, Святилища, ритуалы и чудеса.",
+                "§eНажми сюда, чтобы получить §5Свиток с загадкой§e!",
+                "§bЛетопись открытий: §f/discoveries"));
+        inv.setItem(22, plugin.menuIcon(Material.EMERALD, "§a§lПолучить Свиток Загадки",
+                "§7Выдаёт случайную таинственную подсказку без прямых ответов."));
+
+        player.openInventory(inv);
+    }
+
+    @EventHandler
+    public void onGuideClick(org.bukkit.event.inventory.InventoryClickEvent event) {
+        if (!GUIDE_MENU_TITLE.equals(event.getView().getTitle())) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        int slot = event.getRawSlot();
+        if (slot == 15 || slot == 22) {
+            long now = System.currentTimeMillis();
+            long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 60_000L) {
+                player.sendMessage("§5[Загадка] §eНовый свиток можно взять через §f" + ((60_000L - (now - last)) / 1000L) + " сек.");
+                return;
+            }
+            scrollCooldown.put(player.getUniqueId(), now);
+            int idx = 1 + random.nextInt(4);
+            player.getInventory().addItem(createRiddleScroll(idx));
+            player.closeInventory();
+            player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
+            player.sendMessage("§5[Загадка] §fТы получил древний свиток. Разгадай тайну первым!");
+        }
+    }
+
+    // --- World Generation: Ancient Wind Monolith ---
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        if (!event.isNewChunk()) return;
+        Chunk c = event.getChunk();
+        World w = c.getWorld();
+        if (w.getEnvironment() != World.Environment.NORMAL) return;
+
+        int cx = (c.getX() << 4) + 8;
+        int cz = (c.getZ() << 4) + 8;
+        if (Math.hypot(cx - w.getSpawnLocation().getX(), cz - w.getSpawnLocation().getZ()) < 220) return;
+
+        if (random.nextInt(135) == 0) {
+            int y = StructureModule.findNaturalGroundY(w, cx, cz);
+            if (y >= 62 && y <= 110) {
+                Location loc = new Location(w, cx, y + 1, cz);
+                for (Location m : monolithLocations) {
+                    if (m.getWorld() != null && m.getWorld().equals(w) && m.distanceSquared(loc) < 400.0 * 400.0) {
+                        return;
+                    }
+                }
+                buildMonolith(loc);
+                monolithLocations.add(loc);
+                saveMonoliths();
+            }
+        }
+    }
+
+    private void buildMonolith(Location base) {
+        World w = base.getWorld();
+        if (w == null) return;
+        int bx = base.getBlockX(), by = base.getBlockY(), bz = base.getBlockZ();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = -4; dy <= -2; dy++) {
+                    Block below = w.getBlockAt(bx + dx, by + dy, bz + dz);
+                    if (below.isPassable() || below.isLiquid()) {
+                        below.setType(Material.SANDSTONE);
+                    }
+                }
+                w.getBlockAt(bx + dx, by - 1, bz + dz).setType(Material.CHISELED_SANDSTONE);
+                for (int dy = 0; dy <= 5; dy++) {
+                    w.getBlockAt(bx + dx, by + dy, bz + dz).setType(Material.AIR);
+                }
+            }
+        }
+        w.getBlockAt(bx, by, bz).setType(Material.AMETHYST_BLOCK);
+        w.getBlockAt(bx, by + 1, bz).setType(Material.CHISELED_SANDSTONE);
+        w.getBlockAt(bx, by + 2, bz).setType(Material.AMETHYST_BLOCK);
+        w.getBlockAt(bx, by + 3, bz).setType(Material.LODESTONE);
+
+        Block signBlock = w.getBlockAt(bx, by, bz + 1);
+        signBlock.setType(Material.OAK_SIGN);
+        if (signBlock.getState() instanceof Sign sign) {
+            sign.setLine(0, "§5Монолит Ветров");
+            sign.setLine(1, "Произнеси:");
+            sign.setLine(2, "Свет ведёт");
+            sign.setLine(3, "путника");
+            sign.setWaxed(true);
+            sign.update();
+        }
+    }
+
+    // --- Secret Triggers: Monolith Phrase, Well Miracle, Abyss Pact, Starfall ---
+
+    @EventHandler(ignoreCancelled = true)
+    public void onChatMystery(AsyncPlayerChatEvent event) {
+        String lower = event.getMessage().toLowerCase();
+        if (lower.contains("свет ведёт путника") || lower.contains("свет ведет путника")) {
+            Player player = event.getPlayer();
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                for (Location m : monolithLocations) {
+                    if (m.getWorld() != null && m.getWorld().equals(player.getWorld()) && m.distanceSquared(player.getLocation()) <= 49.0) {
+                        recordDiscovery(player, "monolith", "Монолит Ветров", createAncientCompass());
+                        return;
+                    }
+                }
+            });
+        }
+    }
+
+    @EventHandler
+    public void onDropOffering(PlayerDropItemEvent event) {
+        Player player = event.getPlayer();
+        Item dropped = event.getItemDrop();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!dropped.isValid() || !player.isOnline()) return;
+            Location loc = dropped.getLocation();
+            Block b = loc.getBlock();
+
+            // Secret 2: Well Miracle (Emerald + Apple in water or near Cauldron)
+            boolean nearWaterOrCauldron = isNearBlockType(b, Material.WATER, Material.CAULDRON, Material.WATER_CAULDRON);
+            if (nearWaterOrCauldron) {
+                Item emeraldItem = null, appleItem = null;
+                for (Entity e : loc.getWorld().getNearbyEntities(loc, 2.5, 2.0, 2.5)) {
+                    if (e instanceof Item it && it.isValid()) {
+                        Material t = it.getItemStack().getType();
+                        if (t == Material.EMERALD) emeraldItem = it;
+                        if (t == Material.APPLE) appleItem = it;
+                    }
+                }
+                if (emeraldItem != null && appleItem != null) {
+                    if (hasClaimedDiscovery(player, "well_miracle")) {
+                        player.sendMessage("§b✦ [Чудо] §7Ты уже получал дар этой тайны ранее.");
+                        return;
+                    }
+                    consumeOne(emeraldItem);
+                    consumeOne(appleItem);
+                    recordDiscovery(player, "well_miracle", "Чудо Живой Воды", new ItemStack(Material.GOLDEN_APPLE, 2));
+                    return;
+                }
+            }
+
+            // Secret 3: Abyss Pact (4 Copper + 1 Rotten Flesh on Soul Campfire)
+            if (isNearBlockType(b, Material.SOUL_CAMPFIRE)) {
+                List<Item> copperItems = new ArrayList<>();
+                int totalCopper = 0;
+                Item fleshItem = null;
+                for (Entity e : loc.getWorld().getNearbyEntities(loc, 2.5, 2.0, 2.5)) {
+                    if (e instanceof Item it && it.isValid()) {
+                        Material t = it.getItemStack().getType();
+                        if (t == Material.COPPER_INGOT) {
+                            copperItems.add(it);
+                            totalCopper += it.getItemStack().getAmount();
+                        }
+                        if (t == Material.ROTTEN_FLESH) fleshItem = it;
+                    }
+                }
+                if (totalCopper >= 4 && fleshItem != null) {
+                    if (hasClaimedDiscovery(player, "abyss_pact")) {
+                        player.sendMessage("§b✦ [Чудо] §7Ты уже получал дар этой тайны ранее.");
+                        return;
+                    }
+                    int rem = 4;
+                    for (Item copperItem : copperItems) {
+                        if (rem <= 0) break;
+                        ItemStack cs = copperItem.getItemStack();
+                        int take = Math.min(rem, cs.getAmount());
+                        if (take >= cs.getAmount()) copperItem.remove();
+                        else { cs.setAmount(cs.getAmount() - take); copperItem.setItemStack(cs); }
+                        rem -= take;
+                    }
+                    consumeOne(fleshItem);
+                    recordDiscovery(player, "abyss_pact", "Тайный Договор Бездны", createShadowSeal());
+                }
+            }
+        }, 35L);
+    }
+
+    private boolean isNearBlockType(Block center, Material... types) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    Material m = center.getRelative(dx, dy, dz).getType();
+                    for (Material target : types) {
+                        if (m == target) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private void consumeOne(Item it) {
+        ItemStack s = it.getItemStack();
+        if (s.getAmount() <= 1) it.remove();
+        else {
+            s.setAmount(s.getAmount() - 1);
+            it.setItemStack(s);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMeteorBreak(BlockBreakEvent event) {
+        if (activeMeteorLoc == null) return;
+        Block b = event.getBlock();
+        if (activeMeteorLoc.getWorld() != null && b.getWorld().equals(activeMeteorLoc.getWorld())
+                && b.getX() == activeMeteorLoc.getBlockX()
+                && b.getY() == activeMeteorLoc.getBlockY()
+                && b.getZ() == activeMeteorLoc.getBlockZ()) {
+            event.setCancelled(true);
+            claimStarfall(event.getPlayer());
+        }
+    }
+
+    @EventHandler
+    public void onInteractMystery(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        Player player = event.getPlayer();
+
+        // Starfall crystal claim
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.getClickedBlock() != null && activeMeteorLoc != null) {
+            Block clickedBlock = event.getClickedBlock();
+            if (activeMeteorLoc.getWorld() != null && clickedBlock.getWorld().equals(activeMeteorLoc.getWorld())
+                    && clickedBlock.getX() == activeMeteorLoc.getBlockX()
+                    && clickedBlock.getY() == activeMeteorLoc.getBlockY()
+                    && clickedBlock.getZ() == activeMeteorLoc.getBlockZ()
+                    && clickedBlock.getType() == Material.AMETHYST_CLUSTER) {
+                event.setCancelled(true);
+                claimStarfall(player);
+                return;
+            }
+        }
+
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        String tag = plugin.getSpecialTag(event.getItem());
+        if ("starfall_sigil".equals(tag)) {
+            if (event.getAction() != Action.RIGHT_CLICK_AIR) return;
+            event.setCancelled(true);
+            long now = System.currentTimeMillis();
+            long last = starfallSigilCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 60_000L) {
+                long left = (60_000L - (now - last)) / 1000L;
+                player.sendActionBar("§b✦ Звёздный Знак восстанавливается: §f" + Math.max(1, left) + " сек.");
+                return;
+            }
+            starfallSigilCooldown.put(player.getUniqueId(), now);
+            Vector dir = player.getLocation().getDirection().clone().normalize().multiply(1.6);
+            dir.setY(0.55);
+            player.setVelocity(dir);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 20 * 10, 0));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 8, 1));
+            player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation(), 40, 0.5, 0.6, 0.5, 0.08);
+            player.playSound(player.getLocation(), Sound.ENTITY_ENDER_DRAGON_FLAP, 0.7f, 1.3f);
+            player.sendActionBar("§b✦ Звёздный рывок!");
+            return;
+        }
+        if ("ancient_compass".equals(tag)) {
+            event.setCancelled(true);
+            long now = System.currentTimeMillis();
+            if (now - compassCooldown.getOrDefault(player.getUniqueId(), 0L) < 10_000L) return;
+            compassCooldown.put(player.getUniqueId(), now);
+
+            Location target = (activeMeteorLoc != null && activeMeteorLoc.getWorld() != null && activeMeteorLoc.getWorld().equals(player.getWorld()))
+                    ? activeMeteorLoc : null;
+            if (target == null) {
+                Location pLoc = player.getLocation();
+                double bestSq = Double.MAX_VALUE;
+                for (Location cand : Arrays.asList(
+                        plugin.getStructureModule().findNearestTent(pLoc),
+                        plugin.getStructureModule().findNearestShrine(pLoc),
+                        plugin.getStructureModule().findNearestChapel(pLoc),
+                        findNearestMonolith(pLoc))) {
+                    if (cand != null && cand.getWorld() != null && cand.getWorld().equals(pLoc.getWorld())) {
+                        double d = cand.distanceSquared(pLoc);
+                        if (d < bestSq) {
+                            bestSq = d;
+                            target = cand;
+                        }
+                    }
+                }
+            }
+            if (target != null && target.getWorld().equals(player.getWorld())) {
+                player.setCompassTarget(target);
+                player.sendActionBar("§b✦ Стрелка Компаса Древних дрогнула... (~" + Math.round(target.distance(player.getLocation())) + " м)");
+            } else {
+                player.sendActionBar("§7Вокруг пока тихо... Исследуй новые земли!");
+            }
+        } else if ("shadow_seal".equals(tag)) {
+            event.setCancelled(true);
+            long now = System.currentTimeMillis();
+            long last = shadowSealCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 180_000L) {
+                player.sendActionBar("§5Перезарядка Печати Тени: " + ((180_000L - (now - last)) / 1000L) + " сек.");
+                return;
+            }
+            shadowSealCooldown.put(player.getUniqueId(), now);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 20 * 12, 0));
+            player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 25, 0.4, 0.5, 0.4, 0.03);
+            player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.7f);
+            player.sendMessage("§5[Печать Тени] §7Ты растворился в тенях на 12 секунд...");
+        }
+    }
+
+    public Location findNearestMonolith(Location from) {
+        if (from == null || from.getWorld() == null) return null;
+        Location best = null;
+        double bestSq = Double.MAX_VALUE;
+        for (Location l : monolithLocations) {
+            if (l.getWorld() != null && l.getWorld().equals(from.getWorld())) {
+                double d = l.distanceSquared(from);
+                if (d < bestSq) {
+                    bestSq = d;
+                    best = l;
+                }
+            }
+        }
+        return best;
+    }
+}

@@ -1,0 +1,415 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Villager;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+public class StructureModule implements Listener {
+
+    private final KolbidjonPlugin plugin;
+    private final NamespacedKey apostateNpcKey;
+    private final List<Location> shrineLocations = new ArrayList<>();
+    private final List<Location> tentLocations = new ArrayList<>();
+    private final List<Location> chapelLocations = new ArrayList<>();
+    private final Random random = new Random();
+
+    public StructureModule(KolbidjonPlugin plugin) {
+        this.plugin = plugin;
+        this.apostateNpcKey = new NamespacedKey(plugin, "apostate_npc");
+        loadLocations("shrines", shrineLocations);
+        loadLocations("tents", tentLocations);
+        loadLocations("chapels", chapelLocations);
+    }
+
+    public NamespacedKey getApostateNpcKey() {
+        return apostateNpcKey;
+    }
+
+    public boolean isApostate(Entity e) {
+        return e != null && e.getPersistentDataContainer().has(apostateNpcKey, PersistentDataType.BYTE);
+    }
+
+    private void loadLocations(String key, List<Location> target) {
+        target.clear();
+        for (String s : plugin.getConfig().getStringList(key)) {
+            String[] p = s.split(",");
+            if (p.length == 4) {
+                World w = Bukkit.getWorld(p[0]);
+                if (w != null) {
+                    try {
+                        target.add(new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private void saveLocations(String key, List<Location> list) {
+        List<String> raw = new ArrayList<>();
+        for (Location loc : list) {
+            if (loc.getWorld() != null) {
+                raw.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
+            }
+        }
+        plugin.getConfig().set(key, raw);
+        plugin.saveConfig();
+    }
+
+    public Location findNearestShrine(Location from) {
+        return findNearest(from, shrineLocations);
+    }
+
+    public Location findNearestTent(Location from) {
+        return findNearest(from, tentLocations);
+    }
+
+    public Location findNearestChapel(Location from) {
+        return findNearest(from, chapelLocations);
+    }
+
+    public Villager findNearestApostate(Location from, double radius) {
+        if (from == null || from.getWorld() == null) return null;
+        Villager best = null;
+        double bestSq = radius * radius;
+        for (Entity e : from.getWorld().getNearbyEntities(from, radius, 12, radius)) {
+            if (e instanceof Villager v && isApostate(v)) {
+                double d = v.getLocation().distanceSquared(from);
+                if (d < bestSq) {
+                    bestSq = d;
+                    best = v;
+                }
+            }
+        }
+        return best;
+    }
+
+    private Location findNearest(Location from, List<Location> list) {
+        if (from == null || from.getWorld() == null) return null;
+        Location best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Location l : list) {
+            if (l.getWorld() != null && l.getWorld().equals(from.getWorld())) {
+                double d = l.distanceSquared(from);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = l;
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean isTooClose(Location loc, List<Location> list, double minDist) {
+        for (Location l : list) {
+            if (l.getWorld() != null && l.getWorld().equals(loc.getWorld()) && l.distanceSquared(loc) < minDist * minDist) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static int findNaturalGroundY(World w, int x, int z) {
+        int maxY = w.getHighestBlockYAt(x, z);
+        int minY = w.getMinHeight() + 1;
+        for (int y = maxY; y >= minY; y--) {
+            Block b = w.getBlockAt(x, y, z);
+            Material t = b.getType();
+            if (t.isAir() || b.isLiquid()) {
+                if (b.isLiquid()) return -1;
+                continue;
+            }
+            String name = t.name();
+            if (name.endsWith("_LEAVES") || name.endsWith("_LOG") || name.endsWith("_WOOD")
+                    || name.endsWith("_SAPLING") || name.endsWith("_STEM") || name.endsWith("_HYPHAE")
+                    || t == Material.SHORT_GRASS || t == Material.TALL_GRASS
+                    || t == Material.SEAGRASS || t == Material.TALL_SEAGRASS
+                    || name.contains("FERN") || name.contains("FLOWER") || name.contains("VINE")
+                    || name.contains("MUSHROOM") || name.contains("BUSH") || name.contains("BAMBOO")
+                    || name.contains("CACTUS") || name.contains("LITTER")
+                    || t == Material.SNOW || t == Material.DANDELION || t == Material.POPPY
+                    || t == Material.AZALEA || t == Material.FLOWERING_AZALEA
+                    || t == Material.MOSS_CARPET || t == Material.DEAD_BUSH || t == Material.SUGAR_CANE
+                    || t == Material.MANGROVE_ROOTS || t == Material.MUDDY_MANGROVE_ROOTS) {
+                continue;
+            }
+            if (t.isSolid()) {
+                return y;
+            }
+        }
+        return -1;
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        if (!event.isNewChunk()) return;
+        Chunk chunk = event.getChunk();
+        World w = chunk.getWorld();
+        if (w.getEnvironment() != World.Environment.NORMAL) return;
+
+        int cx = (chunk.getX() << 4) + 8;
+        int cz = (chunk.getZ() << 4) + 8;
+        Location spawn = w.getSpawnLocation();
+        if (Math.hypot(cx - spawn.getX(), cz - spawn.getZ()) < 160) return;
+
+        // 1 in 95 new chunks: Apostate Dark Shrine
+        if (random.nextInt(95) == 0) {
+            int y = findNaturalGroundY(w, cx, cz);
+            if (y >= 60 && y <= 120) {
+                Location center = new Location(w, cx, y + 1, cz);
+                if (!isTooClose(center, shrineLocations, 320) && !isTooClose(center, tentLocations, 120)) {
+                    buildApostateShrine(center);
+                    shrineLocations.add(center);
+                    saveLocations("shrines", shrineLocations);
+                    return;
+                }
+            }
+        }
+
+        // 1 in 110 new chunks: Kolbidjon Eastern Tent
+        if (random.nextInt(110) == 0) {
+            int y = findNaturalGroundY(w, cx, cz);
+            if (y >= 60 && y <= 115) {
+                Location center = new Location(w, cx, y + 1, cz);
+                if (!isTooClose(center, tentLocations, 350) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, chapelLocations, 120)) {
+                    buildKolbidjonTent(center);
+                    tentLocations.add(center);
+                    saveLocations("tents", tentLocations);
+                    return;
+                }
+            }
+        }
+
+        // 1 in 115 new chunks: Father Seraphim Northern Chapel
+        if (random.nextInt(115) == 0) {
+            int y = findNaturalGroundY(w, cx, cz);
+            if (y >= 60 && y <= 120) {
+                Location center = new Location(w, cx, y + 1, cz);
+                if (!isTooClose(center, chapelLocations, 340) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, tentLocations, 120)) {
+                    buildPriestChapel(center);
+                    chapelLocations.add(center);
+                    saveLocations("chapels", chapelLocations);
+                }
+            }
+        }
+    }
+
+    public void buildApostateShrine(Location center) {
+        World w = center.getWorld();
+        if (w == null) return;
+        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+
+        // 9x9 dark stone platform with crying obsidian accents
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                if (Math.abs(dx) == 4 && Math.abs(dz) == 4) continue;
+                for (int dy = -5; dy <= -2; dy++) {
+                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
+                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
+                        base.setType(Material.BLACKSTONE);
+                    }
+                }
+                Material floorMat = (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) ? Material.RED_NETHER_BRICKS
+                        : ((Math.abs(dx) + Math.abs(dz)) % 3 == 0 ? Material.CRYING_OBSIDIAN : Material.POLISHED_BLACKSTONE_BRICKS);
+                w.getBlockAt(bx + dx, by - 1, bz + dz).setType(floorMat);
+                for (int y = 0; y <= 8; y++) {
+                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
+                }
+            }
+        }
+
+        // 4 Corner Pillars with Soul Lanterns
+        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
+        for (int[] c : corners) {
+            int px = bx + c[0], pz = bz + c[1];
+            w.getBlockAt(px, by, pz).setType(Material.POLISHED_BLACKSTONE_BRICKS);
+            w.getBlockAt(px, by + 1, pz).setType(Material.BLACKSTONE_WALL);
+            w.getBlockAt(px, by + 2, pz).setType(Material.BLACKSTONE_WALL);
+            w.getBlockAt(px, by + 3, pz).setType(Material.POLISHED_BLACKSTONE_BRICKS);
+            w.getBlockAt(px, by + 4, pz).setType(Material.SOUL_LANTERN);
+        }
+
+        // Dark roof arch frame
+        for (int dx = -3; dx <= 3; dx++) {
+            w.getBlockAt(bx + dx, by + 3, bz - 3).setType(Material.NETHER_BRICK_FENCE);
+            w.getBlockAt(bx + dx, by + 3, bz + 3).setType(Material.NETHER_BRICK_FENCE);
+        }
+        for (int dz = -3; dz <= 3; dz++) {
+            w.getBlockAt(bx - 3, by + 3, bz + dz).setType(Material.NETHER_BRICK_FENCE);
+            w.getBlockAt(bx + 3, by + 3, bz + dz).setType(Material.NETHER_BRICK_FENCE);
+        }
+
+        // Central Altar & Abyss Chest
+        w.getBlockAt(bx, by, bz).setType(Material.CHISELED_POLISHED_BLACKSTONE);
+        w.getBlockAt(bx, by + 1, bz).setType(Material.SOUL_CAMPFIRE);
+        setLitCandle(w.getBlockAt(bx - 1, by, bz), Material.RED_CANDLE);
+        setLitCandle(w.getBlockAt(bx + 1, by, bz), Material.RED_CANDLE);
+
+        Block chestBlock = w.getBlockAt(bx, by, bz - 2);
+        chestBlock.setType(Material.CHEST);
+        if (chestBlock.getState() instanceof Chest chest) {
+            chest.getInventory().addItem(
+                    new ItemStack(Material.COPPER_INGOT, 6 + random.nextInt(6)),
+                    new ItemStack(Material.BONE, 4),
+                    new ItemStack(Material.COAL, 5)
+            );
+        }
+
+        // Spawn Apostate Teacher NPC
+        Location npcLoc = new Location(w, bx + 0.5, by, bz + 1.5);
+        Villager apostate = (Villager) w.spawnEntity(npcLoc, EntityType.VILLAGER);
+        apostate.setCustomName("§4§lОтступник Иблиса §8(Тёмная Лавка)");
+        apostate.setCustomNameVisible(true);
+        apostate.setProfession(Villager.Profession.NITWIT);
+        apostate.setVillagerLevel(5);
+        apostate.setVillagerExperience(1);
+        apostate.setInvulnerable(true);
+        apostate.setRemoveWhenFarAway(false);
+        apostate.getPersistentDataContainer().set(apostateNpcKey, PersistentDataType.BYTE, (byte) 1);
+    }
+
+    public void buildKolbidjonTent(Location center) {
+        World w = center.getWorld();
+        if (w == null) return;
+        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -5; dy <= -2; dy++) {
+                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
+                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
+                        base.setType(Material.SANDSTONE);
+                    }
+                }
+                w.getBlockAt(bx + dx, by - 1, bz + dz).setType((dx + dz) % 2 == 0 ? Material.SMOOTH_SANDSTONE : Material.SANDSTONE);
+                for (int y = 0; y <= 8; y++) {
+                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
+                }
+            }
+        }
+        // Wooden tent poles
+        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
+        for (int[] c : corners) {
+            for (int y = 0; y < 3; y++) {
+                w.getBlockAt(bx + c[0], by + y, bz + c[1]).setType(Material.OAK_FENCE);
+            }
+        }
+        // Green & yellow striped canopy
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                boolean centerTop = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+                int roofY = centerTop ? by + 4 : by + 3;
+                Material wool = (Math.abs(dx) % 2 == 0) ? Material.GREEN_WOOL : Material.YELLOW_WOOL;
+                w.getBlockAt(bx + dx, roofY, bz + dz).setType(wool);
+            }
+        }
+        w.getBlockAt(bx, by, bz).setType(Material.RED_CARPET);
+        w.getBlockAt(bx - 2, by, bz - 2).setType(Material.LANTERN);
+        w.getBlockAt(bx + 2, by, bz + 2).setType(Material.LANTERN);
+
+        Location npcLoc = new Location(w, bx + 0.5, by, bz + 0.5);
+        plugin.spawnKolbidjonAt(npcLoc);
+    }
+
+    public void buildPriestChapel(Location center) {
+        World w = center.getWorld();
+        if (w == null) return;
+        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -5; dy <= -2; dy++) {
+                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
+                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
+                        base.setType(Material.COBBLESTONE);
+                    }
+                }
+                w.getBlockAt(bx + dx, by - 1, bz + dz).setType((Math.abs(dx) + Math.abs(dz)) % 2 == 0 ? Material.STONE_BRICKS : Material.MOSSY_STONE_BRICKS);
+                for (int y = 0; y <= 8; y++) {
+                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
+                }
+            }
+        }
+        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
+        for (int[] c : corners) {
+            for (int y = 0; y < 4; y++) {
+                w.getBlockAt(bx + c[0], by + y, bz + c[1]).setType(Material.STONE_BRICKS);
+            }
+            w.getBlockAt(bx + c[0], by + 4, bz + c[1]).setType(Material.LANTERN);
+        }
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                boolean inner = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+                int roofY = inner ? by + 5 : by + 4;
+                w.getBlockAt(bx + dx, roofY, bz + dz).setType(Material.OAK_PLANKS);
+            }
+        }
+        w.getBlockAt(bx, by, bz - 2).setType(Material.LECTERN);
+        Block bellBlock = w.getBlockAt(bx, by + 4, bz);
+        bellBlock.setType(Material.BELL);
+        if (bellBlock.getBlockData() instanceof org.bukkit.block.data.type.Bell bellData) {
+            bellData.setAttachment(org.bukkit.block.data.type.Bell.Attachment.CEILING);
+            bellBlock.setBlockData(bellData);
+        }
+        setLitCandle(w.getBlockAt(bx - 1, by, bz - 2), Material.WHITE_CANDLE);
+        setLitCandle(w.getBlockAt(bx + 1, by, bz - 2), Material.WHITE_CANDLE);
+        Block bannerBlock = w.getBlockAt(bx, by, bz - 3);
+        bannerBlock.setType(Material.WHITE_BANNER);
+        if (plugin.getReligionModule() != null) {
+            plugin.getReligionModule().addChurchLocation(bannerBlock.getLocation());
+        }
+        if (plugin.getNpcAiModule() != null) {
+            plugin.getNpcAiModule().spawnPriestAt(new Location(w, bx + 0.5, by, bz + 0.5));
+        }
+    }
+
+    private void setLitCandle(Block b, Material candleMat) {
+        b.setType(candleMat);
+        if (b.getBlockData() instanceof org.bukkit.block.data.type.Candle candle) {
+            candle.setLit(true);
+            b.setBlockData(candle);
+        }
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.NORMAL, ignoreCancelled = true)
+    public void onInteractApostate(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        Entity entity = event.getRightClicked();
+        if (!(entity instanceof LivingEntity living)) return;
+        if (!living.getPersistentDataContainer().has(apostateNpcKey, PersistentDataType.BYTE)) return;
+
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (plugin.isShaitanEnvoy(player)) {
+            plugin.openShaitanShop(player);
+            player.sendMessage("§7Подсказка: §cShift + ПКМ §7или напиши «Отступник, ...» для тайной беседы с ним.");
+        } else {
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 0.6f, 0.8f);
+            player.getWorld().spawnParticle(Particle.SMOKE, living.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
+            player.sendMessage("§4[Отступник Иблиса] §cМоя Тёмная Лавка открыта лишь §4Посланникам Шайтана §c(Иман ≤ -20)! §7(Shift + ПКМ или «Отступник, ...» — заговорить)");
+        }
+    }
+}

@@ -1,0 +1,35 @@
+ai:
+  enabled: true
+  endpoint: "https://opencode.ai/zen/go/v1/chat/completions"
+  model: "deepseek-v4.1-flash"
+  api_key: ""
+  timeout_seconds: 15
+  cooldown_seconds: 5
+  max_tokens: 220
+
+sultanate:
+  # Горизонтальный радиус города в блоках. Было жёстко 65.
+  city-radius: 128
+  # Полувысота города: город считается от Y центра вверх и вниз на столько блоков.
+  city-height: 64
+  # Радиус и полувысота, в которых считаются кровати для роста населения.
+  bed-radius: 48
+  bed-height: 32
+  # Минимальное расстояние между центрами султанатов (не меньше 2 * city-radius).
+  min-city-distance: 260
+  # Минимальное расстояние между захваченными деревнями.
+  claim-spacing: 160
+  # Радиус, в котором экономика города вообще тикает (не меньше city-radius + 16).
+  economy-radius: 160
+
+mystery:
+  starfall:
+    # Пауза между звёздными падениями в игровых сутках (1 сутки = 20 минут).
+    # 3–30 суток ≈ 1–10 часов реального времени.
+    min-days: 3
+    max-days: 30
+    # Сколько секунд кристалл светится и доступен для дара.
+    active-seconds: 300
+    # Расстояние падения от случайного ночного игрока.
+    min-distance: 35
+    max-distance: 75
