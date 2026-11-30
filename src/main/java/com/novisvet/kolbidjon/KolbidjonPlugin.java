@@ -74,6 +74,9 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -284,6 +287,52 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     );
 
     @Override
+    public void saveConfig() {
+        File folder = getDataFolder();
+        if (!folder.exists() && !folder.mkdirs()) {
+            super.saveConfig();
+            return;
+        }
+        File target = new File(folder, "config.yml");
+        File temp = new File(folder, "config.yml.tmp");
+        try {
+            getConfig().save(temp);
+            try {
+                Files.move(temp.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException notAtomic) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception e) {
+            getLogger().warning("Atomic config save failed: " + e.getMessage());
+            super.saveConfig();
+        }
+    }
+
+    private void registerConfigDefaults() {
+        getConfig().addDefault("config-version", 2);
+        getConfig().addDefault("ai.max_concurrent", 2);
+        getConfig().addDefault("sultanate.city-radius", 128.0);
+        getConfig().addDefault("sultanate.city-height", 64.0);
+        getConfig().addDefault("sultanate.bed-radius", 48.0);
+        getConfig().addDefault("sultanate.bed-height", 32.0);
+        getConfig().addDefault("sultanate.min-city-distance", 260.0);
+        getConfig().addDefault("sultanate.claim-spacing", 160.0);
+        getConfig().addDefault("sultanate.economy-radius", 160.0);
+        getConfig().addDefault("sultanate.max-vassals", 3);
+        getConfig().addDefault("sultanate.max-trader-income", 3);
+        getConfig().addDefault("sultanate.prosperity-merit", false);
+        getConfig().addDefault("religion.new-player-grace-minutes", 30L);
+        getConfig().addDefault("mystery.starfall.min-days", 3.0);
+        getConfig().addDefault("mystery.starfall.max-days", 30.0);
+        getConfig().addDefault("mystery.starfall.active-seconds", 300);
+        getConfig().addDefault("mystery.starfall.min-distance", 35);
+        getConfig().addDefault("mystery.starfall.max-distance", 75);
+        getConfig().options().copyDefaults(true);
+        saveConfig();
+    }
+
+    @Override
     public void onEnable() {
         imanKey = new NamespacedKey(this, "iman");
         halalCountKey = new NamespacedKey(this, "halal_count");
@@ -300,6 +349,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         faithGraceKey = new NamespacedKey(this, "faith_grace_until");
 
         saveDefaultConfig();
+        registerConfigDefaults();
         loadMosques();
         lightWins = getConfig().getInt("war.light_wins", 0);
         darkWins = getConfig().getInt("war.dark_wins", 0);

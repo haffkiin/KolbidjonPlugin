@@ -1,3 +1,5 @@
+config-version: 2
+
 ai:
   enabled: true
   endpoint: "https://opencode.ai/zen/go/v1/chat/completions"

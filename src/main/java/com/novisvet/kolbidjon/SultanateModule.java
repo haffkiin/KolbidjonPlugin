@@ -580,9 +580,9 @@ public class SultanateModule implements Listener {
             }
         }
         if (beds == 0) {
-            // Some server implementations do not expose beds as tile entities.
-            // The fallback is only used when the city already has citizens.
-            beds = scanBedsByBlocks(center, radius, height);
+            // Fallback is deliberately capped: the normal path reads loaded chunk tile entities.
+            // A full 97x97x65 brute-force scan every 90s was a measurable lag spike.
+            beds = scanBedsByBlocks(center, Math.min(radius, 24), Math.min(height, 16));
         }
         return beds;
     }
