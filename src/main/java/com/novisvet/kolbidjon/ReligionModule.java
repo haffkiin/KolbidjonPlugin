@@ -760,7 +760,7 @@ public class ReligionModule implements Listener {
                     }
                     if (target.getUniqueId().equals(player.getUniqueId())) {
                         player.sendMessage("§7Это благословение для другого игрока. Для себя используй §f/prayer§7.");
-                        return;
+                        return true;
                     }
                     if (plugin.isShaitanEnvoy(target)) {
                         player.sendMessage("§4[Запрет] §cНельзя благословить Посланника Шайтана!");
