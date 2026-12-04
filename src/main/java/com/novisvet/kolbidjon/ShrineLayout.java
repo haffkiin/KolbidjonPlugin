@@ -44,6 +44,21 @@ final class ShrineLayout {
         set(b,MARKET_CHEST.x(),MARKET_CHEST.y(),MARKET_CHEST.z(),"chest[facing=south,type=single,waterlogged=false]");
         set(b,-3,-1,-4,"chiseled_polished_blackstone");
         set(b,3,-1,-4,"crying_obsidian");
+        // Short-cut masonry: the survey line leaves the gate, bends around the
+        // old ritual stone, then stops at a bricked-up northern exit.
+        for (int z=5;z>=-4;z--) {
+            if (z==4 || z==1 || z==-1) continue; // Missing stones separate the fragments.
+            set(b,1,-1,z,z==2 || z==-3 ? "cracked_polished_blackstone_bricks" : "smooth_basalt");
+        }
+        set(b,2,-1,-4,"smooth_basalt");
+        set(b,2,-1,-5,"cracked_polished_blackstone_bricks");
+        set(b,2,0,-5,"chiseled_polished_blackstone");
+        set(b,2,1,-5,"cracked_polished_blackstone_bricks");
+        // Survey posts stand outside the three-wide entry, not on it.
+        for (int side : new int[]{-1,1}) {
+            set(b,side*3,0,5,"blackstone_wall");
+            set(b,side*3,-1,5,"smooth_basalt");
+        }
         return b;
     }
 
