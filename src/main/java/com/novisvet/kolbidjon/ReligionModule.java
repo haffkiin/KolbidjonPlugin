@@ -708,10 +708,15 @@ public class ReligionModule implements Listener {
                     return true;
                 }
                 if (f == Faith.ISLAM) {
-                    player.performCommand("namaz");
+                    if (args.length == 0) player.performCommand("namaz");
+                    else player.sendMessage("§7Для намаза: §f/namaz§7. Твой статус: §f/religion status§7.");
                     return true;
                 }
-                if (f == Faith.SECULAR) {
+                if (f == Faith.BUDDHISM) {
+                    player.sendMessage("§7На Буддийском пути для практики и Кармы используй §f/meditate§7.");
+                    return true;
+                }
+                if (f != Faith.CHRISTIANITY) {
                     player.sendMessage("§7У тебя Светский путь — молитвы не действуют. Статус пути: §f/religion status");
                     return true;
                 }

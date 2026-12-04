@@ -1441,10 +1441,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             }
             case "namaz" -> {
                 if (!isIslam(player)) {
-                    if (religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
-                        religionModule.handleCommand(player, getCommand("prayer"), args);
-                    } else {
-                        player.sendMessage("§7На Светском пути молитвы и религиозные баффы недоступны.");
+                    switch (religionModule.getFaith(player)) {
+                        case CHRISTIANITY -> {
+                            if (args.length == 0) religionModule.handleCommand(player, getCommand("prayer"), args);
+                            else player.sendMessage("§7Православная молитва: §f/prayer§7.");
+                        }
+                        case BUDDHISM -> player.sendMessage("§7Буддийская практика: §f/meditate§7.");
+                        case SECULAR -> player.sendMessage("§7На Светском пути молитвы и религиозные эффекты недоступны.");
+                        case NONE -> player.sendMessage("§7Сначала выбери путь через §f/religion§7.");
+                        default -> {}
                     }
                     return true;
                 }
