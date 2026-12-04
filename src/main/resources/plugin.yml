@@ -6,7 +6,7 @@ description: "Строгий мусульманский плагин: Коран
 commands:
   kolbidjon:
     description: Узнать как найти Колбиджона (Шатёр или обряд Золотого Алтаря)
-    usage: /kolbidjon
+    usage: /kolbidjon [tent|oasis]
     aliases: [колбиджон]
   halal:
     description: Посмотреть уровень Имана, топ и способности

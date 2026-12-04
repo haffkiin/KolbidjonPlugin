@@ -1300,6 +1300,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     } else if (sub.equals("tent") || sub.equals("шатёр")) {
                         if (structureModule.buildKolbidjonTent(player.getLocation())) { player.sendMessage("§aКараван-сарай Колбиджона построен!"); } else { player.sendMessage("§eНужно ровное свободное место 15×15 на суше, вдали от других построек плагина."); }
                         return true;
+                    } else if (sub.equals("oasis") || sub.equals("оазис")) {
+                        OasisTemplate.place(this, player);
+                        return true;
                     } else if (sub.equals("ladder") || sub.equals("лестница")) {
                         player.getInventory().addItem(createSacredLadder());
                         return true;
