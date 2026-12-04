@@ -367,8 +367,8 @@ public class ReligionModule implements Listener {
             meta.setDisplayName("§e§lНательный Крестик");
             meta.setLore(Arrays.asList(
                     "§7Христианский оберег (покупается у Отца Серафима).",
-                    "§aПри Благочестии ≥ 0 снижает урон нежити и Шайтанов на 20%",
-                    "§6(на ранге Праведный +35 — на 25% и может ослепить врага)."
+                    "§aПри Благочестии ≥ 0 снижает урон от монстров на 20%",
+                    "§6(на ранге Праведный +35 — на 25% и может ослабить монстра)."
             ));
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "christian_cross");
             item.setItemMeta(meta);
@@ -572,7 +572,7 @@ public class ReligionModule implements Listener {
             player.sendMessage("§e§lПравославный Путь: §f" + player.getName() + " " + getChristianRankPrefix(piety).trim());
             player.sendMessage("§eБлагочестие: " + (piety >= 0 ? "§a" + piety : "§c" + piety) + " §7| Ранг: §f" + getChristianRankTitle(piety));
             player.sendMessage((piety >= 15 ? "§a✔" : "§7✘") + " §e+15 (Прихожанин): §fПраво ставить Стяг Церкви, усиленная Регенерация от /prayer");
-            player.sendMessage((piety >= 35 ? "§a✔" : "§7✘") + " §e+35 (Праведный): §fКрестик снижает урон нежити на 25% + шанс ослепить врага");
+            player.sendMessage((piety >= 35 ? "§a✔" : "§7✘") + " §e+35 (Праведный): §fКрестик снижает урон от монстров на 25% и иногда ослабляет их");
             player.sendMessage((piety >= 60 ? "§a✔" : "§7✘") + " §e+60 (Подвижник): §f+2 урона по нежити, Бесам и Шайтанам; /prayer даёт Сопротивление");
             player.sendMessage((piety >= 90 ? "§a✔" : "§7✘") + " §6+90 (Святой Старец): §fУдача I + Сопротивление I + /prayer bless <ник>");
             player.sendMessage("§7Команды: §f/prayer §7| §f/prayer penance §7| §f/religion priest §7| §f/prayer trial");
@@ -584,7 +584,7 @@ public class ReligionModule implements Listener {
             player.sendMessage("§6Карма: §f" + karma + " §7| Ранг: §f" + getBuddhismRankTitle(karma));
             player.sendMessage((karma >= 15 ? "§a✔" : "§7✘") + " §e+15 (Мирянин): §fмедитация восстанавливается быстрее; на высоких рангах Карма растёт медленнее");
             player.sendMessage((karma >= 35 ? "§a✔" : "§7✘") + " §6+35 (Созерцатель): §fСопротивление I после медитации");
-            player.sendMessage((karma >= 60 ? "§a✔" : "§7✘") + " §a+60 (Монах): §f-20% урона от монстров");
+            player.sendMessage((karma >= 60 ? "§a✔" : "§7✘") + " §a+60 (Монах): §f-20% урона от монстров; медитация даёт короткую защиту двум горожанам рядом");
             player.sendMessage((karma >= 85 ? "§a✔" : "§7✘") + " §2+85 (Бодхисаттва): §fРегенерация II после медитации");
             player.sendMessage((karma >= 100 ? "§a✔" : "§7✘") + " §6+100 (Просветлённый): §fУдача I + Сопротивление I");
             player.sendMessage("§7Команды: §f/meditate §7| §f/religion status");
@@ -625,6 +625,15 @@ public class ReligionModule implements Listener {
                 return true;
             }
             case "religion" -> {
+                if (args.length == 1 && (args[0].equalsIgnoreCase("balance") || args[0].equalsIgnoreCase("баланс"))) {
+                    player.sendMessage("§6§lЧетыре пути: выбери то, как хочешь играть");
+                    player.sendMessage("§2Ислам: §fзащита от тьмы и ритуалы. У Алима благословение снимает Тьму.");
+                    player.sendMessage("§eПравославие: §fлечение и очищение. Начни с часовни: /church find.");
+                    player.sendMessage("§6Буддизм: §fстойкость и спокойствие. Медитация защищает своих горожан на высоком ранге.");
+                    player.sendMessage("§7Светский путь: §fдобыча, город и оборона. Тарик ждёт первый обоз: /sultan council.");
+                    player.sendMessage("§8Тёмная ветка: §7мобильность и краткий всплеск силы, а не постоянный урон.");
+                    return true;
+                }
                 if (args.length > 0 && (args[0].equalsIgnoreCase("status") || args[0].equalsIgnoreCase("rank") || args[0].equalsIgnoreCase("статус"))) {
                     sendPathStatus(player);
                     return true;
@@ -761,11 +770,12 @@ public class ReligionModule implements Listener {
                     }
                     christianBlessCooldown.put(player.getUniqueId(), now);
                     markPathAction(player);
+                    target.removePotionEffect(PotionEffectType.WEAKNESS);
                     target.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 10, 0));
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 30, 0));
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 15, 0));
                     target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
                     target.sendMessage("§e✦ [Благословение Старца] §a" + player.getName() + " §fблагословил тебя!");
-                    player.sendMessage("§eТы благословил §f" + target.getName() + "§e!");
+                    player.sendMessage("§eТы благословил §f" + target.getName() + "§e: лечение и снятие слабости.");
                     return true;
                 }
                 long now = System.currentTimeMillis();
@@ -984,6 +994,19 @@ public class ReligionModule implements Listener {
             if (karma >= 35) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 10, 0));
             }
+            if (karma >= 60 && plugin.getSultanateModule() != null) {
+                Location center = player.getLocation();
+                var allies = player.getWorld().getPlayers().stream()
+                        .filter(other -> !other.getUniqueId().equals(player.getUniqueId()) && !other.isDead())
+                        .filter(other -> other.getLocation().distanceSquared(center) <= 6.0 * 6.0)
+                        .filter(other -> !plugin.isShaitanEnvoy(other) && plugin.getSultanateModule().shareCity(player, other))
+                        .sorted(java.util.Comparator.comparingDouble(other -> other.getLocation().distanceSquared(center)))
+                        .limit(2).toList();
+                for (Player ally : allies) {
+                    ally.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 0));
+                    ally.sendActionBar("§6✦ Спокойствие созерцателя помогло тебе собраться.");
+                }
+            }
             if (karma >= 85) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 8, 1));
             }
@@ -1011,10 +1034,9 @@ public class ReligionModule implements Listener {
             player.sendMessage("§c[Суд Султаната] §fДля снятия позора Изгоя нужен штраф §e4 изумруда §f(либо побеждай монстров).");
             return;
         }
-        consumePlainMaterial(player, Material.EMERALD, 4);
         Location startLoc = player.getLocation().clone();
         penancePending.put(player.getUniqueId(), startLoc);
-        player.sendMessage("§7[Суд и Повинность] §fСтой смирно 5 секунд и прими розги закона (4 HP урона)...");
+        player.sendMessage("§7[Суд и Повинность] §fОстанься на месте 5 секунд. После проверки спишется штраф 4 изумруда; наказание не отнимет последнюю единицу здоровья.");
         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 6, 2));
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -1025,6 +1047,12 @@ public class ReligionModule implements Listener {
                 player.sendMessage("§c[Суд] Ты сбежал с площади — вину не снято!");
                 return;
             }
+            if (getSecularMerit(player) >= 0) return;
+            if (countPlainMaterial(player, Material.EMERALD) < 4) {
+                player.sendMessage("§c[Суд] Штраф не уплачен: не хватает 4 изумрудов.");
+                return;
+            }
+            consumePlainMaterial(player, Material.EMERALD, 4);
             double dmg = Math.min(4.0, Math.max(0.0, player.getHealth() - 1.0));
             if (dmg > 0.0) player.damage(dmg);
             setSecularMerit(player, Math.min(0, getSecularMerit(player) + 5));

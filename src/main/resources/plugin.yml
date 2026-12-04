@@ -66,7 +66,7 @@ commands:
     aliases: [музыка]
   religion:
     description: Выбрать религию/путь (с испытаниями) или посмотреть ранг
-    usage: /religion [status|items|priest|redeem]
+    usage: /religion [status|balance|items|priest|redeem]
     aliases: [религия, вера]
   meditate:
     description: Медитация буддийского пути (Карма и Регенерация)

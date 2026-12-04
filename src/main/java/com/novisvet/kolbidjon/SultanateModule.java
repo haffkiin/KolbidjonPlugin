@@ -180,6 +180,11 @@ public class SultanateModule implements Listener {
         return plugin.getConfig().isConfigurationSection("cities." + cityId);
     }
 
+    public boolean shareCity(Player first, Player second) {
+        String city = getPlayerCity(first);
+        return city != null && city.equals(getPlayerCity(second));
+    }
+
     private String getPlayerCity(Player p) {
         String direct = plugin.getConfig().getString("player_cities." + p.getUniqueId());
         if (direct != null && hasCity(direct)) return direct;
@@ -734,6 +739,14 @@ public class SultanateModule implements Listener {
                 return;
             }
             plugin.getConfig().set("cities." + cityId + ".council_provisions_claimed", true);
+            var religion = plugin.getReligionModule();
+            if (religion != null && religion.getFaith(player) == ReligionModule.Faith.SECULAR
+                    && religion.getSecularMerit(player) >= 0 && religion.getSecularMerit(player) < 25) {
+                religion.addSecularMerit(player, Math.min(3, 25 - religion.getSecularMerit(player)));
+                religion.markPathAction(player);
+                plugin.updatePlayerRankDisplay(player);
+                player.sendMessage("§b[Тарик] §fПодготовка первого обоза укрепила твою Доблесть.");
+            }
             plugin.saveConfig();
             player.sendMessage("§b[Тарик] §fПервый обоз принят. Хартия Султаната лежит в казне.");
             return;
