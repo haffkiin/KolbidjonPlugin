@@ -78,7 +78,7 @@ commands:
     aliases: [церковь]
   prayer:
     description: Молитва, покаяние и благословение для христианского пути
-    usage: /prayer [penance|status|bless <ник>]
+    usage: /prayer [penance|status|bless <ник>|trial [accept|resist]]
     aliases: [молитва]
   sultan:
     description: Управление Султанатом, складами, советником, профессиями и захватом деревень

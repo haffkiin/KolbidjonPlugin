@@ -124,6 +124,7 @@ public class ReligionModule implements Listener {
     private final NamespacedKey faithSwitchAtKey;
     private final NamespacedKey itemKey;
     private final NamespacedKey christianTempterKey;
+    private final NamespacedKey chapelTrialKey;
     private final List<WorldPoint> churchLocations = new ArrayList<>();
     private final Set<String> placedOreLocations = java.util.Collections.newSetFromMap(
             new java.util.LinkedHashMap<String, Boolean>(256, 0.75f, true) {
@@ -169,6 +170,7 @@ public class ReligionModule implements Listener {
         this.faithSwitchAtKey = new NamespacedKey(plugin, "faith_switch_at");
         this.itemKey = plugin.getSpecialItemKey();
         this.christianTempterKey = new NamespacedKey(plugin, "christian_tempter");
+        this.chapelTrialKey = new NamespacedKey(plugin, "chapel_temptation");
         loadChurches();
     }
 
@@ -575,7 +577,7 @@ public class ReligionModule implements Listener {
             player.sendMessage((piety >= 35 ? "§a✔" : "§7✘") + " §e+35 (Праведный): §fКрестик снижает урон нежити на 25% + шанс ослепить врага");
             player.sendMessage((piety >= 60 ? "§a✔" : "§7✘") + " §e+60 (Подвижник): §f+2 урона по нежити, Бесам и Шайтанам; /prayer даёт Сопротивление");
             player.sendMessage((piety >= 90 ? "§a✔" : "§7✘") + " §6+90 (Святой Старец): §fУдача I + Сопротивление I + /prayer bless <ник>");
-            player.sendMessage("§7Команды: §f/prayer §7| §f/prayer penance §7| §f/religion priest");
+            player.sendMessage("§7Команды: §f/prayer §7| §f/prayer penance §7| §f/religion priest §7| §f/prayer trial");
             player.sendMessage("§8§m----------------------------------------");
         } else if (faith == Faith.BUDDHISM) {
             int karma = getKarma(player);
@@ -646,6 +648,7 @@ public class ReligionModule implements Listener {
                             player.sendMessage("§f1. Ищи §eСеверную Часовню §fв новых чанках (>160 бл. от спавна).");
                         }
                         player.sendMessage("§f2. Либо соверши §eОбряд Призыва§f: поставь §eКафедру (Аналой)§f, окружи с 4 сторон свечами/факелами и кликни ПКМ книгой (или Евангелием) с §e4 изумрудами§f в инвентаре!");
+                        player.sendMessage("§73. После загадки колоколов в часовне Серафим расскажет о шёпоте: §f/prayer trial§7.");
                         if (player.hasPermission("kolbidjon.admin")) {
                             player.sendMessage("§7(OP: призвать прямо сюда — §f/religion priest spawn§7)");
                         }
@@ -723,6 +726,9 @@ public class ReligionModule implements Listener {
                 if (args.length > 0 && (args[0].equalsIgnoreCase("status") || args[0].equalsIgnoreCase("статус"))) {
                     sendPathStatus(player);
                     return true;
+                }
+                if (args.length > 0 && (args[0].equalsIgnoreCase("trial") || args[0].equalsIgnoreCase("искушение"))) {
+                    return handleChapelTrial(player, args);
                 }
                 if (args.length > 0 && (args[0].equalsIgnoreCase("penance") || args[0].equalsIgnoreCase("покаяние"))) {
                     performChristianPenance(player);
@@ -816,6 +822,72 @@ public class ReligionModule implements Listener {
         }
     }
 
+    private ChapelTemptation.Stage chapelTrialStage(Player player) {
+        return ChapelTemptation.restore(player.getPersistentDataContainer().get(chapelTrialKey, PersistentDataType.STRING));
+    }
+
+    private void saveChapelTrialStage(Player player, ChapelTemptation.Stage stage) {
+        player.getPersistentDataContainer().set(chapelTrialKey, PersistentDataType.STRING, stage.name());
+    }
+
+    private boolean handleChapelTrial(Player player, String[] args) {
+        if (!plugin.getConfig().getBoolean("religion.chapel-temptation-enabled", true)) {
+            player.sendMessage("§7История у колокола отключена настройками мира.");
+            return true;
+        }
+        var action = args.length == 1 ? ChapelTemptation.Action.OPEN
+                : args.length == 2 ? ChapelTemptation.command(args[1]) : null;
+        if (action == null) {
+            player.sendMessage("§7Использование: §f/prayer trial [accept|resist]");
+            return true;
+        }
+        var stage = chapelTrialStage(player);
+        switch (stage) {
+            case ACCEPTED -> {
+                player.sendMessage("§8[Шёпот под колоколом] §7Ты принял дар. Заверши историю через §f/prayer penance§7.");
+                return true;
+            }
+            case RESISTED, REDEEMED -> {
+                player.sendMessage("§e[Серафим] §fКолокол молчит. Ты уже прошёл это испытание.");
+                return true;
+            }
+            default -> {}
+        }
+        Location here = player.getLocation();
+        Location chapel = plugin.getStructureModule().findNearestChapel(here);
+        if (chapel == null || chapel.distanceSquared(here) > 25.0 * 25.0 || !isInChurch(here)) {
+            player.sendMessage("§7Это история часовни Серафима. Узнать дорогу: §f/church find§7.");
+            return true;
+        }
+        String discovery = "discoveries_claimed." + player.getUniqueId() + ".chapel_echo";
+        if (!plugin.getConfig().getBoolean(discovery, false)) {
+            player.sendMessage("§e[Серафим] §7Сначала послушай колокола и отыщи Эхо Серафима. Записки звонаря лежат на кафедре.");
+            return true;
+        }
+
+        var next = ChapelTemptation.advance(stage, action);
+        if (next != stage) saveChapelTrialStage(player, next);
+        if (next == ChapelTemptation.Stage.NEW) {
+            player.sendMessage("§7Сначала выслушай предложение: §f/prayer trial§7.");
+        } else if (next == ChapelTemptation.Stage.OFFERED) {
+            player.sendMessage("§8[Шёпот под колоколом] §7«Звонарь годами точил камень. Я сделаю твои руки быстрее. На минуту. Решай сам».");
+            player.sendMessage("§7Принять: §f/prayer trial accept §8(Спешка I на 60 сек., −3 Благочестия).");
+            player.sendMessage("§7Отказаться: §f/prayer trial resist §8(+2 Благочестия). Выбор один, веру он не меняет.");
+        } else if (next == ChapelTemptation.Stage.ACCEPTED) {
+            addPiety(player, -3);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 60, 0));
+            plugin.updatePlayerRankDisplay(player);
+            player.sendMessage("§8[Бес Искуситель] §7«Вот видишь: часами молиться не пришлось». Шёпот утих.");
+            player.sendMessage("§e[Серафим] §fСделка не перечёркивает твой путь. Если захочешь оставить её позади: §e/prayer penance§f.");
+        } else if (next == ChapelTemptation.Stage.RESISTED) {
+            addPiety(player, 2);
+            markPathAction(player);
+            plugin.updatePlayerRankDisplay(player);
+            player.sendMessage("§e[Серафим] §fХорошо, что ты услышал не только обещание, но и его цену. §a+2 Благочестия.");
+        }
+        return true;
+    }
+
     public void performChristianPenance(Player player) {
         if (getFaith(player) != Faith.CHRISTIANITY) {
             player.sendMessage("§7Церковное покаяние относится к Христианству.");
@@ -845,6 +917,7 @@ public class ReligionModule implements Listener {
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Location saved = penancePending.remove(player.getUniqueId());
+            if (getFaith(player) != Faith.CHRISTIANITY) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
                 player.sendMessage("§c[Покаяние] Ты сдвинулся с места — епитимья не принята!");
@@ -862,6 +935,12 @@ public class ReligionModule implements Listener {
             plugin.updatePlayerRankDisplay(player);
             player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 1.0f, 1.0f);
             player.sendMessage("§e✦ [Прощение] §aТвоё покаяние принято! Благочестие: §f" + getPiety(player));
+            var trialStage = chapelTrialStage(player);
+            var revised = ChapelTemptation.advance(trialStage, ChapelTemptation.Action.PENANCE);
+            if (revised != trialStage) {
+                saveChapelTrialStage(player, revised);
+                player.sendMessage("§e[Серафим] §fШёпот под колоколом больше тебя не тревожит.");
+            }
         }, 20L * 8);
     }
 
@@ -937,6 +1016,7 @@ public class ReligionModule implements Listener {
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Location saved = penancePending.remove(player.getUniqueId());
+            if (getFaith(player) != Faith.CHRISTIANITY) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
                 player.sendMessage("§c[Суд] Ты сбежал с площади — вину не снято!");
