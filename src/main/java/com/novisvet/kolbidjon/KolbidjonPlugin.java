@@ -183,7 +183,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private final Map<UUID, Long> iftarClaimedDay = new HashMap<>();
     private final Map<UUID, Integer> tasbihCounter = new HashMap<>();
     private final Map<UUID, Location> namazPending = new HashMap<>();
-    private final Set<UUID> prayingNow = new HashSet<>();
+    private final Set<UUID> prayingNow = new java.util.HashSet<>();
     private final List<Location> mosqueLocations = new ArrayList<>();
     private long lastAnnouncedDay = -1;
     private boolean lastSunsetAnnounced = false;
@@ -2097,9 +2097,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
             boolean jamaat = false;
             for (Entity e : player.getNearbyEntities(10, 5, 10)) {
-                +
-+                    boolean otherPending = namazPending.containsKey(other.getUniqueId());
-                    boolean otherPending = namazPending.containsKey(other.getUniqueId());
+                if (e instanceof Player other && !other.equals(player) && isIslam(other) && !isShaitanEnvoy(other)) {
+                    boolean otherPending = prayingNow.contains(other.getUniqueId());
                     boolean otherRecent = (doneNow - lastNamazDoneAt.getOrDefault(other.getUniqueId(), 0L)) <= 30_000L;
                     if (otherPending || otherRecent) {
                         jamaat = true;
