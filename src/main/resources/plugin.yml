@@ -90,7 +90,7 @@ commands:
     aliases: [гид, туториал, helpme]
   discoveries:
     description: Летопись первооткрывателей и тайных чудес
-    usage: /discoveries
+    usage: /discoveries [me]
     aliases: [открытия, тайны]
 
   winter:

@@ -354,14 +354,18 @@ public class MysteryModule implements Listener {
             return true;
         }
         if (cmd.equals("discoveries")) {
+            if (args.length != 0) {
+                if (args.length != 1 || !(args[0].equalsIgnoreCase("me") || args[0].equalsIgnoreCase("я"))) return false;
+                DiscoveryJournal.personal(id -> hasClaimedDiscovery(player, id)).forEach(player::sendMessage);
+                return true;
+            }
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§b§lЛетопись Первооткрывателей (Секреты мира)");
-            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall", "caravan_archive", "chapel_echo", "shrine_choice"};
-            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак", "Архив трёх караванов", "Эхо Серафима", "Цена пепла"};
-            for (int i = 0; i < keys.length; i++) {
-                String path = "discoveries." + keys[i] + ".player";
+            for (int i = 0; i < DiscoveryJournal.SECRETS.size(); i++) {
+                var secret = DiscoveryJournal.SECRETS.get(i);
+                String path = "discoveries." + secret.id() + ".player";
                 if (plugin.getConfig().contains(path)) {
-                    player.sendMessage("§a✔ " + names[i] + " §7— открыл §e" + plugin.getConfig().getString(path));
+                    player.sendMessage("§a✔ " + secret.title() + " §7— открыл §e" + plugin.getConfig().getString(path));
                 } else {
                     player.sendMessage("§7? Тайна #" + (i + 1) + " — §8ещё не открыта никем...");
                 }
@@ -402,7 +406,8 @@ public class MysteryModule implements Listener {
                 "§7Не всё на этом сервере написано в гиде...",
                 "§7В мире спрятаны Монолиты, Святилища, ритуалы и чудеса.",
                 "§eНажми сюда, чтобы получить §5Свиток с загадкой§e!",
-                "§bЛетопись открытий: §f/discoveries"));
+                "§bЛетопись открытий: §f/discoveries",
+                "§bЛичный журнал тайн: §f/discoveries me"));
         inv.setItem(22, plugin.menuIcon(Material.EMERALD, "§a§lПолучить Свиток Загадки",
                 "§7Выдаёт случайную таинственную подсказку без прямых ответов."));
 
