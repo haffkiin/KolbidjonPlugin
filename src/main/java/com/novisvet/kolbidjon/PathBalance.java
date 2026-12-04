@@ -25,5 +25,16 @@ final class PathBalance {
         return karma < 35 ? base : karma < 60 ? (base * 3 + 4) / 5 : (base * 2 + 4) / 5;
     }
 
+    static final long DARK_SURGE_COOLDOWN_MS = 75_000L;
+    static final long DARK_CONTROL_COOLDOWN_MS = 10_000L;
+
+    static int darkSurgeAmplifier(int iman) { return iman <= -60 ? 1 : 0; }
+
+    static int darkSurgeSeconds(int iman) { return iman <= -60 ? 10 : 14; }
+
+    static boolean cooldownReady(long now, long last, long interval) {
+        return last == 0L || now - last >= interval;
+    }
+
     private PathBalance() {}
 }

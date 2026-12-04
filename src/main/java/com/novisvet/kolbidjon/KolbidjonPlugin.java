@@ -102,6 +102,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private NamespacedKey playerPlacedKey;
     private NamespacedKey haramVillagerKey;
     private NamespacedKey shaitanKey;
+    private NamespacedKey darkSurgeAtKey;
+    private NamespacedKey darkControlAtKey;
     private NamespacedKey faithGraceKey;
 
     private final Map<UUID, Long> duaCooldown = new HashMap<>();
@@ -375,6 +377,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         playerPlacedKey = new NamespacedKey(this, "player_placed");
         haramVillagerKey = new NamespacedKey(this, "haram_villager");
         shaitanKey = new NamespacedKey(this, "shaitan_mob");
+        darkSurgeAtKey = new NamespacedKey(this, "dark_surge_at");
+        darkControlAtKey = new NamespacedKey(this, "dark_control_at");
         faithGraceKey = new NamespacedKey(this, "faith_grace_until");
 
         saveDefaultConfig();
@@ -445,9 +449,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 20, 1));
                         player.sendActionBar("§4Святыня Мечети жжёт тебя, Посланник Шайтана!");
                     } else {
-                        int strAmp = iman <= -60 ? 1 : 0;
                         int spdAmp = iman <= -100 ? 1 : 0;
-                        player.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20 * 35, strAmp));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 35, spdAmp));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20 * 35, 0));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 25, 0));
@@ -1541,6 +1543,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         player.sendMessage("§8§m----------------------------------------");
     }
 
+    private boolean isInFaithSanctuary(Location location) {
+        return isInMosque(location) || (religionModule != null && religionModule.isInChurch(location));
+    }
+
     private void handleShaitanCommand(Player player, String[] args) {
         if (args.length > 0 && (args[0].equalsIgnoreCase("shrine") || args[0].equalsIgnoreCase("святилище"))) {
             if (args.length > 1 && args[1].equalsIgnoreCase("here") && player.hasPermission("kolbidjon.admin")) {
@@ -1584,13 +1590,32 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             openShaitanShop(player);
             return;
         }
+        if (args.length > 0 && (args[0].equalsIgnoreCase("surge") || args[0].equalsIgnoreCase("порыв"))) {
+            if (isInFaithSanctuary(player.getLocation())) {
+                player.sendMessage("§cПорыв Бездны не действует на освящённой земле.");
+                return;
+            }
+            var data = player.getPersistentDataContainer();
+            long now = System.currentTimeMillis();
+            long last = data.getOrDefault(darkSurgeAtKey, PersistentDataType.LONG, 0L);
+            if (!PathBalance.cooldownReady(now, last, PathBalance.DARK_SURGE_COOLDOWN_MS)) {
+                long seconds = Math.min(75L, Math.max(1L, (PathBalance.DARK_SURGE_COOLDOWN_MS - (now - last) + 999L) / 1000L));
+                player.sendMessage("§7До нового порыва: §f" + seconds + " сек.");
+                return;
+            }
+            int seconds = PathBalance.darkSurgeSeconds(iman);
+            player.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20 * seconds, PathBalance.darkSurgeAmplifier(iman)));
+            data.set(darkSurgeAtKey, PersistentDataType.LONG, now);
+            player.sendMessage("§4[Порыв Бездны] §fСила на " + seconds + " сек. Между порывами нужно выждать.");
+            return;
+        }
         if (args.length > 0 && (args[0].equalsIgnoreCase("summon") || args[0].equalsIgnoreCase("призыв"))) {
             if (iman > -40) {
                 player.sendMessage("§cПризыв союзника открывается при Имане ≤ -40 (у тебя: " + iman + ").");
                 return;
             }
-            if (isInMosque(player.getLocation())) {
-                player.sendMessage("§cНельзя призывать Шайтана внутри Мечети!");
+            if (isInFaithSanctuary(player.getLocation())) {
+                player.sendMessage("§cНельзя призывать Шайтана в безопасной зоне Мечети или Церкви.");
                 return;
             }
             long now = System.currentTimeMillis();
@@ -1617,8 +1642,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.sendMessage("§cЦель не найдена.");
                 return;
             }
-            if (isInMosque(target.getLocation())) {
-                player.sendMessage("§cМечеть защищает " + target.getName() + " от твоего проклятия!");
+            if (isInFaithSanctuary(player.getLocation()) || isInFaithSanctuary(target.getLocation())) {
+                player.sendMessage("§cПроклятие не действует в безопасной зоне Мечети или Церкви.");
                 return;
             }
             long now = System.currentTimeMillis();
@@ -1641,9 +1666,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§4§lТёмный путь Шайтана §7(Иман: §c" + iman + "§7)");
         player.sendMessage("§cСвятилище Отступника: §f/shaitan shrine §7| Лавка: §f/shaitan shop");
-        player.sendMessage((iman <= -20 ? "§a✔" : "§7✘") + " §c-20: §fДружба Шайтанов, Сила I, Скорость I, Тьма при ударе");
+        player.sendMessage((iman <= -20 ? "§a✔" : "§7✘") + " §c-20: §fДружба Шайтанов, Скорость I, /shaitan surge (короткая Сила I)");
         player.sendMessage((iman <= -40 ? "§a✔" : "§7✘") + " §c-40: §f/shaitan summon — призыв Шайтана-союзника");
-        player.sendMessage((iman <= -60 ? "§a✔" : "§7✘") + " §c-60: §fСила II + Иссушение при ударе с Shift");
+        player.sendMessage((iman <= -60 ? "§a✔" : "§7✘") + " §c-60: §fПорыв даёт короткую Силу II; удар с Shift иногда ослабляет соперника");
         player.sendMessage((iman <= -80 ? "§a✔" : "§7✘") + " §c-80: §f/shaitan curse <ник> — наслать Тьму и Джинна");
         player.sendMessage((iman <= -100 ? "§a✔" : "§7✘") + " §c-100: §4§lАрхи-Шайтан §f(Огнестойкость, Скорость II, 2 Шайтана)");
         player.sendMessage("§8§m----------------------------------------");
@@ -1928,9 +1953,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 "§f+100 (Алим): §7Удача + Сопротивление + /halal bless",
                 "§8(Еда даёт Иман до 15, Коран/Тасбих/Миск до 35-45; далее — Намаз, Пост, Закят и бой!)"));
         inv.setItem(13, menuIcon(Material.NETHER_STAR, "§4§lТёмный путь Шайтана (-20..-100)",
-                "§c-20: §7Посланник Шайтана (дружба Шайтанов, Сила I)",
+                "§c-20: §7Посланник Шайтана (Скорость I и /shaitan surge)",
                 "§c-40: §7/shaitan summon (призыв союзника)",
-                "§c-60: §7Сила II + Иссушение с Shift",
+                "§c-60: §7Сила II в порыве, контроль с перерывом",
                 "§c-80: §7/shaitan curse <ник> (наслать тьму)",
                 "§c-100: §7Архи-Шайтан (Огнестойкость, 2 Шайтана)",
                 "§4Искупление: §f/tawba (19 HP боли в Мечети)"));
@@ -2428,20 +2453,26 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             }
         }
         if (event.getEntity() instanceof Player victim && event.getDamager() instanceof Player attacker) {
-            if (isInMosque(victim.getLocation()) || isInMosque(attacker.getLocation())) {
+            if (isInFaithSanctuary(victim.getLocation()) || isInFaithSanctuary(attacker.getLocation())) {
                 event.setCancelled(true);
-                attacker.sendActionBar("§2[Мечеть] §fВ Мечети запрещено сражаться!");
+                attacker.sendActionBar("§2[Убежище] §fВ безопасной зоне нельзя сражаться!");
                 return;
             }
             if (isShaitanEnvoy(attacker)) {
-                victim.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 3, 0));
-                if (random.nextInt(4) == 0) {
-                    victim.setFoodLevel(Math.max(0, victim.getFoodLevel() - 1));
-                    attacker.setFoodLevel(Math.min(20, attacker.getFoodLevel() + 1));
-                }
-                if (getInt(attacker, imanKey) <= -60 && attacker.isSneaking()) {
-                    victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 4, 0));
-                    victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 4, 0));
+                var data = attacker.getPersistentDataContainer();
+                long now = System.currentTimeMillis();
+                long last = data.getOrDefault(darkControlAtKey, PersistentDataType.LONG, 0L);
+                if (PathBalance.cooldownReady(now, last, PathBalance.DARK_CONTROL_COOLDOWN_MS)) {
+                    data.set(darkControlAtKey, PersistentDataType.LONG, now);
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 2, 0));
+                    if (random.nextInt(4) == 0) {
+                        victim.setFoodLevel(Math.max(0, victim.getFoodLevel() - 1));
+                        attacker.setFoodLevel(Math.min(20, attacker.getFoodLevel() + 1));
+                    }
+                    boolean crouch = getInt(attacker, imanKey) <= -60 && attacker.isSneaking();
+                    boolean dagger = "iblis_dagger".equals(getSpecialTag(attacker.getInventory().getItemInMainHand()));
+                    if (crouch || dagger) victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 3, 0));
+                    if (crouch) victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 3, 0));
                 }
                 victim.getWorld().spawnParticle(Particle.SMOKE, victim.getLocation().add(0, 1, 0), 10, 0.3, 0.4, 0.3, 0.02);
                 for (Entity e : attacker.getNearbyEntities(24, 10, 24)) {
@@ -2450,11 +2481,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     }
                 }
                 // Righteous Iman >= 50 summons a temporary Guardian Golem when attacked by Shaitan Envoy
-                if ("iblis_dagger".equals(getSpecialTag(attacker.getInventory().getItemInMainHand()))) {
-                    victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 3, 0));
-                }
+
                 if (isIslam(victim) && getInt(victim, imanKey) >= 50) {
-                    long now = System.currentTimeMillis();
                     if (now - guardianCooldown.getOrDefault(victim.getUniqueId(), 0L) >= 300_000L) {
                         guardianCooldown.put(victim.getUniqueId(), now);
                         IronGolem golem = (IronGolem) victim.getWorld().spawnEntity(victim.getLocation(), EntityType.IRON_GOLEM);

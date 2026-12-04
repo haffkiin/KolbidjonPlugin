@@ -27,6 +27,11 @@ public final class PathBalanceCheck {
             if (score < 100) seconds += PathBalance.meditationCooldownSeconds(120, before);
         }
         check(sessions >= 30 && seconds > 3600 && seconds < 4500, "upper ranks need more than early repetition");
+        check(PathBalance.darkSurgeAmplifier(-59) == 0 && PathBalance.darkSurgeAmplifier(-60) == 1, "dark surge rank boundary");
+        check(PathBalance.darkSurgeSeconds(-20) == 14 && PathBalance.darkSurgeSeconds(-60) == 10, "stronger surge has a shorter window");
+        check(PathBalance.cooldownReady(entered, 0, PathBalance.DARK_SURGE_COOLDOWN_MS), "first use allowed");
+        check(!PathBalance.cooldownReady(entered + 74_999, entered, PathBalance.DARK_SURGE_COOLDOWN_MS), "no repeated surge");
+        check(PathBalance.cooldownReady(entered + 75_000, entered, PathBalance.DARK_SURGE_COOLDOWN_MS), "surge unlocks at 75 seconds");
         System.out.printf("PASS: shared idle grace; Buddhist ranks, %d meditations, nominal minimum %d s%n", sessions, seconds);
     }
 }

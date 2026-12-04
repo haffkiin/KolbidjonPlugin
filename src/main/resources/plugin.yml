@@ -54,7 +54,7 @@ commands:
     aliases: [мечеть]
   shaitan:
     description: Тёмная ветка Посланника Шайтана (святилище, ритуал, призыв, проклятие)
-    usage: /shaitan [shrine|shop|pact|summon|curse <ник>]
+    usage: /shaitan [shrine|shop|pact|surge|summon|curse <ник>]
     aliases: [шайтан, иблис]
   war:
     description: Баланс сил Света (Праведников) и Тьмы (Шайтанов) на сервере
