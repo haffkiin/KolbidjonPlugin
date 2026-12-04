@@ -38,6 +38,20 @@ final class CouncilLayout {
             put(b,x,3,-2,"stripped_dark_oak_log");
         }
         for (int z=-2;z<=5;z++) put(b,0,0,z,"cyan_carpet");
+        // Tarik's wayfinding marks are architectural, not another interactable puzzle.
+        // The three-colour lintel echoes water, shelter and supplies on his map.
+        put(b,-1,3,RZ,"cyan_glazed_terracotta[facing=south]");
+        put(b,0,3,RZ,"chiseled_sandstone");
+        put(b,1,3,RZ,"yellow_glazed_terracotta[facing=south]");
+        for (int x : new int[]{-2,2}) {
+            put(b,x,1,RZ,"chiseled_sandstone");
+            put(b,x,2,RZ,"chiseled_sandstone");
+        }
+        // A wall-mounted survey motif above the shelves leaves the desk and archives accessible.
+        put(b,-2,2,-RZ,"blue_stained_glass");
+        put(b,0,2,-RZ,"white_stained_glass");
+        put(b,2,2,-RZ,"yellow_stained_glass");
+        put(b,0,3,-RZ,"chiseled_sandstone");
         return b;
     }
 
