@@ -79,4 +79,3 @@ final class OasisTemplate {
         return "§aПостроен «Desert oasis spawn». Автор: MC Planner.";
     }
 }
-

@@ -103,4 +103,3 @@ final class CaravanseraiLayout {
         b.put(new Cell(x, y, z), block);
     }
 }
-

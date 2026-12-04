@@ -26,4 +26,3 @@ final class CaravanseraiTrail {
         return ORDER.getFirst().equals(action) ? 1 : 0;
     }
 }
-

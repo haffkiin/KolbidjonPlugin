@@ -13,4 +13,3 @@
 3. Выполните `/kolbidjon oasis`. Загрузка сущностей отключена. Без точного проверенного файла и свободной площадки команда отказывается ставить оазис.
 
 Референсы для оригинальной постройки в коде: [Desert Caravanserai](https://schemcanvas.com/gallery/desert-caravanserai/) для открытого двора и аркад, [Elsweyr Potion Stall, ephla442](https://www.planetminecraft.com/project/elsweyr-potion-stall/) для деталей лавок. Эти два чужих шаблона не копировались в проект.
-

@@ -67,4 +67,3 @@ public final class CaravanseraiCheck {
         System.out.println("PASS: footprint, entrance, merchant, cellar round trip, markers and clue order");
     }
 }
-
