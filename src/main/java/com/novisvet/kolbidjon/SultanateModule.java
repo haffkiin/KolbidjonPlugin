@@ -244,7 +244,6 @@ public class SultanateModule implements Listener {
     }
 
     private boolean canAccessStorage(Player p, String cityId, Location loc) {
-        if (plugin.isUnbound(p)) return true;
         if (p.hasPermission("kolbidjon.city.admin")) return true;
         if (!cityId.equals(getPlayerCity(p))) return false;
         if (isTreasury(cityId, loc)) {
