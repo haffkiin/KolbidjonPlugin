@@ -81,3 +81,8 @@ winter:
     through: '01-08'
     viewers-per-tick: 24
     clouds-per-viewer: 5
+
+balance:
+  decay-grace-minutes: 20
+  decay-interval-minutes: 12
+  azaan-missed-penalty: false

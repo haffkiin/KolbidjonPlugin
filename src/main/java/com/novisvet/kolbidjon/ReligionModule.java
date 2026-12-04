@@ -459,9 +459,8 @@ public class ReligionModule implements Listener {
             int piety = getPiety(player);
             if (piety > 0) {
                 long lastAct = lastPathActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
-                long graceMs = piety >= 40 ? 360_000L : 480_000L; // 6-8 min
                 long lastDec = lastPathDecayAt.getOrDefault(player.getUniqueId(), 0L);
-                if (nowTick - lastAct >= graceMs && nowTick - lastDec >= 300_000L) {
+                if (plugin.shouldDecayPath(nowTick, lastAct, lastDec)) {
                     lastPathDecayAt.put(player.getUniqueId(), nowTick);
                     addPiety(player, -1);
                     plugin.updatePlayerRankDisplay(player);
@@ -494,9 +493,8 @@ public class ReligionModule implements Listener {
             int merit = getSecularMerit(player);
             if (merit > 0) {
                 long lastAct = lastPathActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
-                long graceMs = merit >= 50 ? 360_000L : 480_000L;
                 long lastDec = lastPathDecayAt.getOrDefault(player.getUniqueId(), 0L);
-                if (nowTick - lastAct >= graceMs && nowTick - lastDec >= 300_000L) {
+                if (plugin.shouldDecayPath(nowTick, lastAct, lastDec)) {
                     lastPathDecayAt.put(player.getUniqueId(), nowTick);
                     addSecularMerit(player, -1);
                     plugin.updatePlayerRankDisplay(player);
@@ -584,7 +582,7 @@ public class ReligionModule implements Listener {
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§6§lБуддийский Путь: §f" + player.getName() + " " + getBuddhismRankPrefix(karma).trim());
             player.sendMessage("§6Карма: §f" + karma + " §7| Ранг: §f" + getBuddhismRankTitle(karma));
-            player.sendMessage((karma >= 15 ? "§a✔" : "§7✘") + " §e+15 (Мирянин): §fмедитация быстрее восстанавливается");
+            player.sendMessage((karma >= 15 ? "§a✔" : "§7✘") + " §e+15 (Мирянин): §fмедитация восстанавливается быстрее; на высоких рангах Карма растёт медленнее");
             player.sendMessage((karma >= 35 ? "§a✔" : "§7✘") + " §6+35 (Созерцатель): §fСопротивление I после медитации");
             player.sendMessage((karma >= 60 ? "§a✔" : "§7✘") + " §a+60 (Монах): §f-20% урона от монстров");
             player.sendMessage((karma >= 85 ? "§a✔" : "§7✘") + " §2+85 (Бодхисаттва): §fРегенерация II после медитации");
@@ -952,7 +950,8 @@ public class ReligionModule implements Listener {
             return;
         }
         long now = System.currentTimeMillis();
-        long cooldownMs = Math.max(30, plugin.getConfig().getInt("buddhism.meditation-cooldown-seconds", 120)) * 1000L;
+        long cooldownMs = PathBalance.meditationCooldownSeconds(
+                plugin.getConfig().getInt("buddhism.meditation-cooldown-seconds", 120), getKarma(player)) * 1000L;
         long last = meditationCooldown.getOrDefault(player.getUniqueId(), 0L);
         if (now - last < cooldownMs) {
             long left = (cooldownMs - (now - last)) / 1000L;
@@ -970,13 +969,15 @@ public class ReligionModule implements Listener {
         player.sendMessage("§6[Медитация] §7Сядь неподвижно на §f8 секунд§7 и отпусти мысли...");
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Location saved = meditationPending.remove(player.getUniqueId());
+            if (getFaith(player) != Faith.BUDDHISM) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
                 meditationCooldown.remove(player.getUniqueId());
                 player.sendMessage("§c[Медитация] §7Ты сдвинулся — созерцание прервано.");
                 return;
             }
-            int gain = Math.max(1, plugin.getConfig().getInt("buddhism.karma-per-meditation", 5));
+            int gain = PathBalance.meditationGain(
+                    plugin.getConfig().getInt("buddhism.karma-per-meditation", 5), getKarma(player));
             addKarma(player, gain);
             int karma = getKarma(player);
             player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 0));
@@ -1073,7 +1074,8 @@ public class ReligionModule implements Listener {
         inv.setItem(15, plugin.menuIcon(Material.IRON_PICKAXE, "§f§lСветский путь (Воля и Меч)" + (cur == Faith.SECULAR ? " §a[АКТИВНО]" : ""),
                 "§7- Без чудес и молитв; рост Доблести боем, рудой и Султанатом",
                 "§7- Угасание авторитета в безделье, суровый закон Султаната",
-                "§cИспытание зрелости: §f16 изум., 4 железа, 1 компас, 6+ XP, 8+ мобов",
+                "§cИспытание зрелости: §f" + PathBalance.SECULAR_EMERALDS + " изум., " + PathBalance.SECULAR_IRON
+                        + " железа, 1 компас, " + PathBalance.SECULAR_LEVEL + "+ XP, " + PathBalance.SECULAR_KILLS + "+ мобов",
                 "§eНажми, чтобы принять Светский путь"));
         inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§e§lЕвангелие и Поиск Отца Серафима",
                 "§7Для Христианства: выдаёт/обновляет §eЕвангелие§7 (откат 5 мин).",
@@ -1108,12 +1110,12 @@ public class ReligionModule implements Listener {
 
     private List<String> checkSecularInitiationMissing(Player p) {
         List<String> miss = new ArrayList<>();
-        if (countPlainMaterial(p, Material.EMERALD) < 16) miss.add("16 изумрудов");
-        if (countPlainMaterial(p, Material.IRON_INGOT) < 4) miss.add("4 железных слитка");
+        if (countPlainMaterial(p, Material.EMERALD) < PathBalance.SECULAR_EMERALDS) miss.add(PathBalance.SECULAR_EMERALDS + " изумрудов");
+        if (countPlainMaterial(p, Material.IRON_INGOT) < PathBalance.SECULAR_IRON) miss.add(PathBalance.SECULAR_IRON + " железных слитка");
         if (countPlainMaterial(p, Material.COMPASS) < 1) miss.add("1 обычный компас");
-        if (p.getLevel() < 6) miss.add("6+ ур. опыта");
+        if (p.getLevel() < PathBalance.SECULAR_LEVEL) miss.add(PathBalance.SECULAR_LEVEL + "+ ур. опыта");
         int kills = p.getStatistic(Statistic.MOB_KILLS);
-        if (kills < 8) miss.add("8+ побед над монстрами (сейчас " + kills + ")");
+        if (kills < PathBalance.SECULAR_KILLS) miss.add(PathBalance.SECULAR_KILLS + "+ побед над монстрами (сейчас " + kills + ")");
         return miss;
     }
 
@@ -1233,8 +1235,8 @@ public class ReligionModule implements Listener {
                 player.setLevel(Math.max(0, player.getLevel() - 3));
             }
             case SECULAR -> {
-                consumePlainMaterial(player, Material.EMERALD, 16);
-                consumePlainMaterial(player, Material.IRON_INGOT, 4);
+                consumePlainMaterial(player, Material.EMERALD, PathBalance.SECULAR_EMERALDS);
+                consumePlainMaterial(player, Material.IRON_INGOT, PathBalance.SECULAR_IRON);
                 consumePlainMaterial(player, Material.COMPASS, 1);
                 player.setLevel(Math.max(0, player.getLevel() - 3));
             }
@@ -1749,9 +1751,8 @@ public class ReligionModule implements Listener {
         Player p = event.getEntity();
         if (getFaith(p) == Faith.SECULAR) {
             int merit = getSecularMerit(p);
-            if (merit > 0) {
-                int loss = Math.min(2, merit);
-                addSecularMerit(p, -loss);
+            if (merit > 0 && p.getKiller() != null) {
+                addSecularMerit(p, -1);
                 plugin.updatePlayerRankDisplay(p);
             }
         }

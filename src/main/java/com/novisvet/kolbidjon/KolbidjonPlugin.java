@@ -319,7 +319,16 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
+    boolean shouldDecayPath(long now, long lastAction, long lastDecay) {
+        return PathBalance.shouldDecay(now, lastAction, lastDecay,
+                getConfig().getInt("balance.decay-grace-minutes", PathBalance.DECAY_GRACE_MIN),
+                getConfig().getInt("balance.decay-interval-minutes", PathBalance.DECAY_INTERVAL_MIN));
+    }
+
     private void registerConfigDefaults() {
+        getConfig().addDefault("balance.decay-grace-minutes", PathBalance.DECAY_GRACE_MIN);
+        getConfig().addDefault("balance.decay-interval-minutes", PathBalance.DECAY_INTERVAL_MIN);
+        getConfig().addDefault("balance.azaan-missed-penalty", false);
         getConfig().addDefault("config-version", 2);
         getConfig().addDefault("ai.max_concurrent", 2);
         getConfig().addDefault("sultanate.city-radius", 128.0);
@@ -421,9 +430,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 // Faith decay: cannot just earn Iman once and chill
                 if (!isInFaithGrace(player) && iman > 0) {
                     long lastFaith = lastFaithActionAt.computeIfAbsent(player.getUniqueId(), k -> nowTick);
-                    long graceMs = iman >= 50 ? 420_000L : 600_000L; // 7 min for high Iman, 10 min otherwise
                     long lastDecay = lastImanDecayAt.getOrDefault(player.getUniqueId(), 0L);
-                    if (nowTick - lastFaith >= graceMs && nowTick - lastDecay >= 300_000L) {
+                    if (shouldDecayPath(nowTick, lastFaith, lastDecay)) {
                         lastImanDecayAt.put(player.getUniqueId(), nowTick);
                         addInt(player, imanKey, -1);
                         updatePlayerRankDisplay(player);
@@ -547,6 +555,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         gatherVillagersAtMosques();
         Bukkit.getScheduler().runTaskLater(this, bar::removeAll, 20L * 20);
+        if (!getConfig().getBoolean("balance.azaan-missed-penalty", false)) return;
         Bukkit.getScheduler().runTaskLater(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) {
                 if (!isIslam(p) || isShaitanEnvoy(p) || p.hasPermission("kolbidjon.admin") || isInFaithGrace(p)) {
