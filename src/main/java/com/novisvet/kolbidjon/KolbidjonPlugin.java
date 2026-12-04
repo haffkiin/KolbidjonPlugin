@@ -1767,9 +1767,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             }
             blessAllyCooldown.put(player.getUniqueId(), now);
             jinnActiveUntil.remove(target.getUniqueId());
-            target.removePotionEffect(PotionEffectType.DARKNESS);
-            target.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 4, 0));
-            target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 25, 0));
+            PathAid.bless(target, PathAid.Blessing.ALIM);
             target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
             target.sendMessage("§6✦ [Благословение Алима] §a" + player.getName() + " §fблагословил тебя!");
             player.sendMessage("§aТы благословил §e" + target.getName() + "§a: защита и снятие Тьмы.");

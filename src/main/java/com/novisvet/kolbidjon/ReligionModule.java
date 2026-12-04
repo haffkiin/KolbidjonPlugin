@@ -774,9 +774,7 @@ public class ReligionModule implements Listener {
                     }
                     christianBlessCooldown.put(player.getUniqueId(), now);
                     markPathAction(player);
-                    target.removePotionEffect(PotionEffectType.WEAKNESS);
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 10, 0));
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 15, 0));
+                    PathAid.bless(target, PathAid.Blessing.ELDER);
                     target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1.2, 0), 20, 0.4, 0.5, 0.4, 0.03);
                     target.sendMessage("§e✦ [Благословение Старца] §a" + player.getName() + " §fблагословил тебя!");
                     player.sendMessage("§eТы благословил §f" + target.getName() + "§e: лечение и снятие слабости.");
@@ -1003,14 +1001,8 @@ public class ReligionModule implements Listener {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 10, 0));
             }
             if (karma >= 60 && plugin.getSultanateModule() != null) {
-                Location center = player.getLocation();
-                var allies = player.getWorld().getPlayers().stream()
-                        .filter(other -> !other.getUniqueId().equals(player.getUniqueId()) && !other.isDead())
-                        .filter(other -> other.getGameMode() == org.bukkit.GameMode.SURVIVAL || other.getGameMode() == org.bukkit.GameMode.ADVENTURE)
-                        .filter(other -> other.getLocation().distanceSquared(center) <= 6.0 * 6.0)
-                        .filter(other -> !plugin.isShaitanEnvoy(other) && plugin.getSultanateModule().shareCity(player, other))
-                        .sorted(java.util.Comparator.comparingDouble(other -> other.getLocation().distanceSquared(center)))
-                        .limit(2).toList();
+                var allies = PathAid.nearestCityAllies(player, player.getWorld().getPlayers(),
+                        other -> plugin.getSultanateModule().shareCity(player, other), plugin::isShaitanEnvoy);
                 for (Player ally : allies) {
                     ally.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 0));
                     ally.sendActionBar("§6✦ Спокойствие созерцателя помогло тебе собраться.");
