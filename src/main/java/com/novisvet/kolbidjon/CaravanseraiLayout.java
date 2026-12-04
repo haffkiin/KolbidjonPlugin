@@ -93,8 +93,8 @@ final class CaravanseraiLayout {
             set(b, 6, y, 3, "sandstone");
             set(b, 5, y, 3, "ladder[facing=west]");
         }
-        set(b, 5, -3, -2, "lantern[hanging=true]");
-        set(b, 5, -2, -2, "cut_sandstone");
+        set(b, 4, -3, -1, "lantern[hanging=true]");
+        set(b, 4, -2, -1, "cut_sandstone");
         set(b, ARCHIVE.x(), ARCHIVE.y(), ARCHIVE.z(), "barrel");
         return b;
     }

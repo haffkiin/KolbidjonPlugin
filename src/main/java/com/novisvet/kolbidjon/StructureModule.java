@@ -360,6 +360,16 @@ public class StructureModule implements Listener {
         Block block = world.getBlockAt(x + cell.x(), y + cell.y(), z + cell.z());
         if (block.getState() instanceof TileState tile) {
             tile.getPersistentDataContainer().set(caravanMarkerKey, PersistentDataType.STRING, site + "|" + marker);
+            if (tile instanceof org.bukkit.block.Lectern lectern) {
+                ItemStack journal = new ItemStack(Material.WRITTEN_BOOK);
+                if (journal.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta meta) {
+                    meta.setTitle("Путевой журнал");
+                    meta.setAuthor("Колбиджон");
+                    meta.addPage("Сначала напоили верблюдов. Затем разгрузили пряности. К сумеркам пересчитали фонари.");
+                    journal.setItemMeta(meta);
+                }
+                lectern.getSnapshotInventory().setItem(0, journal);
+            }
             tile.update();
         }
     }
