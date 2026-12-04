@@ -40,9 +40,9 @@ public class StructureModule implements Listener {
     private final NamespacedKey chapelProgressKey;
     private final NamespacedKey shrineMarkerKey;
     private final NamespacedKey shrineClueKey;
-    private final List<Location> shrineLocations = new ArrayList<>();
-    private final List<Location> tentLocations = new ArrayList<>();
-    private final List<Location> chapelLocations = new ArrayList<>();
+    private final List<WorldPoint> shrineLocations = new ArrayList<>();
+    private final List<WorldPoint> tentLocations = new ArrayList<>();
+    private final List<WorldPoint> chapelLocations = new ArrayList<>();
     private final Random random = new Random();
 
     public StructureModule(KolbidjonPlugin plugin) {
@@ -67,30 +67,16 @@ public class StructureModule implements Listener {
         return e != null && e.getPersistentDataContainer().has(apostateNpcKey, PersistentDataType.BYTE);
     }
 
-    private void loadLocations(String key, List<Location> target) {
+    private void loadLocations(String key, List<WorldPoint> target) {
         target.clear();
-        for (String s : plugin.getConfig().getStringList(key)) {
-            String[] p = s.split(",");
-            if (p.length == 4) {
-                World w = Bukkit.getWorld(p[0]);
-                if (w != null) {
-                    try {
-                        target.add(new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
+        for (String raw : plugin.getConfig().getStringList(key)) {
+            WorldPoint point = WorldPoint.parse(raw);
+            if (point != null) target.add(point);
         }
     }
 
-    private void saveLocations(String key, List<Location> list) {
-        List<String> raw = new ArrayList<>();
-        for (Location loc : list) {
-            if (loc.getWorld() != null) {
-                raw.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
-            }
-        }
-        plugin.getConfig().set(key, raw);
+    private void saveLocations(String key, List<WorldPoint> list) {
+        plugin.getConfig().set(key, list.stream().map(WorldPoint::serialize).toList());
         plugin.saveConfig();
     }
 
@@ -122,27 +108,31 @@ public class StructureModule implements Listener {
         return best;
     }
 
-    private Location findNearest(Location from, List<Location> list) {
-        if (from == null || from.getWorld() == null) return null;
-        Location best = null;
+    private Location findNearest(Location from, List<WorldPoint> list) {
+        if (from == null) return null;
+        World world = from.getWorld();
+        if (world == null) return null;
+        String worldName = world.getName();
+        WorldPoint best = null;
         double bestDist = Double.MAX_VALUE;
-        for (Location l : list) {
-            if (l.getWorld() != null && l.getWorld().equals(from.getWorld())) {
-                double d = l.distanceSquared(from);
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = l;
-                }
+        for (WorldPoint point : list) {
+            if (!point.world().equals(worldName)) continue;
+            double distance = point.distanceSquared(from.getX(), from.getY(), from.getZ());
+            if (distance < bestDist) {
+                best = point;
+                bestDist = distance;
             }
         }
-        return best;
+        return best == null ? null : new Location(world, best.x(), best.y(), best.z());
     }
 
-    private boolean isTooClose(Location loc, List<Location> list, double minDist) {
-        for (Location l : list) {
-            if (l.getWorld() != null && l.getWorld().equals(loc.getWorld()) && l.distanceSquared(loc) < minDist * minDist) {
-                return true;
-            }
+    private boolean isTooClose(Location loc, List<WorldPoint> list, double minDist) {
+        World world = loc.getWorld();
+        if (world == null) return false;
+        String worldName = world.getName();
+        for (WorldPoint point : list) {
+            if (point.world().equals(worldName)
+                    && point.distanceSquared(loc.getX(), loc.getY(), loc.getZ()) < minDist * minDist) return true;
         }
         return false;
     }
@@ -253,7 +243,7 @@ public class StructureModule implements Listener {
         apostate.setRemoveWhenFarAway(false);
         apostate.setAI(false);
         apostate.getPersistentDataContainer().set(apostateNpcKey, PersistentDataType.BYTE, (byte) 1);
-        shrineLocations.add(new Location(w, x, y, z));
+        shrineLocations.add(new WorldPoint(w.getName(), x, y, z));
         saveLocations("shrines", shrineLocations);
         return true;
     }
@@ -333,7 +323,7 @@ public class StructureModule implements Listener {
             var npc = CaravanseraiLayout.MERCHANT;
             Villager merchant = plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
             if (merchant != null) merchant.setAI(false);
-            tentLocations.add(new Location(w, bx, by, bz));
+            tentLocations.add(new WorldPoint(w.getName(), bx, by, bz));
             saveLocations("tents", tentLocations);
             return true;
         }
@@ -447,7 +437,7 @@ public class StructureModule implements Listener {
         markLandmark(world, x, y, z, ChapelLayout.TOWER_BELL, chapelMarkerKey, site, "tower", null, null);
         markLandmark(world, x, y, z, ChapelLayout.EAST_BELL, chapelMarkerKey, site, "east", null, null);
         Location anchor = new Location(world, x, y, z);
-        chapelLocations.add(anchor);
+        chapelLocations.add(new WorldPoint(world.getName(), x, y, z));
         saveLocations("chapels", chapelLocations);
         if (plugin.getReligionModule() != null) plugin.getReligionModule().addChurchLocation(anchor);
         if (plugin.getNpcAiModule() != null) {

@@ -124,7 +124,7 @@ public class ReligionModule implements Listener {
     private final NamespacedKey faithSwitchAtKey;
     private final NamespacedKey itemKey;
     private final NamespacedKey christianTempterKey;
-    private final List<Location> churchLocations = new ArrayList<>();
+    private final List<WorldPoint> churchLocations = new ArrayList<>();
     private final Set<String> placedOreLocations = java.util.Collections.newSetFromMap(
             new java.util.LinkedHashMap<String, Boolean>(256, 0.75f, true) {
                 @Override
@@ -295,8 +295,9 @@ public class ReligionModule implements Listener {
 
     public boolean isInChurch(Location loc) {
         if (loc == null || loc.getWorld() == null) return false;
-        for (Location c : churchLocations) {
-            if (c.getWorld() != null && c.getWorld().equals(loc.getWorld()) && c.distanceSquared(loc) <= 25.0 * 25.0) {
+        String world = loc.getWorld().getName();
+        for (WorldPoint point : churchLocations) {
+            if (point.world().equals(world) && point.distanceSquared(loc.getX(), loc.getY(), loc.getZ()) <= 25.0 * 25.0) {
                 return true;
             }
         }
@@ -305,42 +306,25 @@ public class ReligionModule implements Listener {
 
     public void addChurchLocation(Location loc) {
         if (loc == null || loc.getWorld() == null) return;
-        for (Location c : churchLocations) {
-            if (c.getWorld() != null && c.getWorld().equals(loc.getWorld())
-                    && c.getBlockX() == loc.getBlockX()
-                    && c.getBlockY() == loc.getBlockY()
-                    && c.getBlockZ() == loc.getBlockZ()) {
-                return;
-            }
+        String world = loc.getWorld().getName();
+        int x = loc.getBlockX(), y = loc.getBlockY(), z = loc.getBlockZ();
+        for (WorldPoint point : churchLocations) {
+            if (point.world().equals(world) && point.isBlock(x, y, z)) return;
         }
-        churchLocations.add(loc.getBlock().getLocation());
+        churchLocations.add(new WorldPoint(world, x, y, z));
         saveChurches();
     }
 
     private void loadChurches() {
         churchLocations.clear();
-        for (String s : plugin.getConfig().getStringList("churches")) {
-            String[] p = s.split(",");
-            if (p.length == 4) {
-                World w = Bukkit.getWorld(p[0]);
-                if (w != null) {
-                    try {
-                        churchLocations.add(new Location(w, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
+        for (String raw : plugin.getConfig().getStringList("churches")) {
+            WorldPoint point = WorldPoint.parse(raw);
+            if (point != null) churchLocations.add(point);
         }
     }
 
     private void saveChurches() {
-        List<String> raw = new ArrayList<>();
-        for (Location loc : churchLocations) {
-            if (loc.getWorld() != null) {
-                raw.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
-            }
-        }
-        plugin.getConfig().set("churches", raw);
+        plugin.getConfig().set("churches", churchLocations.stream().map(WorldPoint::serialize).toList());
         plugin.saveConfig();
     }
 
@@ -704,7 +688,10 @@ public class ReligionModule implements Listener {
                     return true;
                 }
                 if (args.length > 0 && args[0].equalsIgnoreCase("remove")) {
-                    churchLocations.removeIf(c -> c.getWorld() != null && c.getWorld().equals(player.getWorld()) && c.distanceSquared(player.getLocation()) <= 25.0 * 25.0);
+                    Location here = player.getLocation();
+                    String world = player.getWorld().getName();
+                    churchLocations.removeIf(point -> point.world().equals(world)
+                            && point.distanceSquared(here.getX(), here.getY(), here.getZ()) <= 25.0 * 25.0);
                     saveChurches();
                     player.sendMessage("§eБлижайшая зона Церкви удалена.");
                     return true;
@@ -1536,11 +1523,8 @@ public class ReligionModule implements Listener {
     private boolean removeChurchIfBanner(Block b) {
         Material t = b.getType();
         if (t != Material.WHITE_BANNER && t != Material.WHITE_WALL_BANNER) return false;
-        return churchLocations.removeIf(c -> c.getWorld() != null &&
-                c.getWorld().equals(b.getWorld()) &&
-                c.getBlockX() == b.getX() &&
-                c.getBlockY() == b.getY() &&
-                c.getBlockZ() == b.getZ());
+        return churchLocations.removeIf(point -> point.world().equals(b.getWorld().getName())
+                && point.isBlock(b.getX(), b.getY(), b.getZ()));
     }
 
     @EventHandler
