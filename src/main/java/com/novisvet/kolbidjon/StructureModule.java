@@ -36,6 +36,8 @@ public class StructureModule implements Listener {
     private final NamespacedKey apostateNpcKey;
     private final NamespacedKey caravanMarkerKey;
     private final NamespacedKey caravanProgressKey;
+    private final NamespacedKey chapelMarkerKey;
+    private final NamespacedKey chapelProgressKey;
     private final List<Location> shrineLocations = new ArrayList<>();
     private final List<Location> tentLocations = new ArrayList<>();
     private final List<Location> chapelLocations = new ArrayList<>();
@@ -45,6 +47,8 @@ public class StructureModule implements Listener {
         this.plugin = plugin;
         caravanMarkerKey = new NamespacedKey(plugin, "caravan_marker");
         caravanProgressKey = new NamespacedKey(plugin, "caravan_progress");
+        chapelMarkerKey = new NamespacedKey(plugin, "chapel_marker");
+        chapelProgressKey = new NamespacedKey(plugin, "chapel_progress");
         this.apostateNpcKey = new NamespacedKey(plugin, "apostate_npc");
         loadLocations("shrines", shrineLocations);
         loadLocations("tents", tentLocations);
@@ -214,8 +218,6 @@ public class StructureModule implements Listener {
                 Location center = new Location(w, cx, y + 1, cz);
                 if (!isTooClose(center, chapelLocations, 340) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, tentLocations, 120)) {
                     buildPriestChapel(center);
-                    chapelLocations.add(center);
-                    saveLocations("chapels", chapelLocations);
                 }
             }
         }
@@ -357,15 +359,21 @@ public class StructureModule implements Listener {
 
     private void markCaravanserai(World world, int x, int y, int z, CaravanseraiLayout.Cell cell,
                                   String site, String marker) {
+        markLandmark(world, x, y, z, cell, caravanMarkerKey, site, marker, "Путевой журнал",
+                "Сначала напоили верблюдов. Затем разгрузили пряности. К сумеркам пересчитали фонари.");
+    }
+
+    private void markLandmark(World world, int x, int y, int z, CaravanseraiLayout.Cell cell,
+                              NamespacedKey markerKey, String site, String marker, String title, String page) {
         Block block = world.getBlockAt(x + cell.x(), y + cell.y(), z + cell.z());
         if (block.getState() instanceof TileState tile) {
-            tile.getPersistentDataContainer().set(caravanMarkerKey, PersistentDataType.STRING, site + "|" + marker);
-            if (tile instanceof org.bukkit.block.Lectern lectern) {
+            tile.getPersistentDataContainer().set(markerKey, PersistentDataType.STRING, site + "|" + marker);
+            if (title != null && page != null && tile instanceof org.bukkit.block.Lectern lectern) {
                 ItemStack journal = new ItemStack(Material.WRITTEN_BOOK);
                 if (journal.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta meta) {
-                    meta.setTitle("Путевой журнал");
-                    meta.setAuthor("Колбиджон");
-                    meta.addPage("Сначала напоили верблюдов. Затем разгрузили пряности. К сумеркам пересчитали фонари.");
+                    meta.setTitle(title);
+                    meta.setAuthor(markerKey.equals(chapelMarkerKey) ? "Отец Серафим" : "Колбиджон");
+                    meta.addPage(page);
                     journal.setItemMeta(meta);
                 }
                 lectern.getSnapshotInventory().setItem(0, journal);
@@ -430,69 +438,116 @@ public class StructureModule implements Listener {
         }
     }
 
-    public void buildPriestChapel(Location center) {
-        World w = center.getWorld();
-        if (w == null) return;
-        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
-
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                for (int dy = -5; dy <= -2; dy++) {
-                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
-                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
-                        base.setType(Material.COBBLESTONE);
-                    }
-                }
-                w.getBlockAt(bx + dx, by - 1, bz + dz).setType((Math.abs(dx) + Math.abs(dz)) % 2 == 0 ? Material.STONE_BRICKS : Material.MOSSY_STONE_BRICKS);
-                for (int y = 0; y <= 8; y++) {
-                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
-                }
-            }
-        }
-        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
-        for (int[] c : corners) {
-            for (int y = 0; y < 4; y++) {
-                w.getBlockAt(bx + c[0], by + y, bz + c[1]).setType(Material.STONE_BRICKS);
-            }
-        }
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                boolean inner = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
-                int roofY = inner ? by + 5 : by + 4;
-                w.getBlockAt(bx + dx, roofY, bz + dz).setType(Material.OAK_PLANKS);
-            }
-        }
-        // Side walls with windows and a clear central aisle.
-        for (int side : new int[]{-1, 1}) {
-            for (int z = -2; z <= 2; z++) {
-                w.getBlockAt(bx + side * 3, by, bz + z).setType(Material.STONE_BRICKS);
-                Material pane = z == -1 ? Material.BLUE_STAINED_GLASS : Material.YELLOW_STAINED_GLASS;
-                w.getBlockAt(bx + side * 3, by + 1, bz + z).setType(z % 2 == 0 ? Material.STONE_BRICKS : pane);
-                w.getBlockAt(bx + side * 3, by + 2, bz + z).setType(z % 2 == 0 ? Material.STONE_BRICKS : pane);
-                w.getBlockAt(bx + side * 3, by + 3, bz + z).setType(Material.STONE_BRICKS);
-            }
-            for (int z : new int[]{0, 2}) {
-                w.getBlockAt(bx + side * 2, by, bz + z).setType(Material.SPRUCE_SLAB);
-            }
-        }
-        for (int z = -1; z <= 3; z++) w.getBlockAt(bx, by, bz + z).setType(Material.RED_CARPET);
-        for (int dx = -1; dx <= 1; dx++) w.getBlockAt(bx + dx, by - 1, bz - 2).setType(Material.POLISHED_ANDESITE);
-        w.getBlockAt(bx, by, bz - 2).setType(Material.LECTERN);
-        Block bellBlock = w.getBlockAt(bx, by + 4, bz);
-        bellBlock.setType(Material.BELL);
-        if (bellBlock.getBlockData() instanceof org.bukkit.block.data.type.Bell bellData) {
-            bellData.setAttachment(org.bukkit.block.data.type.Bell.Attachment.CEILING);
-            bellBlock.setBlockData(bellData);
-        }
-        setLitCandle(w.getBlockAt(bx - 1, by, bz - 2), Material.WHITE_CANDLE);
-        setLitCandle(w.getBlockAt(bx + 1, by, bz - 2), Material.WHITE_CANDLE);
-        Block bannerBlock = w.getBlockAt(bx, by, bz - 3);
-        bannerBlock.setType(Material.WHITE_BANNER);
-        if (plugin.getReligionModule() != null) {
-            plugin.getReligionModule().addChurchLocation(bannerBlock.getLocation());
-        }
+    public boolean buildPriestChapel(Location center) {
+        World world = center.getWorld();
+        if (world == null || tooCloseToLandmark(center)
+                || !placeGroundLayout(center, ChapelLayout.WIDTH_RADIUS, ChapelLayout.DEPTH_RADIUS,
+                        ChapelLayout.LOW, ChapelLayout.HIGH, ChapelLayout.blocks())) return false;
+        int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
+        String site = world.getUID() + ":" + x + ":" + y + ":" + z;
+        markLandmark(world, x, y, z, ChapelLayout.LEDGER, chapelMarkerKey, site, "ledger",
+                "Записки звонаря", "Сначала позови синие сумерки. Затем разбуди башню. Последним ответит тёплое окно.");
+        markLandmark(world, x, y, z, ChapelLayout.ARCHIVE, chapelMarkerKey, site, "archive", null, null);
+        markLandmark(world, x, y, z, ChapelLayout.WEST_BELL, chapelMarkerKey, site, "west", null, null);
+        markLandmark(world, x, y, z, ChapelLayout.TOWER_BELL, chapelMarkerKey, site, "tower", null, null);
+        markLandmark(world, x, y, z, ChapelLayout.EAST_BELL, chapelMarkerKey, site, "east", null, null);
+        Location anchor = new Location(world, x, y, z);
+        chapelLocations.add(anchor);
+        saveLocations("chapels", chapelLocations);
+        if (plugin.getReligionModule() != null) plugin.getReligionModule().addChurchLocation(anchor);
         if (plugin.getNpcAiModule() != null) {
-            plugin.getNpcAiModule().spawnPriestAt(new Location(w, bx + 0.5, by, bz + 0.5));
+            var priest = ChapelLayout.PRIEST;
+            Villager villager = plugin.getNpcAiModule().spawnPriestAt(
+                    new Location(world, x + priest.x() + 0.5, y + priest.y(), z + priest.z() + 0.5));
+            if (villager != null) villager.setAI(false);
+        }
+        return true;
+    }
+
+    private boolean tooCloseToLandmark(Location center) {
+        return isTooClose(center, tentLocations, 32) || isTooClose(center, shrineLocations, 32)
+                || isTooClose(center, chapelLocations, 32);
+    }
+
+    private boolean placeGroundLayout(Location center, int rx, int rz, int low, int high,
+                                      java.util.Map<CaravanseraiLayout.Cell, String> layout) {
+        World w = center.getWorld();
+        if (w == null || w.getEnvironment() != World.Environment.NORMAL) return false;
+        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+        if (by + low < w.getMinHeight() || by + high >= w.getMaxHeight()) return false;
+        for (int x = -rx; x <= rx; x++) for (int z = -rz; z <= rz; z++) {
+            if (!w.isChunkLoaded((bx + x) >> 4, (bz + z) >> 4)) return false;
+            int ground = findNaturalGroundY(w, bx + x, bz + z);
+            if (ground < by - 2 || ground > by) return false;
+        }
+        var palette = new java.util.HashMap<String, org.bukkit.block.data.BlockData>();
+        for (var entry : layout.entrySet()) {
+            var c = entry.getKey();
+            if (!naturalForCaravanserai(w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z()), c.y())) return false;
+            palette.computeIfAbsent(entry.getValue(), key -> Bukkit.createBlockData("minecraft:" + key));
+        }
+        for (var entry : layout.entrySet()) {
+            var c = entry.getKey();
+            w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z()).setBlockData(palette.get(entry.getValue()), false);
+        }
+        return true;
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onChapelArtifact(PlayerInteractEvent event) {
+        Block block = event.getClickedBlock();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || block == null
+                || (block.getType() != Material.LECTERN && block.getType() != Material.BARREL)
+                || !(block.getState() instanceof TileState tile)) return;
+        String marker = tile.getPersistentDataContainer().get(chapelMarkerKey, PersistentDataType.STRING);
+        if (marker == null || !marker.contains("|")) return;
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        String prefix = marker.substring(0, marker.lastIndexOf('|') + 1);
+        Player player = event.getPlayer();
+        var data = player.getPersistentDataContainer();
+        String current = data.getOrDefault(chapelProgressKey, PersistentDataType.STRING, "");
+        if (marker.endsWith("|ledger")) {
+            if (!current.startsWith(prefix)) data.set(chapelProgressKey, PersistentDataType.STRING, prefix + "0");
+            player.sendMessage("§7[Серафим] §fЗаписки звонаря остались на кафедре. Порядок звона открывает архив.");
+            return; // Normal lectern GUI shows the book.
+        }
+        if (!marker.endsWith("|archive")) return;
+        event.setCancelled(true);
+        if (CaravanseraiTrail.progress(current, prefix) != 3) {
+            player.sendMessage("§7Архив закрыт. На замке три знака: окно, башня и ещё одно окно.");
+            return;
+        }
+        plugin.getMysteryModule().recordDiscovery(player, "chapel_echo", "Эхо Серафима",
+                plugin.menuIcon(Material.ECHO_SHARD, "§b§lЭхо Серафима", "§7Три колокола ответили друг другу."));
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
+    public void onChapelBell(org.bukkit.event.block.BellRingEvent event) {
+        if (!(event.getEntity() instanceof Player player)
+                || !(event.getBlock().getState() instanceof TileState tile)) return;
+        String marker = tile.getPersistentDataContainer().get(chapelMarkerKey, PersistentDataType.STRING);
+        if (marker == null) return;
+        int split = marker.lastIndexOf('|');
+        if (split <= 0) return;
+        String prefix = marker.substring(0, split + 1);
+        String action = marker.substring(split + 1);
+        var data = player.getPersistentDataContainer();
+        String current = data.getOrDefault(chapelProgressKey, PersistentDataType.STRING, "");
+        if (!current.startsWith(prefix)) {
+            player.sendMessage("§7[Колокола] §fСначала прочитай записки звонаря на кафедре.");
+            return;
+        }
+        int step = CaravanseraiTrail.progress(current, prefix);
+        if (step == 3) return;
+        int next = ChapelLayout.advance(step, action);
+        data.set(chapelProgressKey, PersistentDataType.STRING, prefix + next);
+        if (next == 3) {
+            player.sendMessage("§b[Эхо] §fПоследний звон отозвался в боковом архиве у алтаря.");
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 1.4f);
+        } else if (next == 0) {
+            player.sendMessage("§7[Колокола] §fЭхо оборвалось. Начни последовательность заново.");
+        } else {
+            player.sendActionBar("§b[Колокола] §fЭхо принято: " + next + "/3.");
         }
     }
 

@@ -74,7 +74,7 @@ commands:
     aliases: [медитация, созерцание]
   church:
     description: Установить/удалить зону Церкви (для OP)
-    usage: /church [remove]
+    usage: /church [find|chapel|remove]
     aliases: [церковь]
   prayer:
     description: Молитва, покаяние и благословение для христианского пути

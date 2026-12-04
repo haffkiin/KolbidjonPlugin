@@ -680,6 +680,25 @@ public class ReligionModule implements Listener {
                 return true;
             }
             case "church" -> {
+                if (args.length > 0 && args[0].equalsIgnoreCase("find")) {
+                    Location nearest = plugin.getStructureModule().findNearestChapel(player.getLocation());
+                    if (nearest == null) {
+                        player.sendMessage("§7Часовня Серафима в этом мире ещё не найдена. Ищи витражи и колокольню в новых чанках.");
+                    } else {
+                        player.sendMessage("§eЧасовня Серафима: X=" + nearest.getBlockX() + ", Z=" + nearest.getBlockZ());
+                    }
+                    return true;
+                }
+                if (args.length > 0 && args[0].equalsIgnoreCase("chapel")) {
+                    if (!player.hasPermission("kolbidjon.admin")) {
+                        player.sendMessage("§cСтроить часовню командой может только администратор.");
+                    } else if (plugin.getStructureModule().buildPriestChapel(player.getLocation())) {
+                        player.sendMessage("§aЧасовня Серафима построена.");
+                    } else {
+                        player.sendMessage("§eНужна ровная свободная площадка 13×15 на суше, вдали от других построек.");
+                    }
+                    return true;
+                }
                 if (!player.hasPermission("kolbidjon.admin")) {
                     player.sendMessage("§cКупи Стяг Церкви у Отца Серафима (12 изумрудов, нужно Благочестие ≥ 15) или попроси админа.");
                     return true;
