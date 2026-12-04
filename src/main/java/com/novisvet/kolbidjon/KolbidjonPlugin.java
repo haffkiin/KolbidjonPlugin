@@ -1522,8 +1522,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private void handleShaitanCommand(Player player, String[] args) {
         if (args.length > 0 && (args[0].equalsIgnoreCase("shrine") || args[0].equalsIgnoreCase("святилище"))) {
             if (args.length > 1 && args[1].equalsIgnoreCase("here") && player.hasPermission("kolbidjon.admin")) {
-                structureModule.buildApostateShrine(player.getLocation());
-                player.sendMessage("§4Святилище Отступника построено!");
+                if (structureModule.buildApostateShrine(player.getLocation())) {
+                    player.sendMessage("§4Святилище Отступника построено!");
+                } else {
+                    player.sendMessage("§eНужна ровная свободная площадка 11×11 на суше, вдали от других построек.");
+                }
                 return;
             }
             Location nearestShrine = structureModule.findNearestShrine(player.getLocation());

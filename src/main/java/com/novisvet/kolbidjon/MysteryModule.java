@@ -356,8 +356,8 @@ public class MysteryModule implements Listener {
         if (cmd.equals("discoveries")) {
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§b§lЛетопись Первооткрывателей (Секреты мира)");
-            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall", "caravan_archive", "chapel_echo"};
-            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак", "Архив трёх караванов", "Эхо Серафима"};
+            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall", "caravan_archive", "chapel_echo", "shrine_choice"};
+            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак", "Архив трёх караванов", "Эхо Серафима", "Цена пепла"};
             for (int i = 0; i < keys.length; i++) {
                 String path = "discoveries." + keys[i] + ".player";
                 if (plugin.getConfig().contains(path)) {

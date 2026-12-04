@@ -38,6 +38,8 @@ public class StructureModule implements Listener {
     private final NamespacedKey caravanProgressKey;
     private final NamespacedKey chapelMarkerKey;
     private final NamespacedKey chapelProgressKey;
+    private final NamespacedKey shrineMarkerKey;
+    private final NamespacedKey shrineClueKey;
     private final List<Location> shrineLocations = new ArrayList<>();
     private final List<Location> tentLocations = new ArrayList<>();
     private final List<Location> chapelLocations = new ArrayList<>();
@@ -49,6 +51,8 @@ public class StructureModule implements Listener {
         caravanProgressKey = new NamespacedKey(plugin, "caravan_progress");
         chapelMarkerKey = new NamespacedKey(plugin, "chapel_marker");
         chapelProgressKey = new NamespacedKey(plugin, "chapel_progress");
+        shrineMarkerKey = new NamespacedKey(plugin, "shrine_marker");
+        shrineClueKey = new NamespacedKey(plugin, "shrine_clue");
         this.apostateNpcKey = new NamespacedKey(plugin, "apostate_npc");
         loadLocations("shrines", shrineLocations);
         loadLocations("tents", tentLocations);
@@ -192,10 +196,7 @@ public class StructureModule implements Listener {
             if (y >= 60 && y <= 120) {
                 Location center = new Location(w, cx, y + 1, cz);
                 if (!isTooClose(center, shrineLocations, 320) && !isTooClose(center, tentLocations, 120)) {
-                    buildApostateShrine(center);
-                    shrineLocations.add(center);
-                    saveLocations("shrines", shrineLocations);
-                    return;
+                    if (buildApostateShrine(center)) return;
                 }
             }
         }
@@ -223,69 +224,25 @@ public class StructureModule implements Listener {
         }
     }
 
-    public void buildApostateShrine(Location center) {
+    public boolean buildApostateShrine(Location center) {
         World w = center.getWorld();
-        if (w == null) return;
-        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+        if (w == null || tooCloseToLandmark(center)
+                || !placeGroundLayout(center, ShrineLayout.RADIUS, ShrineLayout.RADIUS,
+                        ShrineLayout.LOW, ShrineLayout.HIGH, ShrineLayout.blocks())) return false;
+        int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
+        String site = w.getUID() + ":" + x + ":" + y + ":" + z;
+        markLandmark(w, x, y, z, ShrineLayout.LEDGER, shrineMarkerKey, site, "ledger", "Пепельная запись",
+                "У каждой сделки две стороны. Слева от разбитого окна запечатай реликвию. Справа можешь забрать её. Выбор записывается один раз.");
+        markLandmark(w, x, y, z, ShrineLayout.SEAL, shrineMarkerKey, site, "seal", null, null);
+        markLandmark(w, x, y, z, ShrineLayout.TAKE, shrineMarkerKey, site, "take", null, null);
 
-        // 9x9 dark stone platform with crying obsidian accents
-        for (int dx = -4; dx <= 4; dx++) {
-            for (int dz = -4; dz <= 4; dz++) {
-                if (Math.abs(dx) == 4 && Math.abs(dz) == 4) continue;
-                for (int dy = -5; dy <= -2; dy++) {
-                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
-                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
-                        base.setType(Material.BLACKSTONE);
-                    }
-                }
-                Material floorMat = (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) ? Material.RED_NETHER_BRICKS
-                        : ((Math.abs(dx) + Math.abs(dz)) % 3 == 0 ? Material.CRYING_OBSIDIAN : Material.POLISHED_BLACKSTONE_BRICKS);
-                w.getBlockAt(bx + dx, by - 1, bz + dz).setType(floorMat);
-                for (int y = 0; y <= 8; y++) {
-                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
-                }
-            }
+        var cache = ShrineLayout.MARKET_CHEST;
+        if (w.getBlockAt(x + cache.x(), y + cache.y(), z + cache.z()).getState() instanceof Chest chest) {
+            chest.getInventory().addItem(new ItemStack(Material.COPPER_INGOT, 6 + random.nextInt(6)),
+                    new ItemStack(Material.BONE, 4), new ItemStack(Material.COAL, 5));
         }
-
-        // 4 Corner Pillars with Soul Lanterns
-        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
-        for (int[] c : corners) {
-            int px = bx + c[0], pz = bz + c[1];
-            w.getBlockAt(px, by, pz).setType(Material.POLISHED_BLACKSTONE_BRICKS);
-            w.getBlockAt(px, by + 1, pz).setType(Material.BLACKSTONE_WALL);
-            w.getBlockAt(px, by + 2, pz).setType(Material.BLACKSTONE_WALL);
-            w.getBlockAt(px, by + 3, pz).setType(Material.POLISHED_BLACKSTONE_BRICKS);
-            w.getBlockAt(px, by + 4, pz).setType(Material.SOUL_LANTERN);
-        }
-
-        // Dark roof arch frame
-        for (int dx = -3; dx <= 3; dx++) {
-            w.getBlockAt(bx + dx, by + 3, bz - 3).setType(Material.NETHER_BRICK_FENCE);
-            w.getBlockAt(bx + dx, by + 3, bz + 3).setType(Material.NETHER_BRICK_FENCE);
-        }
-        for (int dz = -3; dz <= 3; dz++) {
-            w.getBlockAt(bx - 3, by + 3, bz + dz).setType(Material.NETHER_BRICK_FENCE);
-            w.getBlockAt(bx + 3, by + 3, bz + dz).setType(Material.NETHER_BRICK_FENCE);
-        }
-
-        // Central Altar & Abyss Chest
-        w.getBlockAt(bx, by, bz).setType(Material.CHISELED_POLISHED_BLACKSTONE);
-        w.getBlockAt(bx, by + 1, bz).setType(Material.SOUL_CAMPFIRE);
-        setLitCandle(w.getBlockAt(bx - 1, by, bz), Material.RED_CANDLE);
-        setLitCandle(w.getBlockAt(bx + 1, by, bz), Material.RED_CANDLE);
-
-        Block chestBlock = w.getBlockAt(bx, by, bz - 2);
-        chestBlock.setType(Material.CHEST);
-        if (chestBlock.getState() instanceof Chest chest) {
-            chest.getInventory().addItem(
-                    new ItemStack(Material.COPPER_INGOT, 6 + random.nextInt(6)),
-                    new ItemStack(Material.BONE, 4),
-                    new ItemStack(Material.COAL, 5)
-            );
-        }
-
-        // Spawn Apostate Teacher NPC
-        Location npcLoc = new Location(w, bx + 0.5, by, bz + 1.5);
+        var teacher = ShrineLayout.TEACHER;
+        Location npcLoc = new Location(w, x + teacher.x() + 0.5, y + teacher.y(), z + teacher.z() + 0.5);
         Villager apostate = (Villager) w.spawnEntity(npcLoc, EntityType.VILLAGER);
         apostate.setCustomName("§4§lОтступник Иблиса §8(Тёмная Лавка)");
         apostate.setCustomNameVisible(true);
@@ -294,7 +251,45 @@ public class StructureModule implements Listener {
         apostate.setVillagerExperience(1);
         apostate.setInvulnerable(true);
         apostate.setRemoveWhenFarAway(false);
+        apostate.setAI(false);
         apostate.getPersistentDataContainer().set(apostateNpcKey, PersistentDataType.BYTE, (byte) 1);
+        shrineLocations.add(new Location(w, x, y, z));
+        saveLocations("shrines", shrineLocations);
+        return true;
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onShrineArtifact(PlayerInteractEvent event) {
+        Block block = event.getClickedBlock();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || block == null
+                || (block.getType() != Material.LECTERN && block.getType() != Material.BARREL)
+                || !(block.getState() instanceof TileState tile)) return;
+        String marker = tile.getPersistentDataContainer().get(shrineMarkerKey, PersistentDataType.STRING);
+        if (marker == null) return;
+        int split = marker.lastIndexOf('|');
+        if (split <= 0) return;
+        String site = marker.substring(0, split);
+        String action = marker.substring(split + 1);
+        if (!"ledger".equals(action)) event.setCancelled(true);
+        if (event.getHand() != EquipmentSlot.HAND) return;
+
+        Player player = event.getPlayer();
+        var data = player.getPersistentDataContainer();
+        if ("ledger".equals(action)) {
+            data.set(shrineClueKey, PersistentDataType.STRING, site);
+            player.sendMessage("§8[Руины] §7Прочти запись: из двух реликвариев можно выбрать один.");
+            return;
+        }
+        if (!"seal".equals(action) && !"take".equals(action)) return;
+        if (!site.equals(data.get(shrineClueKey, PersistentDataType.STRING))) {
+            player.sendMessage("§7Сначала узнай историю места из пепельной записи на кафедре.");
+            return;
+        }
+        boolean seal = "seal".equals(action);
+        ItemStack relic = seal
+                ? plugin.menuIcon(Material.AMETHYST_SHARD, "§d§lСломанная печать", "§7Ты оставил реликвию запечатанной.")
+                : plugin.menuIcon(Material.CRYING_OBSIDIAN, "§5§lУголь Отступника", "§7Ты унёс реликвию из руин.");
+        plugin.getMysteryModule().recordDiscovery(player, "shrine_choice", "Цена пепла", relic);
     }
 
     public boolean buildKolbidjonTent(Location center) {
@@ -372,7 +367,7 @@ public class StructureModule implements Listener {
                 ItemStack journal = new ItemStack(Material.WRITTEN_BOOK);
                 if (journal.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta meta) {
                     meta.setTitle(title);
-                    meta.setAuthor(markerKey.equals(chapelMarkerKey) ? "Отец Серафим" : "Колбиджон");
+                    meta.setAuthor(markerKey.equals(chapelMarkerKey) ? "Отец Серафим" : markerKey.equals(shrineMarkerKey) ? "Отступник" : "Колбиджон");
                     meta.addPage(page);
                     journal.setItemMeta(meta);
                 }
@@ -548,14 +543,6 @@ public class StructureModule implements Listener {
             player.sendMessage("§7[Колокола] §fЭхо оборвалось. Начни последовательность заново.");
         } else {
             player.sendActionBar("§b[Колокола] §fЭхо принято: " + next + "/3.");
-        }
-    }
-
-    private void setLitCandle(Block b, Material candleMat) {
-        b.setType(candleMat);
-        if (b.getBlockData() instanceof org.bukkit.block.data.type.Candle candle) {
-            candle.setLit(true);
-            b.setBlockData(candle);
         }
     }
 
