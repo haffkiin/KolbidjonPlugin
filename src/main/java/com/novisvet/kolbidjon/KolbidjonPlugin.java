@@ -1506,21 +1506,28 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         return false;
     }
 
+    private boolean isWarLightChampion(Player player) {
+        if (isIslam(player)) return getInt(player, imanKey) >= 25;
+        return religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY
+                && religionModule.getPiety(player) >= 35;
+    }
+
     private void handleWarCommand(Player player) {
         List<String> light = new ArrayList<>();
         List<String> dark = new ArrayList<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            int iman = getInt(p, imanKey);
-            if (iman >= 25) {
-                light.add("§a" + p.getName() + " §7(" + iman + ")");
-            } else if (iman <= -20) {
-                dark.add("§c" + p.getName() + " §7(" + iman + ")");
+            if (isWarLightChampion(p)) {
+                String score = isIslam(p) ? "Иман " + getInt(p, imanKey)
+                        : "Благочестие " + religionModule.getPiety(p);
+                light.add("§a" + p.getName() + " §7(" + score + ")");
+            } else if (isShaitanEnvoy(p)) {
+                dark.add("§c" + p.getName() + " §7(" + getInt(p, imanKey) + ")");
             }
         }
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§6§lПротивостояние Света и Тьмы");
         player.sendMessage("§eСчёт побед: §aСвет " + lightWins + " §7vs §c" + darkWins + " Тьма");
-        player.sendMessage("§aПраведники (Иман ≥ 25): " + (light.isEmpty() ? "§7никого" : String.join("§7, ", light)));
+        player.sendMessage("§aЗащитники Света (Иман ≥ 25 или Благочестие ≥ 35): " + (light.isEmpty() ? "§7никого" : String.join("§7, ", light)));
         player.sendMessage("§4Посланники Шайтана (Иман ≤ -20): " + (dark.isEmpty() ? "§7никого" : String.join("§7, ", dark)));
         player.sendMessage("§8§m----------------------------------------");
     }
@@ -3075,8 +3082,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 Bukkit.broadcastMessage("§6✦ [Свет победил!] §a" + killer.getName() + " §fодолел Посланника Шайтана §c" + victim.getName() + "§f! §7(Счёт: " + lightWins + ":" + darkWins + ")");
                 return;
             }
-            if (isShaitanEnvoy(killer) && ((isIslam(victim) && getInt(victim, imanKey) >= 25)
-                    || (religionModule.getFaith(victim) == ReligionModule.Faith.CHRISTIANITY && religionModule.getPiety(victim) >= 35))) {
+            if (isShaitanEnvoy(killer) && isWarLightChampion(victim)) {
                 darkWins++;
                 getConfig().set("war.dark_wins", darkWins);
                 addInt(killer, imanKey, -8);
