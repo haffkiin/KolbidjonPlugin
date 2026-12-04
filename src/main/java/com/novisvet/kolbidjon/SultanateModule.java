@@ -10,6 +10,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.data.type.Bed;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -42,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -570,7 +572,7 @@ public class SultanateModule implements Listener {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
                 if (!w.isChunkLoaded(chunkX, chunkZ)) continue;
                 for (BlockState state : w.getChunkAt(chunkX, chunkZ).getTileEntities()) {
-                    if (!state.getType().name().endsWith("_BED")) continue;
+                    if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
                     Location bed = state.getLocation();
                     if (Math.abs(bed.getBlockX() - center.getBlockX()) > radius) continue;
                     if (Math.abs(bed.getBlockZ() - center.getBlockZ()) > radius) continue;
@@ -593,10 +595,15 @@ public class SultanateModule implements Listener {
         if (w == null) return 0;
         int beds = 0;
         int cx = center.getBlockX(), cy = center.getBlockY(), cz = center.getBlockZ();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = -height; dy <= height; dy++) {
-                    if (w.getBlockAt(cx + dx, cy + dy, cz + dz).getType().name().endsWith("_BED")) {
+        int bottom = Math.max(w.getMinHeight(), cy - height);
+        int top = Math.min(w.getMaxHeight() - 1, cy + height);
+        for (int x = cx - radius; x <= cx + radius; x++) {
+            for (int z = cz - radius; z <= cz + radius; z++) {
+                if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
+                for (int y = bottom; y <= top; y++) {
+                    Block block = w.getBlockAt(x, y, z);
+                    if (block.getType().name().endsWith("_BED") && block.getBlockData() instanceof Bed bedData
+                            && bedData.getPart() == Bed.Part.HEAD) {
                         beds++;
                     }
                 }
@@ -965,7 +972,17 @@ public class SultanateModule implements Listener {
                     return true;
                 }
                 ReligionModule rm = plugin.getReligionModule();
-                ReligionModule.Faith nextFaith = ReligionModule.Faith.fromString(args[1]);
+                ReligionModule.Faith nextFaith = switch (args[1].toLowerCase(Locale.ROOT)) {
+                    case "islam", "ислам" -> ReligionModule.Faith.ISLAM;
+                    case "christianity", "christian", "христианство", "православие" -> ReligionModule.Faith.CHRISTIANITY;
+                    case "buddhism", "buddha", "буддизм", "будда" -> ReligionModule.Faith.BUDDHISM;
+                    case "secular", "светский" -> ReligionModule.Faith.SECULAR;
+                    default -> null;
+                };
+                if (nextFaith == null) {
+                    player.sendMessage("§cНеизвестный путь. §f/sultan religion <islam|christianity|buddhism|secular>");
+                    return true;
+                }
                 String curFaith = plugin.getConfig().getString("cities." + cityId + ".faith", "ISLAM");
                 if (nextFaith.name().equals(curFaith)) {
                     player.sendMessage("§eВ вашем Султанате уже установлена эта вера!");
