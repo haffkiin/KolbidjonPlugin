@@ -334,7 +334,8 @@ public class StructureModule implements Listener {
             markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LAMP, site, "lamp");
             markCaravanserai(w, bx, by, bz, CaravanseraiLayout.ARCHIVE, site, "archive");
             var npc = CaravanseraiLayout.MERCHANT;
-            plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
+            Villager merchant = plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
+            if (merchant != null) merchant.setAI(false);
             tentLocations.add(new Location(w, bx, by, bz));
             saveLocations("tents", tentLocations);
             return true;

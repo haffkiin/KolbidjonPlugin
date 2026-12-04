@@ -339,9 +339,7 @@ public class MysteryModule implements Listener {
 
         plugin.getConfig().set(playerClaimPath, true);
         plugin.saveConfig();
-        if (reward != null) {
-            player.getInventory().addItem(reward);
-        }
+        giveOrDrop(player, reward);
         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.1f);
         player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.5, 0), 35, 0.7, 0.8, 0.7, 0.04);
     }

@@ -1774,8 +1774,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         player.sendMessage("§8§m----------------------------------------");
     }
 
-    public void spawnKolbidjonAt(Location loc) {
-        if (loc.getWorld() == null) return;
+    public Villager spawnKolbidjonAt(Location loc) {
+        if (loc.getWorld() == null) return null;
         Villager villager = (Villager) loc.getWorld().spawnEntity(loc, EntityType.VILLAGER);
         villager.setCustomName("§6§lКолбиджон §e(Хранитель Халяль Лавки)");
         villager.setCustomNameVisible(true);
@@ -1785,6 +1785,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         villager.setInvulnerable(true);
         villager.setRemoveWhenFarAway(false);
         villager.getPersistentDataContainer().set(kolbidjonNpcKey, PersistentDataType.BYTE, (byte) 1);
+        return villager;
     }
 
     private void spawnKolbidjon(Player player) {
