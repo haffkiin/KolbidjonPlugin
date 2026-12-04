@@ -178,6 +178,18 @@ public class NpcAiModule implements Listener {
         Player player = event.getPlayer();
         if (player.isSneaking()) {
             event.setCancelled(true);
+            if (!plugin.getConfig().getBoolean("ai.enabled", true) || !hasAiCredentials()) {
+                var oldSession = activeSessions.remove(player.getUniqueId());
+                String guide = switch (persona) {
+                    case PRIEST -> "/religion priest";
+                    case ADVISOR, CITIZEN -> "/sultan";
+                    case APOSTATE -> "/shaitan shrine";
+                    case KOLBIDJON -> "/kolbidjon";
+                };
+                player.sendMessage("§7Живой диалог недоступен. Подсказки: §f" + guide + "§7; лавка открывается обычным ПКМ.");
+                if (oldSession != null) player.sendMessage("§7Закрыто: следующие сообщения идут в общий чат.");
+                return;
+            }
             String label = persona.getDefaultName();
             activeSessions.put(player.getUniqueId(), new DialogueSession(
                     v.getUniqueId(), persona, label, System.currentTimeMillis() + 60_000L));
@@ -310,6 +322,14 @@ public class NpcAiModule implements Listener {
      */
     public void handleChatAsync(Player player, String rawMessage, boolean privateMode) {
         if (!plugin.getConfig().getBoolean("ai.enabled", true)) {
+            if (privateMode) {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    var closed = activeSessions.remove(player.getUniqueId());
+                    if (closed != null && player.isOnline()) {
+                        player.sendMessage("§7Живой диалог отключён. Это сообщение не отправлено. Следующие сообщения идут в общий чат.");
+                    }
+                });
+            }
             return;
         }
         String msg = rawMessage.trim();
@@ -821,6 +841,11 @@ public class NpcAiModule implements Listener {
     private static String truncate(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max) + "...";
+    }
+
+    private boolean hasAiCredentials() {
+        String envKey = System.getenv("KOLBIDJON_AI_KEY");
+        return (envKey != null && !envKey.isBlank()) || !plugin.getConfig().getString("ai.api_key", "").isBlank();
     }
 
     public void testConnectionAsync(org.bukkit.command.CommandSender sender) {
