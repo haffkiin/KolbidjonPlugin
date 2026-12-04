@@ -70,3 +70,13 @@ mystery:
     # Расстояние падения от случайного ночного игрока.
     min-distance: 35
     max-distance: 75
+
+winter:
+  snow:
+    enabled: true
+    time-zone: 'Europe/Moscow'
+    from: '12-01'
+    peak-from: '12-27'
+    through: '01-08'
+    viewers-per-tick: 24
+    clouds-per-viewer: 5

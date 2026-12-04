@@ -379,6 +379,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         structureModule = new StructureModule(this);
         mysteryModule = new MysteryModule(this);
         npcAiModule = new NpcAiModule(this);
+        new WinterSnow(this).start();
 
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getPluginManager().registerEvents(religionModule, this);

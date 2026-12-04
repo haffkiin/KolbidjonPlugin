@@ -93,6 +93,11 @@ commands:
     usage: /discoveries
     aliases: [открытия, тайны]
 
+  winter:
+    description: Сезонный снег и предпросмотр
+    usage: /winter [status|snow [toggle|preview|stop]]
+    aliases: [зима]
+
 permissions:
   kolbidjon.admin:
     description: Полный доступ к административным командам KolbidjonPlugin
