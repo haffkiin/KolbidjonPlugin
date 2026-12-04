@@ -648,7 +648,9 @@ public class ReligionModule implements Listener {
                             player.sendMessage("§f1. Ищи §eСеверную Часовню §fв новых чанках (>160 бл. от спавна).");
                         }
                         player.sendMessage("§f2. Либо соверши §eОбряд Призыва§f: поставь §eКафедру (Аналой)§f, окружи с 4 сторон свечами/факелами и кликни ПКМ книгой (или Евангелием) с §e4 изумрудами§f в инвентаре!");
-                        player.sendMessage("§73. После загадки колоколов в часовне Серафим расскажет о шёпоте: §f/prayer trial§7.");
+                        if (plugin.getConfig().getBoolean("religion.chapel-temptation-enabled", true)) {
+                            player.sendMessage("§73. После загадки колоколов в часовне Серафим расскажет о шёпоте: §f/prayer trial§7.");
+                        }
                         if (player.hasPermission("kolbidjon.admin")) {
                             player.sendMessage("§7(OP: призвать прямо сюда — §f/religion priest spawn§7)");
                         }
@@ -1512,7 +1514,7 @@ public class ReligionModule implements Listener {
 
     private boolean isPriestAltarLight(Block b) {
         Material t = b.getType();
-        return t == Material.TORCH || t == Material.WALL_TORCH || t.name().endsWith("_CANDLE");
+        return t == Material.TORCH || t == Material.WALL_TORCH || t == Material.CANDLE || t.name().endsWith("_CANDLE");
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

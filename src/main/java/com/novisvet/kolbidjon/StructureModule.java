@@ -510,6 +510,10 @@ public class StructureModule implements Listener {
         }
         plugin.getMysteryModule().recordDiscovery(player, "chapel_echo", "Эхо Серафима",
                 plugin.menuIcon(Material.ECHO_SHARD, "§b§lЭхо Серафима", "§7Три колокола ответили друг другу."));
+        if (plugin.getConfig().getBoolean("religion.chapel-temptation-enabled", true)
+                && plugin.getReligionModule().getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
+            player.sendMessage("§e[Серафим] §7Если услышишь под колоколом ещё один голос, не торопись отвечать. §f/prayer trial");
+        }
     }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
