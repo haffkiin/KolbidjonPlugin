@@ -144,10 +144,13 @@ public class ClimateArmorModule implements Listener {
     private boolean isNearHeatSource(Block center) {
         World w = center.getWorld();
         int bx = center.getX(), by = center.getY(), bz = center.getZ();
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    Material t = w.getBlockAt(bx + dx, by + dy, bz + dz).getType();
+        int low = Math.max(w.getMinHeight(), by - 2);
+        int high = Math.min(w.getMaxHeight() - 1, by + 2);
+        for (int x = bx - 3; x <= bx + 3; x++) {
+            for (int z = bz - 3; z <= bz + 3; z++) {
+                if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
+                for (int y = low; y <= high; y++) {
+                    Material t = w.getBlockAt(x, y, z).getType();
                     if (t == Material.TORCH || t == Material.WALL_TORCH || t == Material.CAMPFIRE ||
                             t == Material.SOUL_CAMPFIRE || t == Material.FURNACE || t == Material.BLAST_FURNACE ||
                             t == Material.SMOKER || t == Material.LAVA || t == Material.FIRE) {
@@ -233,11 +236,12 @@ public class ClimateArmorModule implements Listener {
                 // 4. Winter / Cold Biomes & High Peaks (roof helps, but does not fully replace fire/leather)
                 int cold = coldLevel.getOrDefault(player.getUniqueId(), 0);
                 int warmth = getLeatherWarmthCount(player);
-                boolean freezingBiome = temp <= coldTemperature || player.getLocation().getY() >= coldAltitude;
-                boolean warmed = safeZone || warmth >= 2 || isNearHeatSource(b);
+                boolean freezingBiome = w.getEnvironment() == World.Environment.NORMAL
+                        && (temp <= coldTemperature || b.getY() >= coldAltitude);
+                boolean warmed = freezingBiome && (safeZone || warmth >= 2 || isNearHeatSource(b));
                 boolean sheltered = !inSky && !player.isInWater();
 
-                if (w.getEnvironment() == World.Environment.NORMAL && freezingBiome && !warmed) {
+                if (freezingBiome && !warmed) {
                     int coldGain = player.isInWater() ? 16 : (warmth == 1 ? 3 : 6);
                     if (sheltered) {
                         coldGain = Math.max(1, (int) Math.round(coldGain * shelterFactor));
