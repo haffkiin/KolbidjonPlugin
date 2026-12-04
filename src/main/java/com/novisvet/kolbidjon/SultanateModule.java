@@ -654,6 +654,102 @@ public class SultanateModule implements Listener {
         }
     }
 
+    private void runCouncil(Player player, String[] args) {
+        String cityId = getPlayerCity(player);
+        if (cityId == null) {
+            player.sendMessage("§e[Тарик] §fСначала вступи в Султанат или основай свой: /sultan create <название>.");
+            return;
+        }
+        String action = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "";
+        Location hall = getCityLocation(cityId, "council");
+        if ("build".equals(action)) {
+            if (!canCommandCity(player, cityId)) {
+                player.sendMessage("§cПостроить штаб может только руководство Султаната.");
+                return;
+            }
+            if (hall != null) {
+                player.sendMessage("§e[Тарик] §fШтаб уже отмечен на карте: X=" + hall.getBlockX() + ", Z=" + hall.getBlockZ());
+                return;
+            }
+            Location here = player.getLocation().getBlock().getLocation();
+            Location center = getCityLocation(cityId, "center");
+            if (center == null) {
+                player.sendMessage("§cЦентр Султаната сейчас недоступен.");
+                return;
+            }
+            for (int x : new int[]{-CouncilLayout.RX, CouncilLayout.RX}) {
+                for (int z : new int[]{-CouncilLayout.RZ, CouncilLayout.RZ}) {
+                    if (!isWithin(center, here.clone().add(x, CouncilLayout.HIGH, z), getCityRadius(), getCityHeight())
+                            || !isWithin(center, here.clone().add(x, CouncilLayout.LOW, z), getCityRadius(), getCityHeight())) {
+                        player.sendMessage("§eВся площадка 9×11 должна находиться внутри твоего Султаната.");
+                        return;
+                    }
+                }
+            }
+            if (!plugin.getStructureModule().buildCouncilHall(here)) {
+                player.sendMessage("§eНужна ровная свободная площадка 9×11 вдали от других построек плагина.");
+                return;
+            }
+            setCityLocation(cityId, "council", here);
+            plugin.saveConfig();
+            player.sendMessage("§b[Тарик] §fШтаб с картографической готов. Следующий шаг: /sultan council.");
+            return;
+        }
+        if (!action.isEmpty() && !"claim".equals(action)) {
+            player.sendMessage("§7Использование: §f/sultan council [build|claim]");
+            return;
+        }
+
+        Chest barn = loadedChest(getCityLocation(cityId, "barn"));
+        Chest treasury = loadedChest(getCityLocation(cityId, "treasury"));
+        int food = 0;
+        if (barn != null) for (ItemStack item : barn.getInventory().getContents()) {
+            if (item != null && item.getType().isEdible()) food += item.getAmount();
+        }
+        boolean complete = plugin.getConfig().getBoolean("cities." + cityId + ".council_provisions_claimed", false);
+        if ("claim".equals(action)) {
+            if (!canCommandCity(player, cityId)) {
+                player.sendMessage("§cПолучить награду в казну может только руководство Султаната.");
+                return;
+            }
+            if (complete) {
+                player.sendMessage("§7[Тарик] §fНаграда за первый обоз уже получена.");
+                return;
+            }
+            if (!CouncilLayout.ready(hall != null, treasury != null, food)) {
+                player.sendMessage("§e[Тарик] §fОбоз ещё не готов. Условия: /sultan council.");
+                return;
+            }
+            Inventory target = treasury.getInventory();
+            ItemStack voucher = plugin.menuIcon(Material.MAP, "§b§lХартия первого обоза",
+                    "§7Тарик подтвердил, что поселение готово принять первый обоз.");
+            if (!target.addItem(voucher).isEmpty()) {
+                player.sendMessage("§eВ казне нет свободного места для хартии.");
+                return;
+            }
+            plugin.getConfig().set("cities." + cityId + ".council_provisions_claimed", true);
+            plugin.saveConfig();
+            player.sendMessage("§b[Тарик] §fПервый обоз принят. Хартия Султаната лежит в казне.");
+            return;
+        }
+
+        player.sendMessage("§b§l[Тарик] Первое задание: принять обоз");
+        player.sendMessage(hall == null ? "§7Штаб: §f/sultan council build"
+                : "§aШтаб: §fX=" + hall.getBlockX() + ", Z=" + hall.getBlockZ());
+        player.sendMessage(barn == null ? "§7Амбар: назначь сундук или прогрузи его чанк. §f/sultan setbarn"
+                : "§7Запасы в амбаре: §f" + food + "/" + CouncilLayout.FOOD);
+        player.sendMessage(treasury == null ? "§7Казна: назначь сундук или прогрузи его чанк. §f/sultan settreasury"
+                : "§aКазна на месте.");
+        player.sendMessage(complete ? "§aОбоз принят, хартия выдана."
+                : "§7Когда всё готово, правитель может принять обоз: §f/sultan council claim");
+    }
+
+    private Chest loadedChest(Location loc) {
+        if (loc == null || loc.getWorld() == null
+                || !loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return null;
+        return loc.getBlock().getState() instanceof Chest chest ? chest : null;
+    }
+
     // --- Commands: /sultan ---
 
     public boolean handleCommand(CommandSender sender, String[] args) {
@@ -676,6 +772,7 @@ public class SultanateModule implements Listener {
             player.sendMessage("§7Границы: §fрадиус " + Math.round(getCityRadius()) + " §7| §fвысота ±" + Math.round(getCityHeight()));
             player.sendMessage("§7Привязка складов (смотреть на сундук): §f/sultan setbarn §7| §f/sultan settreasury");
             player.sendMessage("§7Наём: §f/sultan hire <имя> <farmer|worker|trader|janissary>");
+            player.sendMessage("§7Штаб и первый обоз Тарика: §f/sultan council");
             player.sendMessage("§7Захват деревни: §f/sultan claim §7| Смена веры города: §f/sultan religion <islam|christianity|buddhism|secular>");
             player.sendMessage("§8§m----------------------------------------");
             return true;
@@ -712,6 +809,10 @@ public class SultanateModule implements Listener {
                 player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
                 Bukkit.broadcastMessage("§6§l[СУЛТАНАТ] §f" + player.getName() + " основал Султанат «§e" + cityName + "§f»!");
                 player.sendMessage("§b[Советник] §fК вам приставлен §b§lМагистр Тарик§f! (Shift+ПКМ или «Тарик, ...» в чат)");
+                return true;
+            }
+            case "council", "совет" -> {
+                runCouncil(player, args);
                 return true;
             }
             case "advisor", "советник" -> {

@@ -459,6 +459,12 @@ public class StructureModule implements Listener {
         return true;
     }
 
+    public boolean buildCouncilHall(Location center) {
+        return !tooCloseToLandmark(center)
+                && placeGroundLayout(center, CouncilLayout.RX, CouncilLayout.RZ,
+                        CouncilLayout.LOW, CouncilLayout.HIGH, CouncilLayout.blocks());
+    }
+
     private boolean tooCloseToLandmark(Location center) {
         return isTooClose(center, tentLocations, 32) || isTooClose(center, shrineLocations, 32)
                 || isTooClose(center, chapelLocations, 32);

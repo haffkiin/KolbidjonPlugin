@@ -82,7 +82,7 @@ commands:
     aliases: [молитва]
   sultan:
     description: Управление Султанатом, складами, советником, профессиями и захватом деревень
-    usage: /sultan [create|info|advisor|setbarn|settreasury|rank|hire|religion|claim]
+    usage: /sultan [create|info|advisor|council|setbarn|settreasury|rank|hire|religion|claim]
     aliases: [султанат, султан]
   guide:
     description: Понятный гид-туториал по серверу (и загадки тайн)
