@@ -4,7 +4,7 @@
 
 ## Сборка
 
-Нужны JDK 25 и API Purpur 26.2 (`purpur-api-26.2.jar` + его зависимости: Guava и JetBrains annotations). API 26.2 скомпилирован под class version 69, поэтому JDK 21 его уже не читает.
+Нужны JDK 25 и API Purpur 26.2 (`purpur-api-26.2.jar` + его зависимости: Guava, Gson и JetBrains annotations). API 26.2 скомпилирован под class version 69, поэтому JDK 21 его уже не читает.
 
 ```powershell
 $env:PURPUR_API = "C:\path\to\purpur-api-26.2.jar"
