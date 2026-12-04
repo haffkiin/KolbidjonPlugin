@@ -350,6 +350,11 @@ public class MysteryModule implements Listener {
         if (!(sender instanceof Player player)) return true;
         String cmd = command.getName().toLowerCase();
         if (cmd.equals("guide")) {
+            if (args.length > 0) {
+                if (args[0].equalsIgnoreCase("road") || args[0].equalsIgnoreCase("дорога"))
+                    return handleRoadChronicle(player, args);
+                return false;
+            }
             openGuideMenu(player);
             return true;
         }
@@ -375,6 +380,58 @@ public class MysteryModule implements Listener {
             return true;
         }
         return false;
+    }
+
+    private boolean handleRoadChronicle(Player player, String[] args) {
+        if (args.length > 2 || (args.length == 2
+                && !(args[1].equalsIgnoreCase("claim") || args[1].equalsIgnoreCase("получить")))) return false;
+        String claim = "road_chronicle_claimed." + player.getUniqueId();
+        boolean already = plugin.getConfig().getBoolean(claim, false);
+        java.util.function.Predicate<String> found = key -> hasClaimedDiscovery(player, key);
+        int total = RoadChronicle.STOPS.size();
+        int progress = RoadChronicle.progress(found);
+        if (args.length == 2) {
+            if (already) {
+                player.sendMessage("§7Картографическая летопись за этот маршрут уже получена.");
+            } else if (!RoadChronicle.claimable(found, false)) {
+                player.sendMessage("§7В архиве ещё не хватает путевых записей (" + progress + "/" + total + "). Подсказки: §f/guide road§7.");
+            } else if (!player.getInventory().addItem(createRoadChronicleBook()).isEmpty()) {
+                player.sendMessage("§7Освободи одно место в инвентаре. Записи никуда не денутся.");
+            } else {
+                plugin.getConfig().set(claim, true);
+                plugin.saveConfig();
+                player.sendMessage("§6[Тарик] §fТри записи сложились в одну историю. Вот летопись старого обоза.");
+            }
+            return true;
+        }
+
+        player.sendMessage("§6§lДорога старого обоза §f(" + progress + "/" + total + ")");
+        for (var stop : RoadChronicle.STOPS) {
+            player.sendMessage(found.test(stop.key()) ? "§a✔ " + stop.name()
+                    : "§7? " + stop.name() + " (§f" + stop.route() + "§7). " + stop.clue());
+        }
+        player.sendMessage(already ? "§7Летопись уже получена."
+                : "§7Посети три места в любом порядке. В конце §f/guide road claim§7 выдаст книгу. Веру менять не нужно.");
+        return true;
+    }
+
+    private ItemStack createRoadChronicleBook() {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
+        if (book.getItemMeta() instanceof BookMeta meta) {
+            meta.setTitle("Дорога старого обоза");
+            meta.setAuthor("Магистр Тарик");
+            meta.addPage("Когда встала метель, дорогу больше нельзя было узнать по колее. "
+                    + "Колбиджон перечитал накладную и заметил: в списке был лишний воз. "
+                    + "Его не ограбили, его отправили по короткому обходу.");
+            meta.addPage("У Серафима в ту ночь звонили в три колокола. "
+                    + "Путники услышали их и нашли ночлег. До рассвета они поделили хлеб и не спорили, кто первым увидел свет.");
+            meta.addPage("На карте Отступника обход шёл прямо через каменную стену. "
+                    + "За её пределами не было ни воды, ни крова. На новой карте я пометил три вещи: вода, кров, припасы. "
+                    + "Без людей, которые их оставляют, тракт так и остался бы линией на бумаге.");
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "road_chronicle");
+            book.setItemMeta(meta);
+        }
+        return book;
     }
 
     public void openGuideMenu(Player player) {
@@ -407,7 +464,8 @@ public class MysteryModule implements Listener {
                 "§7В мире спрятаны Монолиты, Святилища, ритуалы и чудеса.",
                 "§eНажми сюда, чтобы получить §5Свиток с загадкой§e!",
                 "§bЛетопись открытий: §f/discoveries",
-                "§bЛичный журнал тайн: §f/discoveries me"));
+                "§bЛичный журнал тайн: §f/discoveries me",
+                "§6Дорога старого обоза: §f/guide road"));
         inv.setItem(22, plugin.menuIcon(Material.EMERALD, "§a§lПолучить Свиток Загадки",
                 "§7Выдаёт случайную таинственную подсказку без прямых ответов."));
 
