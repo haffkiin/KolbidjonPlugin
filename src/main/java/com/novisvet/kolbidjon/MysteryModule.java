@@ -318,7 +318,7 @@ public class MysteryModule implements Listener {
         return plugin.getConfig().getBoolean("discoveries_claimed." + player.getUniqueId() + "." + secretId, false);
     }
 
-    private void recordDiscovery(Player player, String secretId, String secretTitle, ItemStack reward) {
+    void recordDiscovery(Player player, String secretId, String secretTitle, ItemStack reward) {
         String path = "discoveries." + secretId;
         boolean isFirstServer = !plugin.getConfig().contains(path);
         String playerClaimPath = "discoveries_claimed." + player.getUniqueId() + "." + secretId;
@@ -358,8 +358,8 @@ public class MysteryModule implements Listener {
         if (cmd.equals("discoveries")) {
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§b§lЛетопись Первооткрывателей (Секреты мира)");
-            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall"};
-            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак"};
+            String[] keys = {"monolith", "well_miracle", "abyss_pact", "starfall", "caravan_archive"};
+            String[] names = {"Монолит Ветров", "Чудо Живой Воды", "Тайный Договор Бездны", "Звёздный Знак", "Архив трёх караванов"};
             for (int i = 0; i < keys.length; i++) {
                 String path = "discoveries." + keys[i] + ".player";
                 if (plugin.getConfig().contains(path)) {

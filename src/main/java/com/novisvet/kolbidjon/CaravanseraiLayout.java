@@ -9,6 +9,10 @@ final class CaravanseraiLayout {
     static final int LOW = -5;
     static final int HIGH = 6;
     static final Cell MERCHANT = new Cell(0, 0, -4);
+    static final Cell LEDGER = new Cell(-3, 0, -5);
+    static final Cell WELL = new Cell(0, 0, 3);
+    static final Cell SPICE = new Cell(-5, 0, -4);
+    static final Cell LAMP = new Cell(5, 0, -4);
     static final Cell ARCHIVE = new Cell(4, -4, -3);
 
     record Cell(int x, int y, int z) {}
@@ -63,7 +67,13 @@ final class CaravanseraiLayout {
         for (int x : new int[]{-1, 1}) for (int z : new int[]{0, 2}) set(b, x, 0, z, "cut_sandstone");
         set(b, 0, 0, 1, "cauldron");
         set(b, 3, 0, -5, "crafting_table");
-        set(b, -3, 0, -5, "cartography_table");
+        set(b, LEDGER.x(), LEDGER.y(), LEDGER.z(), "lectern[facing=south]");
+        set(b, WELL.x(), WELL.y(), WELL.z(), "barrel");
+        set(b, -5, 1, -4, "flower_pot");
+        set(b, 5, 1, -4, "lantern");
+        set(b, -4, 0, -4, "orange_carpet");
+        set(b, 4, 0, -4, "yellow_carpet");
+        set(b, 0, 0, 4, "blue_carpet");
         for (int x = -2; x <= 2; x++) {
             set(b, x, 3, -5, x % 2 == 0 ? "green_wool" : "yellow_wool");
             if (Math.abs(x) == 2) for (int y = 0; y <= 2; y++) set(b, x, y, -5, "stripped_dark_oak_log");

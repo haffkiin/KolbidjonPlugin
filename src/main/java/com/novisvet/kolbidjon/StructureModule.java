@@ -10,6 +10,9 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
+import org.bukkit.block.TileState;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -31,6 +34,8 @@ public class StructureModule implements Listener {
 
     private final KolbidjonPlugin plugin;
     private final NamespacedKey apostateNpcKey;
+    private final NamespacedKey caravanMarkerKey;
+    private final NamespacedKey caravanProgressKey;
     private final List<Location> shrineLocations = new ArrayList<>();
     private final List<Location> tentLocations = new ArrayList<>();
     private final List<Location> chapelLocations = new ArrayList<>();
@@ -38,6 +43,8 @@ public class StructureModule implements Listener {
 
     public StructureModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
+        caravanMarkerKey = new NamespacedKey(plugin, "caravan_marker");
+        caravanProgressKey = new NamespacedKey(plugin, "caravan_progress");
         this.apostateNpcKey = new NamespacedKey(plugin, "apostate_npc");
         loadLocations("shrines", shrineLocations);
         loadLocations("tents", tentLocations);
@@ -320,6 +327,12 @@ public class StructureModule implements Listener {
                 w.getBlockAt(bx + cell.x(), by + cell.y(), bz + cell.z())
                         .setBlockData(palette.get(entry.getValue()), false);
             }
+            String site = w.getUID() + ":" + bx + ":" + by + ":" + bz;
+            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LEDGER, site, "ledger");
+            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.WELL, site, "well");
+            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.SPICE, site, "spice");
+            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LAMP, site, "lamp");
+            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.ARCHIVE, site, "archive");
             var npc = CaravanseraiLayout.MERCHANT;
             plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
             tentLocations.add(new Location(w, bx, by, bz));
@@ -339,6 +352,71 @@ public class StructureModule implements Listener {
                     PODZOL, ROOTED_DIRT, STONE, ANDESITE, GRANITE, DIORITE, GRAVEL, CLAY, TERRACOTTA -> dy <= 0;
             default -> false;
         };
+    }
+
+    private void markCaravanserai(World world, int x, int y, int z, CaravanseraiLayout.Cell cell,
+                                  String site, String marker) {
+        Block block = world.getBlockAt(x + cell.x(), y + cell.y(), z + cell.z());
+        if (block.getState() instanceof TileState tile) {
+            tile.getPersistentDataContainer().set(caravanMarkerKey, PersistentDataType.STRING, site + "|" + marker);
+            tile.update();
+        }
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCaravanseraiInteract(PlayerInteractEvent event) {
+        Block block = event.getClickedBlock();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || block == null
+                || (block.getType() != Material.BARREL && block.getType() != Material.LECTERN)
+                || !(block.getState() instanceof TileState tile)) return;
+        String marker = tile.getPersistentDataContainer().get(caravanMarkerKey, PersistentDataType.STRING);
+        if (marker == null) return;
+        int split = marker.lastIndexOf('|');
+        if (split <= 0) return;
+        event.setCancelled(true);
+        if (event.getHand() != EquipmentSlot.HAND) return;
+
+        Player player = event.getPlayer();
+        String site = marker.substring(0, split);
+        String action = marker.substring(split + 1);
+        var data = player.getPersistentDataContainer();
+        String prefix = site + "|";
+        String progress = data.getOrDefault(caravanProgressKey, PersistentDataType.STRING, "");
+        int step = CaravanseraiTrail.progress(progress, prefix);
+        if ("ledger".equals(action)) {
+            player.sendMessage("§6[Путевой журнал] §f«Караван шёл как всегда: сначала напоили верблюдов,");
+            player.sendMessage("§fзатем разгрузили пряности, а к сумеркам пересчитали фонари».");
+            if (!progress.startsWith(prefix)) data.set(caravanProgressKey, PersistentDataType.STRING, prefix + "0");
+            return;
+        }
+        if ("archive".equals(action)) {
+            if (step < 3) {
+                player.sendMessage("§7Печать на архиве не поддаётся. Кто-то оставил маршрут в путевом журнале.");
+                return;
+            }
+            plugin.getMysteryModule().recordDiscovery(player, "caravan_archive", "Архив трёх караванов",
+                    plugin.menuIcon(Material.AMETHYST_SHARD, "§d§lПечать караванщика",
+                            "§7Три остановки одного пути. Архив найден."));
+            return;
+        }
+        if (!CaravanseraiTrail.known(action)) return;
+        if (!progress.startsWith(prefix)) {
+            player.sendMessage("§7На бочке есть отметка. Загляни в путевой журнал на кафедре.");
+            return;
+        }
+        int next = CaravanseraiTrail.advance(step, action);
+        if (step == 3) {
+            player.sendMessage("§6[Тайна] §fЗа восточными полками есть спуск под двор.");
+        } else if (next == 0) {
+            data.set(caravanProgressKey, PersistentDataType.STRING, prefix + "0");
+            player.sendMessage("§7Знаки вспыхнули не в том порядке. Маршрут можно начать заново.");
+        } else {
+            data.set(caravanProgressKey, PersistentDataType.STRING, prefix + next);
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 0.7f + next * 0.2f);
+            player.sendMessage(next == 3
+                    ? "§6[Тайна] §fТри знака сложились. За восточными полками есть спуск под двор."
+                    : "§6[Тайна] §fЗнак принят (" + next + "/3).");
+        }
     }
 
     public void buildPriestChapel(Location center) {
