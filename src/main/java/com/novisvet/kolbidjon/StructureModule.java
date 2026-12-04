@@ -195,10 +195,7 @@ public class StructureModule implements Listener {
             if (y >= 60 && y <= 115) {
                 Location center = new Location(w, cx, y + 1, cz);
                 if (!isTooClose(center, tentLocations, 350) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, chapelLocations, 120)) {
-                    buildKolbidjonTent(center);
-                    tentLocations.add(center);
-                    saveLocations("tents", tentLocations);
-                    return;
+                    if (buildKolbidjonTent(center)) return;
                 }
             }
         }
@@ -291,47 +288,57 @@ public class StructureModule implements Listener {
         apostate.getPersistentDataContainer().set(apostateNpcKey, PersistentDataType.BYTE, (byte) 1);
     }
 
-    public void buildKolbidjonTent(Location center) {
+    public boolean buildKolbidjonTent(Location center) {
         World w = center.getWorld();
-        if (w == null) return;
+        if (w == null || w.getEnvironment() != World.Environment.NORMAL) return false;
         int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
-
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                for (int dy = -5; dy <= -2; dy++) {
-                    Block base = w.getBlockAt(bx + dx, by + dy, bz + dz);
-                    if (dy == -2 || base.isPassable() || base.isLiquid()) {
-                        base.setType(Material.SANDSTONE);
-                    }
+        if (by + CaravanseraiLayout.LOW < w.getMinHeight()
+                || by + CaravanseraiLayout.HIGH >= w.getMaxHeight()) return false;
+        if (!isTooClose(center, tentLocations, 32)
+                && !isTooClose(center, shrineLocations, 32)
+                && !isTooClose(center, chapelLocations, 32)) {
+            // Validate the entire footprint before touching a single block.
+            for (int x = -CaravanseraiLayout.RADIUS; x <= CaravanseraiLayout.RADIUS; x++) {
+                for (int z = -CaravanseraiLayout.RADIUS; z <= CaravanseraiLayout.RADIUS; z++) {
+                    if (!w.isChunkLoaded((bx + x) >> 4, (bz + z) >> 4)) return false;
+                    int ground = findNaturalGroundY(w, bx + x, bz + z);
+                    if (ground < by - 2 || ground > by) return false;
                 }
-                w.getBlockAt(bx + dx, by - 1, bz + dz).setType((dx + dz) % 2 == 0 ? Material.SMOOTH_SANDSTONE : Material.SANDSTONE);
-                for (int y = 0; y <= 8; y++) {
-                    w.getBlockAt(bx + dx, by + y, bz + dz).setType(Material.AIR);
-                }
             }
-        }
-        // Wooden tent poles
-        int[][] corners = {{-3, -3}, {3, -3}, {-3, 3}, {3, 3}};
-        for (int[] c : corners) {
-            for (int y = 0; y < 3; y++) {
-                w.getBlockAt(bx + c[0], by + y, bz + c[1]).setType(Material.OAK_FENCE);
-            }
-        }
-        // Green & yellow striped canopy
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                boolean centerTop = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
-                int roofY = centerTop ? by + 4 : by + 3;
-                Material wool = (Math.abs(dx) % 2 == 0) ? Material.GREEN_WOOL : Material.YELLOW_WOOL;
-                w.getBlockAt(bx + dx, roofY, bz + dz).setType(wool);
-            }
-        }
-        w.getBlockAt(bx, by, bz).setType(Material.RED_CARPET);
-        w.getBlockAt(bx - 2, by, bz - 2).setType(Material.LANTERN);
-        w.getBlockAt(bx + 2, by, bz + 2).setType(Material.LANTERN);
 
-        Location npcLoc = new Location(w, bx + 0.5, by, bz + 0.5);
-        plugin.spawnKolbidjonAt(npcLoc);
+            var layout = CaravanseraiLayout.blocks();
+            var palette = new java.util.HashMap<String, org.bukkit.block.data.BlockData>();
+            for (var entry : layout.entrySet()) {
+                var cell = entry.getKey();
+                Block block = w.getBlockAt(bx + cell.x(), by + cell.y(), bz + cell.z());
+                if (!naturalForCaravanserai(block, cell.y())) return false;
+                palette.computeIfAbsent(entry.getValue(), key -> Bukkit.createBlockData("minecraft:" + key));
+            }
+
+            for (var entry : layout.entrySet()) {
+                var cell = entry.getKey();
+                w.getBlockAt(bx + cell.x(), by + cell.y(), bz + cell.z())
+                        .setBlockData(palette.get(entry.getValue()), false);
+            }
+            var npc = CaravanseraiLayout.MERCHANT;
+            plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
+            tentLocations.add(new Location(w, bx, by, bz));
+            saveLocations("tents", tentLocations);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean naturalForCaravanserai(Block block, int dy) {
+        Material type = block.getType();
+        if (type.isAir()) return true;
+        if (block.isLiquid()) return false;
+        return switch (type) {
+            case SHORT_GRASS, TALL_GRASS, FERN, LARGE_FERN, DEAD_BUSH, SNOW -> true;
+            case SAND, RED_SAND, SANDSTONE, RED_SANDSTONE, GRASS_BLOCK, DIRT, COARSE_DIRT,
+                    PODZOL, ROOTED_DIRT, STONE, ANDESITE, GRANITE, DIORITE, GRAVEL, CLAY, TERRACOTTA -> dy <= 0;
+            default -> false;
+        };
     }
 
     public void buildPriestChapel(Location center) {
