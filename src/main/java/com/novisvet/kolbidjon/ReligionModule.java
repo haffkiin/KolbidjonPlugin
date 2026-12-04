@@ -1018,7 +1018,7 @@ public class ReligionModule implements Listener {
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Location saved = penancePending.remove(player.getUniqueId());
-            if (getFaith(player) != Faith.CHRISTIANITY) return;
+            if (getFaith(player) != Faith.SECULAR) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
                 player.sendMessage("§c[Суд] Ты сбежал с площади — вину не снято!");
