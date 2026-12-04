@@ -444,7 +444,6 @@ public class StructureModule implements Listener {
             for (int y = 0; y < 4; y++) {
                 w.getBlockAt(bx + c[0], by + y, bz + c[1]).setType(Material.STONE_BRICKS);
             }
-            w.getBlockAt(bx + c[0], by + 4, bz + c[1]).setType(Material.LANTERN);
         }
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
@@ -453,6 +452,21 @@ public class StructureModule implements Listener {
                 w.getBlockAt(bx + dx, roofY, bz + dz).setType(Material.OAK_PLANKS);
             }
         }
+        // Side walls with windows and a clear central aisle.
+        for (int side : new int[]{-1, 1}) {
+            for (int z = -2; z <= 2; z++) {
+                w.getBlockAt(bx + side * 3, by, bz + z).setType(Material.STONE_BRICKS);
+                Material pane = z == -1 ? Material.BLUE_STAINED_GLASS : Material.YELLOW_STAINED_GLASS;
+                w.getBlockAt(bx + side * 3, by + 1, bz + z).setType(z % 2 == 0 ? Material.STONE_BRICKS : pane);
+                w.getBlockAt(bx + side * 3, by + 2, bz + z).setType(z % 2 == 0 ? Material.STONE_BRICKS : pane);
+                w.getBlockAt(bx + side * 3, by + 3, bz + z).setType(Material.STONE_BRICKS);
+            }
+            for (int z : new int[]{0, 2}) {
+                w.getBlockAt(bx + side * 2, by, bz + z).setType(Material.SPRUCE_SLAB);
+            }
+        }
+        for (int z = -1; z <= 3; z++) w.getBlockAt(bx, by, bz + z).setType(Material.RED_CARPET);
+        for (int dx = -1; dx <= 1; dx++) w.getBlockAt(bx + dx, by - 1, bz - 2).setType(Material.POLISHED_ANDESITE);
         w.getBlockAt(bx, by, bz - 2).setType(Material.LECTERN);
         Block bellBlock = w.getBlockAt(bx, by + 4, bz);
         bellBlock.setType(Material.BELL);
