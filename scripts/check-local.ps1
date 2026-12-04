@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)]
     [string[]] $Dependencies,
 
-    [string] $JavaHome = $env:JAVA_HOME
+    [string] $JavaHome = $env:JAVA_HOME,
+
+    [switch] $NpcLoopback
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,7 +51,9 @@ $testSources = @($testFiles | ForEach-Object FullName)
 & $javac -encoding UTF-8 --release 21 -proc:none -cp ($classes + $sep + $cp) -d $tests @testSources
 if ($LASTEXITCODE -ne 0) { throw 'Check compilation failed.' }
 foreach ($file in $testFiles) {
-    & $java -ea -cp ($tests + $sep + $classes + $sep + $cp) ("com.novisvet.kolbidjon." + $file.BaseName)
+    $checkArgs = @()
+    if ($NpcLoopback -and $file.BaseName -eq 'NpcDialogueCheck') { $checkArgs = @('--loopback') }
+    & $java -ea -cp ($tests + $sep + $classes + $sep + $cp) ("com.novisvet.kolbidjon." + $file.BaseName) @checkArgs
     if ($LASTEXITCODE -ne 0) { throw ("Check failed: " + $file.BaseName) }
 }
 
