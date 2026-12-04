@@ -758,6 +758,10 @@ public class ReligionModule implements Listener {
                         player.sendMessage("§cСоюзник должен быть рядом (в радиусе 24 блоков)!");
                         return true;
                     }
+                    if (target.getUniqueId().equals(player.getUniqueId())) {
+                        player.sendMessage("§7Это благословение для другого игрока. Для себя используй §f/prayer§7.");
+                        return;
+                    }
                     if (plugin.isShaitanEnvoy(target)) {
                         player.sendMessage("§4[Запрет] §cНельзя благословить Посланника Шайтана!");
                         return true;
@@ -926,7 +930,9 @@ public class ReligionModule implements Listener {
         player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 9, 0));
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            Location saved = penancePending.remove(player.getUniqueId());
+            UUID id = player.getUniqueId();
+            if (penancePending.get(id) != startLoc) return;
+            Location saved = penancePending.remove(id);
             if (getFaith(player) != Faith.CHRISTIANITY) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
@@ -978,7 +984,9 @@ public class ReligionModule implements Listener {
         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 9, 2));
         player.sendMessage("§6[Медитация] §7Сядь неподвижно на §f8 секунд§7 и отпусти мысли...");
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            Location saved = meditationPending.remove(player.getUniqueId());
+            UUID id = player.getUniqueId();
+            if (meditationPending.get(id) != start) return;
+            Location saved = meditationPending.remove(id);
             if (getFaith(player) != Faith.BUDDHISM) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
@@ -998,6 +1006,7 @@ public class ReligionModule implements Listener {
                 Location center = player.getLocation();
                 var allies = player.getWorld().getPlayers().stream()
                         .filter(other -> !other.getUniqueId().equals(player.getUniqueId()) && !other.isDead())
+                        .filter(other -> other.getGameMode() == org.bukkit.GameMode.SURVIVAL || other.getGameMode() == org.bukkit.GameMode.ADVENTURE)
                         .filter(other -> other.getLocation().distanceSquared(center) <= 6.0 * 6.0)
                         .filter(other -> !plugin.isShaitanEnvoy(other) && plugin.getSultanateModule().shareCity(player, other))
                         .sorted(java.util.Comparator.comparingDouble(other -> other.getLocation().distanceSquared(center)))
@@ -1017,7 +1026,8 @@ public class ReligionModule implements Listener {
         }, 20L * 8);
     }
 
-    public void performSecularRestitution(Player player) {        if (getFaith(player) != Faith.SECULAR) {
+    public void performSecularRestitution(Player player) {
+        if (getFaith(player) != Faith.SECULAR) {
             player.sendMessage("§7Гражданское искупление относится к Светскому пути.");
             return;
         }
@@ -1040,7 +1050,9 @@ public class ReligionModule implements Listener {
         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 6, 2));
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            Location saved = penancePending.remove(player.getUniqueId());
+            UUID id = player.getUniqueId();
+            if (penancePending.get(id) != startLoc) return;
+            Location saved = penancePending.remove(id);
             if (getFaith(player) != Faith.SECULAR) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
@@ -1847,6 +1859,10 @@ public class ReligionModule implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        penancePending.remove(event.getPlayer().getUniqueId());
+        UUID id = event.getPlayer().getUniqueId();
+        penancePending.remove(id);
+        meditationPending.remove(id);
+        lastPathActionAt.remove(id);
+        lastPathDecayAt.remove(id);
     }
 }

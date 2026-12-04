@@ -183,6 +183,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private final Map<UUID, Long> iftarClaimedDay = new HashMap<>();
     private final Map<UUID, Integer> tasbihCounter = new HashMap<>();
     private final Map<UUID, Location> namazPending = new HashMap<>();
+    private final Set<UUID> prayingNow = new HashSet<>();
     private final List<Location> mosqueLocations = new ArrayList<>();
     private long lastAnnouncedDay = -1;
     private boolean lastSunsetAnnounced = false;
@@ -230,14 +231,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             "dolbaeb", "gandon", "mudak", "fuck", "bitch", "whore", "faggot", "retard"
     );
     private static final Set<String> BAD_WORDS_EXACT = Set.of("бля", "блят", "суки", "чмо", "shit");
-
-    private static final List<String> KOLBIDJON_QUOTES = Arrays.asList(
-            "§6[Колбиджон] §fСалам алейкум! Я больше не ворую золото в деревнях — теперь я служу Аллаху!",
-            "§6[Колбиджон] §fПомни: воровать в деревнях и данжах — тяжкий грех! Аллах всё видит!",
-            "§6[Колбиджон] §fСвященная Лестница вознесёт праведника, иншаллах!",
-            "§6[Колбиджон] §fУчи арабский быстро по книге /arabic и покупай атрибутику у меня!",
-            "§6[Колбиджон] §fСвинина и сквернословие — харам! Наказание будет суровым!"
-    );
 
     private record SaintInfo(
             int slot,
@@ -1284,7 +1277,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && args[0].equalsIgnoreCase("aitest") && sender.hasPermission("kolbidjon.admin")) {
             npcAiModule.testConnectionAsync(sender);
-            sender.sendMessage("§e[AI Test] Запрос отправлен в OpenCode Go (" + getConfig().getString("ai.model", "deepseek-v4.1-flash") + ")...");
             return true;
         }
         if (!(sender instanceof Player player)) {
@@ -1642,6 +1634,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.sendMessage("§cЦель не найдена.");
                 return;
             }
+            if (!target.getWorld().equals(player.getWorld()) || target.getLocation().distanceSquared(player.getLocation()) > 24.0 * 24.0) {
+                player.sendMessage("§cПроклятие действует только рядом, в том же мире (до 24 блоков).");
+                return;
+            }
             if (isInFaithSanctuary(player.getLocation()) || isInFaithSanctuary(target.getLocation())) {
                 player.sendMessage("§cПроклятие не действует в безопасной зоне Мечети или Церкви.");
                 return;
@@ -1753,6 +1749,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             }
             if (!target.getWorld().equals(player.getWorld()) || target.getLocation().distanceSquared(player.getLocation()) > 24.0 * 24.0) {
                 player.sendMessage("§cСоюзник должен быть рядом (в радиусе 24 блоков)!");
+                return;
+            }
+            if (target.getUniqueId().equals(player.getUniqueId())) {
+                player.sendMessage("§7Это благословение для другого игрока. Для себя используй §f/dua§7.");
                 return;
             }
             if (isShaitanEnvoy(target)) {
@@ -2070,6 +2070,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         int waitSec = inMosque ? 4 : (onPrayerMat ? 5 : 8);
         Location startLoc = player.getLocation().clone();
         namazPending.put(player.getUniqueId(), startLoc);
+        prayingNow.add(player.getUniqueId());
         player.sendMessage(inMosque
                 ? "§a[Намаз в Мечети] §fСтой спокойно 4 секунды..."
                 : (onPrayerMat ? "§a[Намаз на Саджаде] §fСтой спокойно 5 секунд..." : "§a[Намаз] §fСтой спокойно 8 секунд и читай молитву..."));
@@ -2078,8 +2079,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            Location saved = namazPending.remove(player.getUniqueId());
-            if (saved == null || !player.isOnline()) {
+            UUID id = player.getUniqueId();
+            if (namazPending.get(id) != startLoc) return;
+            Location saved = namazPending.remove(id);
+            prayingNow.remove(id);
+            if (!player.isOnline() || player.isDead() || !isIslam(player) || isShaitanEnvoy(player)) {
                 return;
             }
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.3) {
@@ -2093,7 +2097,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
             boolean jamaat = false;
             for (Entity e : player.getNearbyEntities(10, 5, 10)) {
-                if (e instanceof Player other && !other.equals(player)) {
+                +
++                    boolean otherPending = namazPending.containsKey(other.getUniqueId());
                     boolean otherPending = namazPending.containsKey(other.getUniqueId());
                     boolean otherRecent = (doneNow - lastNamazDoneAt.getOrDefault(other.getUniqueId(), 0L)) <= 30_000L;
                     if (otherPending || otherRecent) {
@@ -2155,7 +2160,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 final int tickStep = step;
                 Bukkit.getScheduler().runTaskLater(this, () -> {
                     Location saved = namazPending.get(player.getUniqueId());
-                    if (saved == null || !player.isOnline() || player.isDead()) {
+                    if (saved != startLoc) return;
+                    if (!player.isOnline() || player.isDead() || !isIslam(player)) {
                         namazPending.remove(player.getUniqueId());
                         return;
                     }
@@ -2195,8 +2201,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 6, 0));
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            Location saved = namazPending.remove(player.getUniqueId());
-            if (saved == null || !player.isOnline() || player.isDead()) {
+            UUID id = player.getUniqueId();
+            if (namazPending.get(id) != startLoc) return;
+            Location saved = namazPending.remove(id);
+            if (!player.isOnline() || player.isDead() || !isIslam(player) || isShaitanEnvoy(player)) {
                 return;
             }
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
@@ -2421,6 +2429,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMosquePvp(EntityDamageByEntityEvent event) {
+        Player source = event.getDamager() instanceof Player direct ? direct
+                : (event.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter)
+                        ? shooter : null;
+        if (event.getEntity() instanceof Player victim && source != null && !source.equals(victim)
+                && (isInFaithSanctuary(victim.getLocation()) || isInFaithSanctuary(source.getLocation()))) {
+            event.setCancelled(true);
+            source.sendActionBar("§2[Убежище] §fВ безопасной зоне нельзя сражаться!");
+            return;
+        }
         if (event.getDamager().getPersistentDataContainer().has(shaitanKey, PersistentDataType.BYTE) &&
                 event.getEntity() instanceof Player victim && isShaitanEnvoy(victim)) {
             event.setCancelled(true);
@@ -2445,21 +2462,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
             }
         }
-        Player projectileAttacker = (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player shooter)
-                ? shooter : null;
-        if (event.getEntity() instanceof Player victim && projectileAttacker != null && !projectileAttacker.equals(victim)) {
-            if (isInMosque(victim.getLocation()) || isInMosque(projectileAttacker.getLocation())) {
-                event.setCancelled(true);
-                projectileAttacker.sendActionBar("§2[Мечеть] §fВ Мечети запрещено сражаться!");
-                return;
-            }
-        }
         if (event.getEntity() instanceof Player victim && event.getDamager() instanceof Player attacker) {
-            if (isInFaithSanctuary(victim.getLocation()) || isInFaithSanctuary(attacker.getLocation())) {
-                event.setCancelled(true);
-                attacker.sendActionBar("§2[Убежище] §fВ безопасной зоне нельзя сражаться!");
-                return;
-            }
             if (isShaitanEnvoy(attacker)) {
                 var data = attacker.getPersistentDataContainer();
                 long now = System.currentTimeMillis();
@@ -2861,6 +2864,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     player.sendMessage("§cТолько Посланник Шайтана может использовать Око Джинна!");
                     return;
                 }
+                if (isInFaithSanctuary(player.getLocation())) {
+                    player.sendMessage("§cОко Джинна не действует в безопасной зоне Мечети или Церкви.");
+                    return;
+                }
                 long now = System.currentTimeMillis();
                 long last = darkEyeCooldown.getOrDefault(player.getUniqueId(), 0L);
                 if (now - last < 60_000L) {
@@ -2871,7 +2878,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 40, 3.0, 1.0, 3.0, 0.04);
                 player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_SCREAM, 0.7f, 0.6f);
                 for (Entity e : player.getNearbyEntities(8, 4, 8)) {
-                    if (e instanceof Player other && !other.equals(player) && !isShaitanEnvoy(other) && !isInMosque(other.getLocation())) {
+                    if (e instanceof Player other && !other.equals(player) && !isShaitanEnvoy(other) && !isInFaithSanctuary(other.getLocation())) {
                         other.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 5, 0));
                     }
                 }
@@ -3158,7 +3165,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         namazPending.remove(id);
+        prayingNow.remove(id);
         cachedDisplayPrefix.remove(id);
+        lastFaithActionAt.remove(id);
+        lastImanDecayAt.remove(id);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -3217,9 +3227,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     player.sendMessage("§e[Покаяние] §fЧтобы принести настоящее покаяние, введи команду §a/tawba §7(нужно стоять на месте).");
                 }
             });
-        } else if (lower.contains("колбиджон") && !getConfig().getBoolean("ai.enabled", true)) {
-            String quote = KOLBIDJON_QUOTES.get(random.nextInt(KOLBIDJON_QUOTES.size()));
-            Bukkit.getScheduler().runTaskLater(this, () -> Bukkit.broadcastMessage(quote), 5L);
+
         }
     }
 
