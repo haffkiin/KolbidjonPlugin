@@ -21,6 +21,7 @@ import org.bukkit.boss.BossBar;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -88,7 +89,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExecutor {
+public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
 
     private NamespacedKey imanKey;
     private NamespacedKey halalCountKey;
@@ -132,6 +133,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private final Map<UUID, Long> tasbihClickCooldown = new HashMap<>();
     private final Map<UUID, Long> tasbihRewardCooldown = new HashMap<>();
     private final Map<UUID, Long> haramHoldCooldown = new HashMap<>();
+    private final Map<UUID, Long> punishReminderCooldown = new HashMap<>();
     private final Map<UUID, Long> nitwitConvertCooldown = new HashMap<>();
     private final Set<UUID> prayingVillagers = new java.util.HashSet<>();
     private final Set<UUID> musicDisabled = new java.util.HashSet<>();
@@ -142,9 +144,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private ReligionModule religionModule;
     private ClimateArmorModule climateArmorModule;
     private SultanateModule sultanateModule;
+    private CityDistrictModule cityDistrictModule;
+    private CityDiplomacyAndEventsModule cityDiplomacyModule;
     private StructureModule structureModule;
     private MysteryModule mysteryModule;
     private NpcAiModule npcAiModule;
+    private KolbidjonItemsModule itemsModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -152,9 +157,23 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public ReligionModule getReligionModule() { return religionModule; }
     public ClimateArmorModule getClimateArmorModule() { return climateArmorModule; }
     public SultanateModule getSultanateModule() { return sultanateModule; }
+    public CityDistrictModule getCityDistrictModule() { return cityDistrictModule; }
+    public CityDiplomacyAndEventsModule getCityDiplomacyModule() { return cityDiplomacyModule; }
     public StructureModule getStructureModule() { return structureModule; }
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
+    public KolbidjonItemsModule getItemsModule() { return itemsModule; }
+    public void applyItemVisuals(ItemStack item, String tag) {
+        if (itemsModule != null) {
+            itemsModule.applyVisuals(item, tag);
+        }
+    }
+
+    public long getItemCooldownMs(String key, double defaultSeconds) {
+        double seconds = getConfig().getDouble("cooldowns.items." + key, defaultSeconds);
+        if (Double.isNaN(seconds) || seconds < 0.0) seconds = 0.0;
+        return Math.round(seconds * 1000.0);
+    }
     public boolean isIslam(Player p) { return religionModule == null || religionModule.getFaith(p) == ReligionModule.Faith.ISLAM; }
     public boolean isUnbound(Player p) {
         if (!getConfig().getBoolean("freedom.unbound-can-grief", true)) return false;
@@ -315,14 +334,14 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     boolean shouldDecayPath(long now, long lastAction, long lastDecay) {
-        return PathBalance.shouldDecay(now, lastAction, lastDecay,
-                getConfig().getInt("balance.decay-grace-minutes", PathBalance.DECAY_GRACE_MIN),
-                getConfig().getInt("balance.decay-interval-minutes", PathBalance.DECAY_INTERVAL_MIN));
+        int grace = Math.max(60, getConfig().getInt("balance.decay-grace-minutes", 60));
+        int interval = Math.max(45, getConfig().getInt("balance.decay-interval-minutes", 45));
+        return PathBalance.shouldDecay(now, lastAction, lastDecay, grace, interval);
     }
 
     private void registerConfigDefaults() {
-        getConfig().addDefault("balance.decay-grace-minutes", PathBalance.DECAY_GRACE_MIN);
-        getConfig().addDefault("balance.decay-interval-minutes", PathBalance.DECAY_INTERVAL_MIN);
+        getConfig().addDefault("balance.decay-grace-minutes", 60);
+        getConfig().addDefault("balance.decay-interval-minutes", 45);
         getConfig().addDefault("balance.azaan-missed-penalty", false);
         getConfig().addDefault("config-version", 2);
         getConfig().addDefault("ai.max_concurrent", 2);
@@ -336,6 +355,16 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.max-vassals", 3);
         getConfig().addDefault("sultanate.max-trader-income", 3);
         getConfig().addDefault("sultanate.prosperity-merit", false);
+        getConfig().addDefault("sultanate.villager-recruit-cost", 12);
+        getConfig().addDefault("sultanate.villager-base-cap", 4);
+        getConfig().addDefault("sultanate.villager-per-chunk-cap", 2);
+        getConfig().addDefault("sultanate.villager-max-cap", 24);
+        getConfig().addDefault("sultanate.chunk-base-price", 24);
+        getConfig().addDefault("sultanate.chunk-price-step", 8);
+        getConfig().addDefault("sultanate.district-cost", 12);
+        getConfig().addDefault("sultanate.guard-cost", 20);
+        getConfig().addDefault("sultanate.visit-fee", 4);
+        getConfig().addDefault("sultanate.income-interval-minutes", 15);
         getConfig().addDefault("religion.new-player-grace-minutes", 30L);
         getConfig().addDefault("religion.neutral-days", 3L);
         getConfig().addDefault("climate.heat-temperature", 1.5);
@@ -352,6 +381,21 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("mystery.starfall.active-seconds", 300);
         getConfig().addDefault("mystery.starfall.min-distance", 35);
         getConfig().addDefault("mystery.starfall.max-distance", 75);
+        getConfig().addDefault("cooldowns.items.ancient_compass", 1.0);
+        getConfig().addDefault("cooldowns.items.shadow_seal", 180.0);
+        getConfig().addDefault("cooldowns.items.starfall_sigil", 60.0);
+        getConfig().addDefault("cooldowns.items.riddle_scroll", 60.0);
+        getConfig().addDefault("cooldowns.items.quran", 180.0);
+        getConfig().addDefault("cooldowns.items.tasbih_click", 0.4);
+        getConfig().addDefault("cooldowns.items.tasbih_reward", 120.0);
+        getConfig().addDefault("cooldowns.items.misk", 90.0);
+        getConfig().addDefault("cooldowns.items.jinn_eye", 60.0);
+        getConfig().addDefault("cooldowns.items.dark_leap", 15.0);
+        getConfig().addDefault("cooldowns.items.sacred_ladder", 12.0);
+        getConfig().addDefault("cooldowns.items.zamzam", 60.0);
+        getConfig().addDefault("cooldowns.items.halal_food_iman", 90.0);
+        getConfig().addDefault("cooldowns.items.easter_kulich", 30.0);
+        getConfig().addDefault("cooldowns.items.christian_bible", 300.0);
         getConfig().options().copyDefaults(true);
         saveConfig();
     }
@@ -379,30 +423,49 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         loadMosques();
         lightWins = getConfig().getInt("war.light_wins", 0);
         darkWins = getConfig().getInt("war.dark_wins", 0);
+        itemsModule = new KolbidjonItemsModule(this);
         religionModule = new ReligionModule(this);
         climateArmorModule = new ClimateArmorModule(this);
         sultanateModule = new SultanateModule(this);
+        cityDistrictModule = new CityDistrictModule(this, sultanateModule);
+        cityDiplomacyModule = new CityDiplomacyAndEventsModule(this, sultanateModule, cityDistrictModule);
+        sultanateModule.setExtensions(cityDistrictModule, cityDiplomacyModule);
         structureModule = new StructureModule(this);
         mysteryModule = new MysteryModule(this);
         npcAiModule = new NpcAiModule(this);
+        itemsModule.registerRecipes();
         new WinterSnow(this).start();
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getPluginManager().registerEvents(itemsModule, this);
         Bukkit.getPluginManager().registerEvents(religionModule, this);
         Bukkit.getPluginManager().registerEvents(climateArmorModule, this);
         Bukkit.getPluginManager().registerEvents(sultanateModule, this);
+        Bukkit.getPluginManager().registerEvents(cityDistrictModule, this);
+        Bukkit.getPluginManager().registerEvents(cityDiplomacyModule, this);
         Bukkit.getPluginManager().registerEvents(structureModule, this);
         Bukkit.getPluginManager().registerEvents(mysteryModule, this);
         Bukkit.getPluginManager().registerEvents(npcAiModule, this);
+
+        cityDistrictModule.startTasks();
+        cityDiplomacyModule.startTasks();
 
         for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "sultan", "guide", "discoveries")) {
             if (getCommand(cmd) != null) {
                 getCommand(cmd).setExecutor(this);
             }
         }
+        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "meditate", "church", "prayer", "guide", "discoveries", "winter")) {
+            if (getCommand(cmd) != null) {
+                getCommand(cmd).setTabCompleter(this);
+            }
+        }
+        if (getCommand("sultan") != null) {
+            getCommand("sultan").setTabCompleter(sultanateModule);
+        }
 
-        // Azan scheduler every 10 minutes
-        Bukkit.getScheduler().runTaskTimer(this, this::broadcastAzan, 20L * 60 * 10, 20L * 60 * 10);
+        // Azan scheduler every 20 minutes
+        Bukkit.getScheduler().runTaskTimer(this, this::broadcastAzan, 20L * 60 * 20, 20L * 60 * 20);
 
         // Ramadan & Christian Fast day/sunset check every 15 seconds
         Bukkit.getScheduler().runTaskTimer(this, () -> {
@@ -432,7 +495,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         lastImanDecayAt.put(player.getUniqueId(), nowTick);
                         addInt(player, imanKey, -1);
                         updatePlayerRankDisplay(player);
-                        player.sendMessage("§e[Испытание Веры] §cТы давно не проявлял веру (Намаз/Коран/Зикр)! Иман угас (-1, всего: " + getInt(player, imanKey) + ").");
+                        player.sendMessage("§7[Вера] §fДавно не было молитвы (/namaz) — Иман немного снизился (-1, всего: " + getInt(player, imanKey) + ").");
                     }
                 }
                 if (isShaitanEnvoy(player)) {
@@ -452,9 +515,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         player.sendActionBar("§4☠ " + getRankPrefix(iman).replace("§f", "").replace("§c", "").trim() + " §8| §cИман: " + iman + " §8| /shaitan");
                     }
                 } else if (iman <= -15) {
-                    player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
-                    player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 20, 0));
-                    player.sendActionBar("§c✖ Твой Иман слишком низок (" + iman + ")! Покайся: /tawba или читай Коран (/quran)");
+                    player.sendActionBar("§e✦ Иман низок (" + iman + "). Можешь покаяться: /tawba или /quran");
                 } else if (iman >= 100) {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
                     player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
@@ -522,6 +583,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     @Override
     public void onDisable() {
+        if (cityDistrictModule != null) {
+            cityDistrictModule.stopTasks();
+        }
+        if (cityDiplomacyModule != null) {
+            cityDiplomacyModule.stopTasks();
+        }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
             if (e instanceof Villager v) {
@@ -843,7 +910,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     // --- Custom Islamic Books & Items ---
 
-    private ItemStack createArabicGuideBook() {
+    ItemStack createArabicGuideBook() {
         ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
         BookMeta meta = (BookMeta) book.getItemMeta();
         if (meta != null) {
@@ -861,10 +928,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "arabic_book");
             book.setItemMeta(meta);
         }
+        applyItemVisuals(book, "arabic_book");
         return book;
     }
 
-    private ItemStack createQuranBook() {
+    ItemStack createQuranBook() {
         ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
         BookMeta meta = (BookMeta) book.getItemMeta();
         if (meta != null) {
@@ -882,10 +950,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "quran");
             book.setItemMeta(meta);
         }
+        applyItemVisuals(book, "quran");
         return book;
     }
 
-    private ItemStack createPrayerMat() {
+    ItemStack createPrayerMat() {
         ItemStack item = new ItemStack(Material.RED_CARPET, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -897,10 +966,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "prayer_mat");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "prayer_mat");
         return item;
     }
 
-    private ItemStack createTasbih() {
+    ItemStack createTasbih() {
         ItemStack item = new ItemStack(Material.AMETHYST_SHARD, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -912,10 +982,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "tasbih");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "tasbih");
         return item;
     }
 
-    private ItemStack createZamzamWater() {
+    ItemStack createZamzamWater() {
         ItemStack item = new ItemStack(Material.POTION, 1);
         PotionMeta meta = (PotionMeta) item.getItemMeta();
         if (meta != null) {
@@ -925,10 +996,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "zamzam");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "zamzam");
         return item;
     }
 
-    private ItemStack createDates() {
+    ItemStack createDates() {
         ItemStack item = new ItemStack(Material.SWEET_BERRIES, 4);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -937,10 +1009,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "dates");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "dates");
         return item;
     }
 
-    private ItemStack createMisk() {
+    ItemStack createMisk() {
         ItemStack item = new ItemStack(Material.BLAZE_POWDER, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -949,10 +1022,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "misk");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "misk");
         return item;
     }
 
-    private ItemStack createTubeteika() {
+    ItemStack createTubeteika() {
         ItemStack item = new ItemStack(Material.LEATHER_HELMET, 1);
         LeatherArmorMeta meta = (LeatherArmorMeta) item.getItemMeta();
         if (meta != null) {
@@ -962,10 +1036,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "tubeteika");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "tubeteika");
         return item;
     }
 
-    private ItemStack createIslamicBanner() {
+    ItemStack createIslamicBanner() {
         ItemStack item = new ItemStack(Material.GREEN_BANNER, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -979,10 +1054,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "islamic_banner");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "islamic_banner");
         return item;
     }
 
-    private ItemStack createSacredLadder() {
+    ItemStack createSacredLadder() {
         ItemStack item = new ItemStack(Material.LADDER, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -991,10 +1067,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "sacred_ladder");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "sacred_ladder");
         return item;
     }
 
-    private ItemStack createHalalShawarma() {
+    ItemStack createHalalShawarma() {
         ItemStack item = new ItemStack(Material.COOKED_BEEF, 2);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -1003,10 +1080,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "halal_shawarma");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "halal_shawarma");
         return item;
     }
 
-    private ItemStack createSacredPlov() {
+    ItemStack createSacredPlov() {
         ItemStack item = new ItemStack(Material.RABBIT_STEW, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -1015,10 +1093,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "sacred_plov");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "sacred_plov");
         return item;
     }
 
-    private ItemStack createIblisDagger() {
+    ItemStack createIblisDagger() {
         ItemStack item = new ItemStack(Material.IRON_SWORD, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -1027,10 +1106,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "iblis_dagger");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "iblis_dagger");
         return item;
     }
 
-    private ItemStack createJinnEye() {
+    ItemStack createJinnEye() {
         ItemStack item = new ItemStack(Material.SOUL_TORCH, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -1039,10 +1119,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "jinn_eye");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "jinn_eye");
         return item;
     }
 
-    private ItemStack createAbyssElixir() {
+    ItemStack createAbyssElixir() {
         ItemStack item = new ItemStack(Material.POTION, 1);
         PotionMeta meta = (PotionMeta) item.getItemMeta();
         if (meta != null) {
@@ -1052,10 +1133,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "abyss_elixir");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "abyss_elixir");
         return item;
     }
 
-    private ItemStack createDarkLeap() {
+    ItemStack createDarkLeap() {
         ItemStack item = new ItemStack(Material.NETHER_BRICK_FENCE, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -1064,6 +1146,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             meta.getPersistentDataContainer().set(specialItemKey, PersistentDataType.STRING, "dark_leap");
             item.setItemMeta(meta);
         }
+        applyItemVisuals(item, "dark_leap");
         return item;
     }
 
@@ -1136,10 +1219,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         int cur = getInt(player, imanKey);
         int next = Math.min(cur, -5);
         player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, next);
-        player.getWorld().strikeLightningEffect(player.getLocation());
-        if (player.getHealth() > 5.0) {
-            player.damage(4.0);
-        }
         player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1.0, 0), 25, 0.4, 0.6, 0.4, 0.03);
         player.playSound(player.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 0.8f, 0.75f);
         updatePlayerRankDisplay(player);
@@ -1166,13 +1245,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         int next = Math.min(cur, -20);
         player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, next);
-        player.getWorld().strikeLightningEffect(player.getLocation());
-        double sacrifice = Math.min(10.0, Math.max(0.0, player.getHealth() - 1.0));
-        if (sacrifice > 0.0) {
-            player.damage(sacrifice);
-        }
-        player.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 20 * 6, 0));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 * 6, 0));
         player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1.0, 0), 40, 0.5, 0.7, 0.5, 0.04);
         player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.8f, 0.7f);
         updatePlayerRankDisplay(player);
@@ -1186,28 +1258,26 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private void punishSin(Player player, int imanPenalty, double damage, String reason) {
-        addInt(player, imanKey, -imanPenalty);
+        int softPenalty = Math.max(1, imanPenalty / 2);
+        addInt(player, imanKey, -softPenalty);
         addInt(player, sinsCountKey, 1);
         int iman = getInt(player, imanKey);
 
-        player.getWorld().strikeLightningEffect(player.getLocation());
-        if (damage > 0 && player.getHealth() > damage) {
-            player.damage(damage);
+        long now = System.currentTimeMillis();
+        long lastMsg = punishReminderCooldown.getOrDefault(player.getUniqueId(), 0L);
+        if (now - lastMsg >= 8_000L) {
+            punishReminderCooldown.put(player.getUniqueId(), now);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.8f);
+            player.sendMessage("§e[Напоминание веры] §f" + reason + " §7(-" + softPenalty + " Иман, всего: " + iman + ")");
         }
-        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 15, 1));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 20, 1));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 5, 0));
-        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 30, 0.4, 0.5, 0.4, 0.05);
-        player.sendMessage("§c§l[НАКАЗАНИЕ АЛЛАХА] §f" + reason + " §c(-" + imanPenalty + " Иман, всего: " + iman + ")");
         updatePlayerRankDisplay(player);
 
-        if (iman <= -20 && iman + imanPenalty > -20) {
+        if (iman <= -20 && iman + softPenalty > -20) {
             Bukkit.broadcastMessage("§4§l[ТЬМА] §cИгрок §4" + player.getName() + " §cокончательно погряз в грехах и стал §4Посланником Шайтана§c!");
             player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.8f, 0.7f);
         }
-        if (iman <= -100 && iman + imanPenalty > -100) {
+        if (iman <= -100 && iman + softPenalty > -100) {
             Bukkit.broadcastMessage("§4§l[БЕЗДНА] §cИгрок §4" + player.getName() + " §cдостиг -100 Имана и стал §4§lАрхи-Шайтаном§c!");
-            player.getWorld().strikeLightningEffect(player.getLocation());
             player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.0f, 0.5f);
         }
     }
@@ -1218,26 +1288,30 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             punishSin(player, imanPenalty, damage, reason);
             return;
         }
-        player.getWorld().strikeLightningEffect(player.getLocation());
-        if (damage > 0 && player.getHealth() > damage) {
-            player.damage(damage);
+        long now = System.currentTimeMillis();
+        boolean canMsg = now - punishReminderCooldown.getOrDefault(player.getUniqueId(), 0L) >= 8_000L;
+        if (canMsg) {
+            punishReminderCooldown.put(player.getUniqueId(), now);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.8f);
         }
-        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 12, 1));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 15, 1));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 4, 0));
-        player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 25, 0.4, 0.5, 0.4, 0.05);
         if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.CHRISTIANITY) {
-            int pietyPenalty = Math.max(2, (imanPenalty + 1) / 2);
+            int pietyPenalty = Math.max(1, imanPenalty / 3);
             religionModule.addPiety(player, -pietyPenalty);
             updatePlayerRankDisplay(player);
-            player.sendMessage("§c§l[ЗАКОН И ВЕРА] §f" + reason + " §c(-" + pietyPenalty + " Благочестие, всего: " + religionModule.getPiety(player) + ")");
+            if (canMsg) {
+                player.sendMessage("§e[Закон и вера] §f" + reason + " §7(-" + pietyPenalty + " Благочестие, всего: " + religionModule.getPiety(player) + ")");
+            }
         } else if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.SECULAR) {
-            int meritPenalty = Math.max(2, (imanPenalty + 1) / 2);
+            int meritPenalty = Math.max(1, imanPenalty / 3);
             religionModule.addSecularMerit(player, -meritPenalty);
             updatePlayerRankDisplay(player);
-            player.sendMessage("§c§l[ЗАКОН СУЛТАНАТА] §f" + reason + " §c(-" + meritPenalty + " Доблесть, всего: " + religionModule.getSecularMerit(player) + ")");
+            if (canMsg) {
+                player.sendMessage("§e[Порядок Султаната] §f" + reason + " §7(-" + meritPenalty + " Доблесть, всего: " + religionModule.getSecularMerit(player) + ")");
+            }
         } else {
-            player.sendMessage("§c§l[ЗАКОН СУЛТАНАТА] §f" + reason);
+            if (canMsg) {
+                player.sendMessage("§e[Порядок Султаната] §f" + reason);
+            }
         }
     }
 
@@ -1275,9 +1349,66 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && args[0].equalsIgnoreCase("aitest") && sender.hasPermission("kolbidjon.admin")) {
-            npcAiModule.testConnectionAsync(sender);
-            return true;
+        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && sender.hasPermission("kolbidjon.admin")) {
+            String sub = args[0].toLowerCase();
+            if (sub.equals("aitest")) {
+                npcAiModule.testConnectionAsync(sender);
+                return true;
+            }
+            if (sub.equals("reload") || sub.equals("перезагрузить")) {
+                reloadConfig();
+                registerConfigDefaults();
+                sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");
+                return true;
+            }
+            if (sub.equals("items") || sub.equals("предметы")) {
+                sender.sendMessage("§6§lПредметы Kolbidjon (" + KolbidjonItemsModule.MODEL_SPECS.size() + "):");
+                sender.sendMessage("§f" + String.join("§7, §f", KolbidjonItemsModule.MODEL_SPECS.keySet()));
+                sender.sendMessage("§7Выдать один: §e/kolbidjon item <id> [игрок] §7| Все 30: §e/kolbidjon item all [игрок]");
+                return true;
+            }
+            if (sub.equals("testkit") || sub.equals("item") || sub.equals("предмет")) {
+                boolean isTestkit = sub.equals("testkit");
+                if (!isTestkit && args.length < 2) {
+                    sender.sendMessage("§eИспользование: §f/kolbidjon item <id|all> [игрок] §7(список: §f/kolbidjon items§7)");
+                    return true;
+                }
+                String itemArg = isTestkit ? "all" : args[1];
+                String targetName = isTestkit ? (args.length >= 2 ? args[1] : null) : (args.length >= 3 ? args[2] : null);
+                Player target;
+                if (targetName != null) {
+                    target = Bukkit.getPlayerExact(targetName);
+                    if (target == null) target = Bukkit.getPlayer(targetName);
+                    if (target == null) {
+                        sender.sendMessage("§cИгрок не найден в сети: §f" + targetName);
+                        return true;
+                    }
+                } else if (sender instanceof Player p) {
+                    target = p;
+                } else {
+                    sender.sendMessage("§eИз консоли укажите игрока: §f/kolbidjon item " + itemArg + " <игрок>");
+                    return true;
+                }
+                if (itemsModule == null) {
+                    sender.sendMessage("§cМодуль предметов ещё не инициализирован.");
+                    return true;
+                }
+                if (itemArg.equalsIgnoreCase("all") || itemArg.equalsIgnoreCase("все")) {
+                    int count = itemsModule.giveAllItems(target);
+                    sender.sendMessage("§aВыдано §f" + count + " §aкастомных предметов Kolbidjon игроку §e" + target.getName() + "§a (лишнее упало к ногам).");
+                    if (!sender.equals(target)) {
+                        target.sendMessage("§6[Kolbidjon] §aВам выдан полный тестовый набор (§f" + count + " §aпредметов)!");
+                    }
+                    return true;
+                }
+                if (!itemsModule.giveItem(target, itemArg)) {
+                    sender.sendMessage("§cНеизвестный предмет: §f" + itemArg + "§c. Список: §e/kolbidjon items");
+                    return true;
+                }
+                String resolved = KolbidjonItemsModule.resolveModelId(itemArg);
+                sender.sendMessage("§aВыдан предмет §f" + resolved + " §aигроку §e" + target.getName());
+                return true;
+            }
         }
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Команда доступна только игрокам.");
@@ -1296,9 +1427,21 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 return mysteryModule.handleCommand(sender, command, args);
             }
             case "kolbidjon" -> {
-                if (args.length > 0 && player.hasPermission("kolbidjon.admin")) {
+                if (args.length > 0 && (player.isOp() || player.hasPermission("kolbidjon.admin"))) {
                     String sub = args[0].toLowerCase();
-                    if (sub.equals("spawn") || sub.equals("призвать")) {
+                    if (sub.equals("structure") || sub.equals("структура")) {
+                        if (args.length < 2) {
+                            player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge>");
+                            return true;
+                        }
+                        structureModule.spawnStructureCommand(player, args[1]);
+                        return true;
+                    } else if (sub.equals("locate") || sub.equals("найти")) {
+                        String targetType = args.length >= 2 ? args[1] : "all";
+                        boolean tp = args.length >= 3 && (args[2].equalsIgnoreCase("tp") || args[2].equalsIgnoreCase("тп"));
+                        structureModule.locateStructureCommand(player, targetType, tp);
+                        return true;
+                    } else if (sub.equals("spawn") || sub.equals("призвать")) {
                         spawnKolbidjon(player);
                         return true;
                     } else if (sub.equals("tent") || sub.equals("шатёр")) {
@@ -2141,61 +2284,39 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
         if (iman <= -20) {
             if (!isInMosque(player.getLocation()) && player.getLocation().getBlock().getType() != Material.RED_CARPET) {
-                player.sendMessage("§4[Искупление] §cПосланник Шайтана может начать искупление ТОЛЬКО в Мечети или на Саджаде!");
+                player.sendMessage("§e[Искупление] §fПосланник Шайтана может начать искупление в Мечети или на Саджаде.");
                 return;
             }
             tawbaCooldown.put(player.getUniqueId(), now);
             Location startLoc = player.getLocation().clone();
             namazPending.put(player.getUniqueId(), startLoc);
-            player.sendMessage("§4§l[ЖЕСТОКОЕ ИСКУПЛЕНИЕ] §cСтой неподвижно 16 секунд! Тьма будет рвать тебя изнутри (19 HP урона суммарно)!");
-            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 17, 3));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 20 * 16, 0));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 17, 2));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 17, 2));
+            player.sendMessage("§e[Искупление] §fСтой спокойно 8 секунд и сосредоточься на покаянии...");
 
-            for (int step = 1; step <= 8; step++) {
-                final int tickStep = step;
-                Bukkit.getScheduler().runTaskLater(this, () -> {
-                    Location saved = namazPending.get(player.getUniqueId());
-                    if (saved != startLoc) return;
-                    if (!player.isOnline() || player.isDead() || !isIslam(player)) {
-                        namazPending.remove(player.getUniqueId());
-                        return;
-                    }
-                    if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
-                        namazPending.remove(player.getUniqueId());
-                        player.sendMessage("§4[Провал] §cТы сдвинулся и не выдержал мук! Тьма осталась в тебе.");
-                        return;
-                    }
-                    player.getWorld().strikeLightningEffect(player.getLocation());
-                    double dmg = Math.min(2.375, Math.max(0.0, player.getHealth() - 1.0));
-                    if (dmg > 0.0) {
-                        player.damage(dmg);
-                    }
-                    player.getWorld().spawnParticle(Particle.SMOKE, player.getLocation().add(0, 1, 0), 25, 0.4, 0.5, 0.4, 0.04);
-
-                    if (tickStep == 8 && !player.isDead()) {
-                        namazPending.remove(player.getUniqueId());
-                        int oldIman = getInt(player, imanKey);
-                        int nextIman = Math.min(0, oldIman + 8);
-                        player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, nextIman);
-                        updatePlayerRankDisplay(player);
-                        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
-                        player.sendMessage("§a§l[Искупление] §fТы пережил адскую боль! Иман: §e" + nextIman);
-                        if (oldIman <= -20 && nextIman > -20) {
-                            Bukkit.broadcastMessage("§6✦ [Искупление] §a" + player.getName() + " §fпрошёл через кровь и боль и сбросил оковы Шайтана!");
-                        }
-                    }
-                }, 20L * (step * 2));
-            }
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                Location saved = namazPending.remove(player.getUniqueId());
+                if (saved != startLoc) return;
+                if (!player.isOnline() || player.isDead() || !isIslam(player)) return;
+                if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
+                    player.sendMessage("§c[Искупление] Ты сдвинулся с места — покаяние прервано.");
+                    return;
+                }
+                int oldIman = getInt(player, imanKey);
+                int nextIman = Math.min(0, oldIman + 8);
+                player.getPersistentDataContainer().set(imanKey, PersistentDataType.INTEGER, nextIman);
+                updatePlayerRankDisplay(player);
+                player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
+                player.sendMessage("§a§l[Искупление] §fТвоё покаяние принято! Иман: §e" + nextIman);
+                if (oldIman <= -20 && nextIman > -20) {
+                    Bukkit.broadcastMessage("§6✦ [Искупление] §a" + player.getName() + " §fочистил душу и сбросил оковы Шайтана!");
+                }
+            }, 20L * 8);
             return;
         }
 
         tawbaCooldown.put(player.getUniqueId(), now);
         Location startLoc = player.getLocation().clone();
         namazPending.put(player.getUniqueId(), startLoc);
-        player.sendMessage("§e[Покаяние] §fСтой смирно 5 секунд и прими боль очищения...");
-        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 6, 0));
+        player.sendMessage("§e[Покаяние] §fПостой спокойно 4 секунды...");
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
             UUID id = player.getUniqueId();
@@ -2208,9 +2329,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.sendMessage("§c[Покаяние] Ты сдвинулся с места — покаяние не принято!");
                 return;
             }
-            if (player.getHealth() > 2.0) {
-                player.damage(2.0);
-            }
             int cur = getInt(player, imanKey);
             if (cur < 0) {
                 int next = Math.min(0, cur + 3);
@@ -2221,7 +2339,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             updatePlayerRankDisplay(player);
             player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.0f);
             player.sendMessage("§a§lАстагфируллах! §fТвоё покаяние принято. Иман: §e" + getInt(player, imanKey));
-        }, 20L * 5);
+        }, 20L * 4);
     }
 
     private void triggerBlessing(Player player) {
@@ -2561,34 +2679,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onVillageContainerOpen(InventoryOpenEvent event) {
-        if (!(event.getPlayer() instanceof Player player)) {
-            return;
-        }
-        InventoryHolder holder = event.getInventory().getHolder();
-        Location loc = event.getInventory().getLocation();
-        if (loc == null || holder instanceof Villager) {
-            return;
-        }
-        Block block = loc.getBlock();
-        if (isHolderGameGenerated(holder, block) && !player.hasPermission("kolbidjon.admin") && !isUnbound(player)) {
-            event.setCancelled(true);
-            punishSinOrCivil(player, 10, 6.0, "Нельзя открывать сундуки, созданные игрой! Открывать можно только сундуки игроков.");
-            Bukkit.broadcastMessage("§c[Закон] §e" + player.getName() + " §fпопытался вскрыть игровой сундук и был жестоко наказан!");
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onHopperSteal(InventoryMoveItemEvent event) {
-        InventoryHolder holder = event.getSource().getHolder();
-        Location loc = event.getSource().getLocation();
-        if (loc == null || holder == null) return;
-        if (isHolderGameGenerated(holder, loc.getBlock())) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onVillageBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
         Block block = event.getBlock();
@@ -2608,13 +2698,6 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (removed) {
             saveMosques();
             player.sendMessage("§e[Мечеть] §fЗона Мечети снята.");
-        }
-        if (player.hasPermission("kolbidjon.admin")) {
-            return;
-        }
-        if (isGameGeneratedLootChest(block) && !isUnbound(player)) {
-            event.setCancelled(true);
-            punishSinOrCivil(player, 10, 6.0, "Нельзя ломать сундуки, созданные игрой!");
         }
     }
 
@@ -2744,7 +2827,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 long now = System.currentTimeMillis();
                 lastFaithActionAt.put(player.getUniqueId(), now);
                 long last = quranCooldown.getOrDefault(player.getUniqueId(), 0L);
-                if (now - last >= 180_000L) {
+                long quranCd = getItemCooldownMs("quran", 180.0);
+                if (now - last >= quranCd) {
                     quranCooldown.put(player.getUniqueId(), now);
                     player.removePotionEffect(PotionEffectType.NAUSEA);
                     if (getInt(player, imanKey) < 35) {
@@ -2763,7 +2847,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     return;
                 }
                 long now = System.currentTimeMillis();
-                if (now - tasbihClickCooldown.getOrDefault(player.getUniqueId(), 0L) < 400L) {
+                long tasbihClickCd = getItemCooldownMs("tasbih_click", 0.4);
+                if (now - tasbihClickCooldown.getOrDefault(player.getUniqueId(), 0L) < tasbihClickCd) {
                     return;
                 }
                 tasbihClickCooldown.put(player.getUniqueId(), now);
@@ -2772,7 +2857,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.getWorld().spawnParticle(Particle.ENCHANT, player.getLocation().add(0, 1.3, 0), 8, 0.3, 0.3, 0.3, 0.5);
                 if (count >= 33) {
                     tasbihCounter.put(player.getUniqueId(), 0);
-                    if (now - tasbihRewardCooldown.getOrDefault(player.getUniqueId(), 0L) >= 120_000L) {
+                    long tasbihRewardCd = getItemCooldownMs("tasbih_reward", 120.0);
+                    if (now - tasbihRewardCooldown.getOrDefault(player.getUniqueId(), 0L) >= tasbihRewardCd) {
                         tasbihRewardCooldown.put(player.getUniqueId(), now);
                         long lastNamaz = namazCooldown.getOrDefault(player.getUniqueId(), 0L);
                         if (lastNamaz > 0) {
@@ -2827,8 +2913,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
                 long now = System.currentTimeMillis();
                 long last = miskCooldown.getOrDefault(player.getUniqueId(), 0L);
-                if (now - last < 90_000L) {
-                    player.sendActionBar("§dПерезарядка Миска: " + ((90_000L - (now - last)) / 1000L) + " сек.");
+                long miskCd = getItemCooldownMs("misk", 90.0);
+                if (now - last < miskCd) {
+                    player.sendActionBar("§dПерезарядка Миска: " + Math.max(1L, (miskCd - (now - last)) / 1000L) + " сек.");
                     return;
                 }
                 miskCooldown.put(player.getUniqueId(), now);
@@ -2867,8 +2954,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
                 long now = System.currentTimeMillis();
                 long last = darkEyeCooldown.getOrDefault(player.getUniqueId(), 0L);
-                if (now - last < 60_000L) {
-                    player.sendActionBar("§5Перезарядка Ока Джинна: " + ((60_000L - (now - last)) / 1000L) + " сек.");
+                long jinnEyeCd = getItemCooldownMs("jinn_eye", 60.0);
+                if (now - last < jinnEyeCd) {
+                    player.sendActionBar("§5Перезарядка Ока Джинна: " + Math.max(1L, (jinnEyeCd - (now - last)) / 1000L) + " сек.");
                     return;
                 }
                 darkEyeCooldown.put(player.getUniqueId(), now);
@@ -2889,8 +2977,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
                 long now = System.currentTimeMillis();
                 long last = darkLeapCooldown.getOrDefault(player.getUniqueId(), 0L);
-                if (now - last < 15_000L) {
-                    player.sendActionBar("§4Перезарядка: " + ((15_000L - (now - last)) / 1000L) + " сек.");
+                long darkLeapCd = getItemCooldownMs("dark_leap", 15.0);
+                if (now - last < darkLeapCd) {
+                    player.sendActionBar("§4Перезарядка: " + Math.max(1L, (darkLeapCd - (now - last)) / 1000L) + " сек.");
                     return;
                 }
                 darkLeapCooldown.put(player.getUniqueId(), now);
@@ -2922,7 +3011,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private void ascendPlayer(Player player) {
         long now = System.currentTimeMillis();
         long last = ladderCooldown.getOrDefault(player.getUniqueId(), 0L);
-        if (now - last < 12_000L) {
+        long ladderCd = getItemCooldownMs("sacred_ladder", 12.0);
+        if (now - last < ladderCd) {
             return;
         }
         ladderCooldown.put(player.getUniqueId(), now);
@@ -2951,12 +3041,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         long now = System.currentTimeMillis();
         long last = haramHoldCooldown.getOrDefault(player.getUniqueId(), 0L);
-        if (now - last < 12_000L) {
+        if (now - last < 120_000L) {
             return;
         }
         haramHoldCooldown.put(player.getUniqueId(), now);
-        punishSin(player, 2, 2.0, "Ты держишь ХАРАМ вещь в руках! Выбрось её!");
-        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 6, 0));
+        player.sendActionBar("§7[Напоминание] §fВ руках запретный предмет (харам) — лучше не есть его.");
     }
 
     @EventHandler
@@ -2982,8 +3071,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 15, 1));
                 player.sendActionBar("§4☠ Эликсир Бездны укрепил твою тьму!");
             } else {
-                punishSinOrCivil(player, 8, 4.0, "Ты выпил проклятый Эликсир Бездны!");
-                player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 10, 0));
+                punishSinOrCivil(player, 6, 0.0, "Ты выпил Эликсир Бездны — он не подходит твоему пути.");
             }
             return;
         }
@@ -3003,7 +3091,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             player.removePotionEffect(PotionEffectType.NAUSEA);
             player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1.2, 0), 20, 0.4, 0.4, 0.4, 0.02);
             long now = System.currentTimeMillis();
-            if (isIslam(player) && getInt(player, imanKey) < 35 && now - zamzamCooldown.getOrDefault(player.getUniqueId(), 0L) >= 60_000L) {
+            long zamzamCd = getItemCooldownMs("zamzam", 60.0);
+            if (isIslam(player) && getInt(player, imanKey) < 35 && now - zamzamCooldown.getOrDefault(player.getUniqueId(), 0L) >= zamzamCd) {
                 zamzamCooldown.put(player.getUniqueId(), now);
                 addInt(player, imanKey, 1);
                 updatePlayerRankDisplay(player);
@@ -3016,9 +3105,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
         if (HARAM_FOODS.contains(type) && isIslam(player)) {
             addInt(player, haramCountKey, 1);
-            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 20, 0));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 25, 1));
-            punishSin(player, 8, 6.0, "Ты съел ХАРАМ! Астагфируллах!");
+            punishSin(player, 4, 0.0, "Ты съел харамную пищу — постарайся избегать её.");
             return;
         }
 
@@ -3042,8 +3129,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
             long now = System.currentTimeMillis();
             long lastFood = foodImanCooldown.getOrDefault(player.getUniqueId(), 0L);
+            long foodImanCd = getItemCooldownMs("halal_food_iman", 90.0);
             int gain = 0;
-            if (getInt(player, imanKey) < 15 && now - lastFood >= 90_000L) {
+            if (getInt(player, imanKey) < 15 && now - lastFood >= foodImanCd) {
                 foodImanCooldown.put(player.getUniqueId(), now);
                 boolean hasBismillah = bismillahBuffUntil.getOrDefault(player.getUniqueId(), 0L) > now;
                 gain = hasBismillah ? 2 : 1;
@@ -3166,6 +3254,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cachedDisplayPrefix.remove(id);
         lastFaithActionAt.remove(id);
         lastImanDecayAt.remove(id);
+        punishReminderCooldown.remove(id);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -3226,6 +3315,92 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             });
 
         }
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        String cmd = command.getName().toLowerCase(java.util.Locale.ROOT);
+        boolean admin = sender.isOp() || sender.hasPermission("kolbidjon.admin");
+        String current = args.length > 0 ? args[args.length - 1].toLowerCase(java.util.Locale.ROOT) : "";
+
+        List<String> candidates = switch (cmd) {
+            case "kolbidjon" -> {
+                if (!admin) yield List.of();
+                if (args.length == 1) {
+                    yield List.of("structure", "locate", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
+                }
+                String sub = args[0].toLowerCase(java.util.Locale.ROOT);
+                if (args.length == 2) {
+                    yield switch (sub) {
+                        case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge");
+                        case "locate", "найти" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "all");
+                        case "item", "предмет" -> {
+                            List<String> ids = new ArrayList<>();
+                            ids.add("all");
+                            ids.addAll(KolbidjonItemsModule.MODEL_SPECS.keySet());
+                            yield ids;
+                        }
+                        case "testkit" -> onlinePlayerNames();
+                        default -> List.of();
+                    };
+                }
+                if (args.length == 3) {
+                    if (sub.equals("locate") || sub.equals("найти")) yield List.of("tp");
+                    if (sub.equals("item") || sub.equals("предмет")) yield onlinePlayerNames();
+                }
+                yield List.of();
+            }
+            case "halal" -> {
+                if (args.length == 1) yield List.of("top", "banish", "bless");
+                if (args.length == 2 && args[0].equalsIgnoreCase("bless")) yield onlinePlayerNames();
+                yield List.of();
+            }
+            case "quran" -> args.length == 1 ? List.of("menu") : List.of();
+            case "zakat" -> args.length == 1 ? onlinePlayerNames() : List.of();
+            case "mosque" -> (admin && args.length == 1) ? List.of("remove") : List.of();
+            case "shaitan" -> {
+                if (args.length == 1) yield List.of("shrine", "shop", "pact", "surge", "summon", "curse");
+                if (args.length == 2 && args[0].equalsIgnoreCase("curse")) yield onlinePlayerNames();
+                yield List.of();
+            }
+            case "music" -> args.length == 1 ? List.of("toggle", "on", "off", "status") : List.of();
+            case "religion" -> args.length == 1 ? List.of("status", "balance", "items", "priest", "redeem") : List.of();
+            case "church" -> args.length == 1 ? (admin ? List.of("find", "chapel", "remove") : List.of("find")) : List.of();
+            case "prayer" -> {
+                if (args.length == 1) yield List.of("penance", "status", "bless", "trial");
+                if (args.length == 2 && args[0].equalsIgnoreCase("bless")) yield onlinePlayerNames();
+                if (args.length == 2 && args[0].equalsIgnoreCase("trial")) yield List.of("accept", "resist");
+                yield List.of();
+            }
+            case "guide" -> {
+                if (args.length == 1) yield List.of("road");
+                if (args.length == 2 && (args[0].equalsIgnoreCase("road") || args[0].equalsIgnoreCase("дорога"))) yield List.of("claim");
+                yield List.of();
+            }
+            case "discoveries" -> args.length == 1 ? List.of("me") : List.of();
+            case "winter" -> {
+                if (args.length == 1) yield List.of("status", "snow");
+                if (args.length == 2 && args[0].equalsIgnoreCase("snow")) yield List.of("toggle", "preview", "stop");
+                yield List.of();
+            }
+            default -> List.of();
+        };
+
+        List<String> matches = new ArrayList<>();
+        for (String opt : candidates) {
+            if (opt.toLowerCase(java.util.Locale.ROOT).startsWith(current)) {
+                matches.add(opt);
+            }
+        }
+        return matches;
+    }
+
+    private List<String> onlinePlayerNames() {
+        List<String> names = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            names.add(p.getName());
+        }
+        return names;
     }
 
 }

@@ -228,17 +228,36 @@ public class NpcAiModule implements Listener {
         }
     }
 
-    private void openAdvisorShop(Player player) {
-        Merchant merchant = Bukkit.createMerchant("§b§lЛавка Советника Тарика");
-        List<MerchantRecipe> recipes = new ArrayList<>();
-
+    public ItemStack createTravelerWater() {
         ItemStack water = new ItemStack(Material.POTION, 1);
         if (water.getItemMeta() instanceof PotionMeta pm) {
             pm.setBasePotionType(PotionType.WATER);
             pm.setDisplayName("§bОсвежающая Вода Путника");
+            pm.getPersistentDataContainer().set(plugin.getSpecialItemKey(), PersistentDataType.STRING, "traveler_water");
             water.setItemMeta(pm);
         }
-        MerchantRecipe waterRec = new MerchantRecipe(water, 999);
+        plugin.applyItemVisuals(water, "traveler_water");
+        return water;
+    }
+
+    public ItemStack createTravelerCoat() {
+        ItemStack coat = new ItemStack(Material.LEATHER_CHESTPLATE, 1);
+        ItemMeta coatMeta = coat.getItemMeta();
+        if (coatMeta != null) {
+            coatMeta.setDisplayName("§6Тёплый Тулуп Путника");
+            coatMeta.setLore(List.of("§7Защищает от мороза в горах и зимних биомах."));
+            coatMeta.getPersistentDataContainer().set(plugin.getSpecialItemKey(), PersistentDataType.STRING, "traveler_coat");
+            coat.setItemMeta(coatMeta);
+        }
+        plugin.applyItemVisuals(coat, "traveler_coat");
+        return coat;
+    }
+
+    private void openAdvisorShop(Player player) {
+        Merchant merchant = Bukkit.createMerchant("§b§lЛавка Советника Тарика");
+        List<MerchantRecipe> recipes = new ArrayList<>();
+
+        MerchantRecipe waterRec = new MerchantRecipe(createTravelerWater(), 999);
         waterRec.addIngredient(new ItemStack(Material.EMERALD, 1));
         recipes.add(waterRec);
 
@@ -250,15 +269,7 @@ public class NpcAiModule implements Listener {
         mapRec.addIngredient(new ItemStack(Material.EMERALD, 2));
         recipes.add(mapRec);
 
-        ItemStack coat = new ItemStack(Material.LEATHER_CHESTPLATE, 1);
-        ItemMeta coatMeta = coat.getItemMeta();
-        if (coatMeta != null) {
-            coatMeta.setDisplayName("§6Тёплый Тулуп Путника");
-            coatMeta.setLore(List.of("§7Защищает от мороза в горах и зимних биомах."));
-            coatMeta.getPersistentDataContainer().set(plugin.getSpecialItemKey(), PersistentDataType.STRING, "warm_coat");
-            coat.setItemMeta(coatMeta);
-        }
-        MerchantRecipe coatRec = new MerchantRecipe(coat, 999);
+        MerchantRecipe coatRec = new MerchantRecipe(createTravelerCoat(), 999);
         coatRec.addIngredient(new ItemStack(Material.EMERALD, 3));
         recipes.add(coatRec);
 

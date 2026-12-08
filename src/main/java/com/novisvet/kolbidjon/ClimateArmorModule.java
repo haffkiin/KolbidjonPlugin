@@ -52,6 +52,7 @@ public class ClimateArmorModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "swim_trunks");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "swim_trunks");
         return item;
     }
 
@@ -132,7 +133,7 @@ public class ClimateArmorModule implements Listener {
             if (piece == null) continue;
             String tag = plugin.getSpecialTag(piece);
             if ("swim_trunks".equals(tag)) continue;
-            if ("warm_coat".equals(tag)) {
+            if ("warm_coat".equals(tag) || "traveler_coat".equals(tag)) {
                 count += 2;
                 continue;
             }

@@ -206,6 +206,7 @@ public class MysteryModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "riddle_scroll_" + index);
             book.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(book, "riddle_scroll_" + index);
         return book;
     }
 
@@ -218,6 +219,7 @@ public class MysteryModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "ancient_compass");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "ancient_compass");
         return item;
     }
 
@@ -230,6 +232,7 @@ public class MysteryModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "shadow_seal");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "shadow_seal");
         return item;
     }
 
@@ -246,6 +249,7 @@ public class MysteryModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "starfall_sigil");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "starfall_sigil");
         return item;
     }
 
@@ -260,7 +264,7 @@ public class MysteryModule implements Listener {
         };
     }
 
-    private ItemStack createStarfallBook() {
+    public ItemStack createStarfallBook() {
         ItemStack book = new ItemStack(Material.ENCHANTED_BOOK, 1);
         ItemMeta meta = book.getItemMeta();
         if (meta instanceof EnchantmentStorageMeta esm) {
@@ -273,8 +277,10 @@ public class MysteryModule implements Listener {
             esm.addStoredEnchant(enchantment, level, true);
             esm.setDisplayName("§b§lЗвёздный Фолиант");
             esm.setLore(Arrays.asList("§7Страница, опалённая светом звезды."));
+            esm.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "star_tome");
             book.setItemMeta(esm);
         }
+        plugin.applyItemVisuals(book, "star_tome");
         return book;
     }
 
@@ -415,7 +421,7 @@ public class MysteryModule implements Listener {
         return true;
     }
 
-    private ItemStack createRoadChronicleBook() {
+    public ItemStack createRoadChronicleBook() {
         ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
         if (book.getItemMeta() instanceof BookMeta meta) {
             meta.setTitle("Дорога старого обоза");
@@ -431,6 +437,7 @@ public class MysteryModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "road_chronicle");
             book.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(book, "road_chronicle");
         return book;
     }
 
@@ -481,8 +488,9 @@ public class MysteryModule implements Listener {
         if (slot == 15 || slot == 22) {
             long now = System.currentTimeMillis();
             long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
-            if (now - last < 60_000L) {
-                player.sendMessage("§5[Загадка] §eНовый свиток можно взять через §f" + ((60_000L - (now - last)) / 1000L) + " сек.");
+            long scrollCd = plugin.getItemCooldownMs("riddle_scroll", 60.0);
+            if (now - last < scrollCd) {
+                player.sendMessage("§5[Загадка] §eНовый свиток можно взять через §f" + Math.max(1L, (scrollCd - (now - last)) / 1000L) + " сек.");
                 return;
             }
             scrollCooldown.put(player.getUniqueId(), now);
@@ -706,9 +714,10 @@ public class MysteryModule implements Listener {
             event.setCancelled(true);
             long now = System.currentTimeMillis();
             long last = starfallSigilCooldown.getOrDefault(player.getUniqueId(), 0L);
-            if (now - last < 60_000L) {
-                long left = (60_000L - (now - last)) / 1000L;
-                player.sendActionBar("§b✦ Звёздный Знак восстанавливается: §f" + Math.max(1, left) + " сек.");
+            long sigilCd = plugin.getItemCooldownMs("starfall_sigil", 60.0);
+            if (now - last < sigilCd) {
+                long left = (sigilCd - (now - last)) / 1000L;
+                player.sendActionBar("§b✦ Звёздный Знак восстанавливается: §f" + Math.max(1L, left) + " сек.");
                 return;
             }
             starfallSigilCooldown.put(player.getUniqueId(), now);
@@ -725,7 +734,8 @@ public class MysteryModule implements Listener {
         if ("ancient_compass".equals(tag)) {
             event.setCancelled(true);
             long now = System.currentTimeMillis();
-            if (now - compassCooldown.getOrDefault(player.getUniqueId(), 0L) < 10_000L) return;
+            long compassCd = plugin.getItemCooldownMs("ancient_compass", 1.0);
+            if (now - compassCooldown.getOrDefault(player.getUniqueId(), 0L) < compassCd) return;
             compassCooldown.put(player.getUniqueId(), now);
 
             Location target = (activeMeteorLoc != null && activeMeteorLoc.getWorld() != null && activeMeteorLoc.getWorld().equals(player.getWorld()))
@@ -757,8 +767,9 @@ public class MysteryModule implements Listener {
             event.setCancelled(true);
             long now = System.currentTimeMillis();
             long last = shadowSealCooldown.getOrDefault(player.getUniqueId(), 0L);
-            if (now - last < 180_000L) {
-                player.sendActionBar("§5Перезарядка Печати Тени: " + ((180_000L - (now - last)) / 1000L) + " сек.");
+            long shadowSealCd = plugin.getItemCooldownMs("shadow_seal", 180.0);
+            if (now - last < shadowSealCd) {
+                player.sendActionBar("§5Перезарядка Печати Тени: " + Math.max(1L, (shadowSealCd - (now - last)) / 1000L) + " сек.");
                 return;
             }
             shadowSealCooldown.put(player.getUniqueId(), now);

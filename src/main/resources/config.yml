@@ -29,6 +29,19 @@ sultanate:
   max-trader-income: 3
   # Оставлять ли +1 Доблесть за «процветание» (пассивно, раз в 3 минуты).
   prosperity-merit: false
+  # Найм новых жителей за изумруды и лимит населения от чанков.
+  villager-recruit-cost: 12
+  villager-base-cap: 4
+  villager-per-chunk-cap: 2
+  villager-max-cap: 24
+  # Покупка новых чанков для расширения города (цена = base + step * доп_чанки).
+  chunk-base-price: 24
+  chunk-price-step: 8
+  # Районы, стражи-големы, визиты и пассивный доход города.
+  district-cost: 12
+  guard-cost: 20
+  visit-fee: 4
+  income-interval-minutes: 15
 
 religion:
   chapel-temptation-enabled: true
@@ -86,3 +99,23 @@ balance:
   decay-grace-minutes: 20
   decay-interval-minutes: 12
   azaan-missed-penalty: false
+
+cooldowns:
+  # Перезарядка предметов в секундах (поддерживаются дробные значения, напр. 0.4 или 1).
+  # После правки можно применить без перезапуска: /kolbidjon reload
+  items:
+    ancient_compass: 1
+    shadow_seal: 180
+    starfall_sigil: 60
+    riddle_scroll: 60
+    quran: 180
+    tasbih_click: 0.4
+    tasbih_reward: 120
+    misk: 90
+    jinn_eye: 60
+    dark_leap: 15
+    sacred_ladder: 12
+    zamzam: 60
+    halal_food_iman: 90
+    easter_kulich: 30
+    christian_bible: 300

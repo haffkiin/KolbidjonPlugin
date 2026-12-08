@@ -158,7 +158,7 @@ public class ReligionModule implements Listener {
     private final Random random = new Random();
 
     private static final String RELIGION_MENU_TITLE = "§6§lВыбор Веры и Пути";
-    private static final long FAITH_SWITCH_COOLDOWN_MS = 3_600_000L; // 1 hour
+    private static final long FAITH_SWITCH_COOLDOWN_MS = 300_000L; // 5 minutes
 
     public ReligionModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
@@ -373,6 +373,7 @@ public class ReligionModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "christian_cross");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "christian_cross");
         return item;
     }
 
@@ -387,6 +388,7 @@ public class ReligionModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "easter_kulich");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "easter_kulich");
         return item;
     }
 
@@ -401,6 +403,7 @@ public class ReligionModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "church_banner");
             item.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(item, "church_banner");
         return item;
     }
 
@@ -419,6 +422,7 @@ public class ReligionModule implements Listener {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "christian_bible");
             book.setItemMeta(meta);
         }
+        plugin.applyItemVisuals(book, "christian_bible");
         return book;
     }
 
@@ -464,13 +468,11 @@ public class ReligionModule implements Listener {
                     lastPathDecayAt.put(player.getUniqueId(), nowTick);
                     addPiety(player, -1);
                     plugin.updatePlayerRankDisplay(player);
-                    player.sendMessage("§e[Испытание Веры] §cТы давно не молился (/prayer) и не творил добрых дел! Благочестие угасло (-1, всего: " + getPiety(player) + ").");
+                    player.sendMessage("§7[Вера] §fДавно не было молитвы (/prayer) — Благочестие немного снизилось (-1, всего: " + getPiety(player) + ").");
                 }
             }
             if (piety < 0) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
-                player.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 20 * 20, 0));
-                player.sendActionBar("§c✖ Твоё Благочестие пало (" + piety + ")! Покайся: /prayer penance или /tawba");
+                player.sendActionBar("§e✦ Благочестие снижено (" + piety + "). Можешь помолиться: /prayer или /prayer penance");
             } else if (piety >= 90) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
@@ -498,13 +500,11 @@ public class ReligionModule implements Listener {
                     lastPathDecayAt.put(player.getUniqueId(), nowTick);
                     addSecularMerit(player, -1);
                     plugin.updatePlayerRankDisplay(player);
-                    player.sendMessage("§7[Светский путь] §cБез сражений, добычи руды и службы Султанату твой авторитет угасает (-1 Доблесть, всего: " + getSecularMerit(player) + ").");
+                    player.sendMessage("§7[Светский путь] §fБез дел и приключений Доблесть немного снизилась (-1, всего: " + getSecularMerit(player) + ").");
                 }
             }
             if (merit < 0) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20 * 25, 0));
-                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 20, 0));
-                player.sendActionBar("§c✖ Статус Изгоя (" + merit + ")! Искупи вину в бою или командой /religion redeem");
+                player.sendActionBar("§e✦ Доблесть снижена (" + merit + "). Сражайся с монстрами или /religion redeem");
             } else if (merit >= 100) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
@@ -814,8 +814,9 @@ public class ReligionModule implements Listener {
     private void issueBibleOnly(Player player) {
         long now = System.currentTimeMillis();
         long last = bibleCooldown.getOrDefault(player.getUniqueId(), 0L);
-        if (now - last < 300_000L) {
-            player.sendMessage("§eЕвангелие можно обновить раз в 5 минут. Осталось: §f" + ((300_000L - (now - last)) / 1000L) + " сек.");
+        long bibleCd = plugin.getItemCooldownMs("christian_bible", 300.0);
+        if (now - last < bibleCd) {
+            player.sendMessage("§eЕвангелие можно обновить позже. Осталось: §f" + Math.max(1L, (bibleCd - (now - last)) / 1000L) + " сек.");
             return;
         }
         boolean hasBible = false;
@@ -923,9 +924,7 @@ public class ReligionModule implements Listener {
         penanceCooldown.put(player.getUniqueId(), now);
         Location startLoc = player.getLocation().clone();
         penancePending.put(player.getUniqueId(), startLoc);
-        player.sendMessage("§e[Епитимья и Покаяние] §fСтой неподвижно 8 секунд и прими испытание очищения (6 HP боли)...");
-        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 9, 2));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 9, 0));
+        player.sendMessage("§e[Покаяние] §fПостой спокойно 5 секунд и очисти душу молитвой...");
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             UUID id = player.getUniqueId();
@@ -934,11 +933,9 @@ public class ReligionModule implements Listener {
             if (getFaith(player) != Faith.CHRISTIANITY) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
-                player.sendMessage("§c[Покаяние] Ты сдвинулся с места — епитимья не принята!");
+                player.sendMessage("§c[Покаяние] Ты сдвинулся с места — покаяние не принято!");
                 return;
             }
-            double dmg = Math.min(6.0, Math.max(0.0, player.getHealth() - 1.0));
-            if (dmg > 0.0) player.damage(dmg);
             int cur = getPiety(player);
             if (cur < 0) {
                 setPiety(player, Math.min(0, cur + 5));
@@ -955,7 +952,7 @@ public class ReligionModule implements Listener {
                 saveChapelTrialStage(player, revised);
                 player.sendMessage("§e[Серафим] §fШёпот под колоколом больше тебя не тревожит.");
             }
-        }, 20L * 8);
+        }, 20L * 5);
     }
 
     public void performMeditation(Player player) {
@@ -1032,14 +1029,13 @@ public class ReligionModule implements Listener {
             player.sendMessage("§eТы уже проходишь наказание, не двигайся!");
             return;
         }
-        if (countPlainMaterial(player, Material.EMERALD) < 4) {
-            player.sendMessage("§c[Суд Султаната] §fДля снятия позора Изгоя нужен штраф §e4 изумруда §f(либо побеждай монстров).");
+        if (countPlainMaterial(player, Material.EMERALD) < 2) {
+            player.sendMessage("§c[Суд Султаната] §fДля восстановления чести нужен символический штраф §e2 изумруда §f(либо побеждай монстров).");
             return;
         }
         Location startLoc = player.getLocation().clone();
         penancePending.put(player.getUniqueId(), startLoc);
-        player.sendMessage("§7[Суд и Повинность] §fОстанься на месте 5 секунд. После проверки спишется штраф 4 изумруда; наказание не отнимет последнюю единицу здоровья.");
-        player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 6, 2));
+        player.sendMessage("§7[Суд] §fОстанься на месте 4 секунды для уплаты штрафа (2 изумруда)...");
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             UUID id = player.getUniqueId();
@@ -1048,23 +1044,21 @@ public class ReligionModule implements Listener {
             if (getFaith(player) != Faith.SECULAR) return;
             if (saved == null || !player.isOnline() || player.isDead()) return;
             if (!saved.getWorld().equals(player.getWorld()) || player.getLocation().distanceSquared(saved) > 0.4) {
-                player.sendMessage("§c[Суд] Ты сбежал с площади — вину не снято!");
+                player.sendMessage("§c[Суд] Ты сдвинулся с места — процедура прервана.");
                 return;
             }
             if (getSecularMerit(player) >= 0) return;
-            if (countPlainMaterial(player, Material.EMERALD) < 4) {
-                player.sendMessage("§c[Суд] Штраф не уплачен: не хватает 4 изумрудов.");
+            if (countPlainMaterial(player, Material.EMERALD) < 2) {
+                player.sendMessage("§c[Суд] Штраф не уплачен: не хватает 2 изумрудов.");
                 return;
             }
-            consumePlainMaterial(player, Material.EMERALD, 4);
-            double dmg = Math.min(4.0, Math.max(0.0, player.getHealth() - 1.0));
-            if (dmg > 0.0) player.damage(dmg);
+            consumePlainMaterial(player, Material.EMERALD, 2);
             setSecularMerit(player, Math.min(0, getSecularMerit(player) + 5));
             markPathAction(player);
             plugin.updatePlayerRankDisplay(player);
             player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.0f, 0.9f);
-            player.sendMessage("§a[Честь восстановлена] §fШтраф и наказание приняты! Доблесть: §e" + getSecularMerit(player));
-        }, 20L * 5);
+            player.sendMessage("§a[Честь восстановлена] §fШтраф принят! Доблесть: §e" + getSecularMerit(player));
+        }, 20L * 4);
     }
 
     public void openReligionMenu(Player player) {
@@ -1085,29 +1079,28 @@ public class ReligionModule implements Listener {
                 "§7Ранг: §f" + rankSummary,
                 "§eНажми для подробного списка рангов (/religion status)"));
 
-        inv.setItem(11, plugin.menuIcon(Material.EMERALD, "§2§lИслам (Строгий путь)" + (cur == Faith.ISLAM ? " §a[АКТИВНО]" : ""),
+        inv.setItem(11, plugin.menuIcon(Material.EMERALD, "§2§lИслам (Путь Мира и Молитвы)" + (cur == Faith.ISLAM ? " §a[АКТИВНО]" : ""),
                 "§7- Намаз, Мечети, Рамадан, Коран, Тасбих",
-                "§7- Строгий запрет харама и угасание Имана",
+                "§7- Спокойное соблюдение традиций без жёстких кар",
                 "§7- Ветка Света (+100 Алим) и Тьмы Шайтана (-100)",
-                "§cИспытание входа: §f0 харама, 6 изум., 2 золота, 5+ XP, 5+ убийств мобов",
+                "§eПодношение: §f2 изумруда",
                 "§eНажми, чтобы принять Ислам"));
         inv.setItem(13, plugin.menuIcon(Material.GOLD_INGOT, "§e§lПравославие (Путь Милосердия)" + (cur == Faith.CHRISTIANITY ? " §a[АКТИВНО]" : ""),
-                "§7- Свинина разрешена, но Постный день без мяса",
-                "§7- Угасание Благочестия, бесы ночью, епитимья, ранги до +90",
+                "§7- Свинина разрешена, в Постный день — без мяса",
+                "§7- Молитвы, бесы ночью, ранги до +90",
                 "§7- Крестик/Кулич/Стяг покупаются у Отца Серафима",
-                "§cИспытание крещения: §f0 вещей Бездны, 6 изум., 1 золото, 3 хлеба, 5+ XP, 5+ мобов",
+                "§eПодношение: §f2 изумруда, 1 хлеб",
                 "§eНажми, чтобы принять Православие"));
         inv.setItem(14, plugin.menuIcon(Material.LILY_PAD, "§6§lБуддизм (Срединный путь)" + (cur == Faith.BUDDHISM ? " §a[АКТИВНО]" : ""),
                 "§7- Созерцание, карма и отказ от крайностей",
                 "§7- /meditate: стоять неподвижно, получать Карму и Регенерацию",
                 "§7- С ростом Кармы — защита от монстров и внутренний покой",
-                "§cИспытание: §f8 изум., 4 кувшинки, 1 золото, 5+ XP, 5+ мобов",
+                "§eПодношение: §f2 изумруда, 1 кувшинка",
                 "§eНажми, чтобы принять Буддизм"));
         inv.setItem(15, plugin.menuIcon(Material.IRON_PICKAXE, "§f§lСветский путь (Воля и Меч)" + (cur == Faith.SECULAR ? " §a[АКТИВНО]" : ""),
                 "§7- Без чудес и молитв; рост Доблести боем, рудой и Султанатом",
-                "§7- Угасание авторитета в безделье, суровый закон Султаната",
-                "§cИспытание зрелости: §f" + PathBalance.SECULAR_EMERALDS + " изум., " + PathBalance.SECULAR_IRON
-                        + " железа, 1 компас, " + PathBalance.SECULAR_LEVEL + "+ XP, " + PathBalance.SECULAR_KILLS + "+ мобов",
+                "§7- Свободный выбор без религиозных ограничений",
+                "§aВход свободный (бесплатно)",
                 "§eНажми, чтобы принять Светский путь"));
         inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§e§lЕвангелие и Поиск Отца Серафима",
                 "§7Для Христианства: выдаёт/обновляет §eЕвангелие§7 (откат 5 мин).",
@@ -1119,46 +1112,25 @@ public class ReligionModule implements Listener {
 
     private List<String> checkIslamInitiationMissing(Player p) {
         List<String> miss = new ArrayList<>();
-        if (plugin.hasHaramInInventory(p)) miss.add("убрать харам из инвентаря");
-        if (countPlainMaterial(p, Material.EMERALD) < 6) miss.add("6 изумрудов");
-        if (countPlainMaterial(p, Material.GOLD_INGOT) < 2) miss.add("2 золотых слитка");
-        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
-        int kills = p.getStatistic(Statistic.MOB_KILLS);
-        if (kills < 5) miss.add("5+ побед над монстрами (сейчас " + kills + ")");
+        if (countPlainMaterial(p, Material.EMERALD) < 2) miss.add("2 изумруда");
         return miss;
     }
 
     private List<String> checkChristianInitiationMissing(Player p) {
         List<String> miss = new ArrayList<>();
-        if (plugin.hasDarkItemInInventory(p)) miss.add("убрать проклятые вещи Бездны");
-        if (countPlainMaterial(p, Material.EMERALD) < 6) miss.add("6 изумрудов");
-        if (countPlainMaterial(p, Material.GOLD_INGOT) < 1) miss.add("1 золотой слиток");
-        if (countPlainMaterial(p, Material.BREAD) < 3) miss.add("3 хлеба");
-        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
-        int kills = p.getStatistic(Statistic.MOB_KILLS);
-        if (kills < 5) miss.add("5+ побед над монстрами (сейчас " + kills + ")");
+        if (countPlainMaterial(p, Material.EMERALD) < 2) miss.add("2 изумруда");
+        if (countPlainMaterial(p, Material.BREAD) < 1) miss.add("1 хлеб");
         return miss;
     }
 
     private List<String> checkSecularInitiationMissing(Player p) {
-        List<String> miss = new ArrayList<>();
-        if (countPlainMaterial(p, Material.EMERALD) < PathBalance.SECULAR_EMERALDS) miss.add(PathBalance.SECULAR_EMERALDS + " изумрудов");
-        if (countPlainMaterial(p, Material.IRON_INGOT) < PathBalance.SECULAR_IRON) miss.add(PathBalance.SECULAR_IRON + " железных слитка");
-        if (countPlainMaterial(p, Material.COMPASS) < 1) miss.add("1 обычный компас");
-        if (p.getLevel() < PathBalance.SECULAR_LEVEL) miss.add(PathBalance.SECULAR_LEVEL + "+ ур. опыта");
-        int kills = p.getStatistic(Statistic.MOB_KILLS);
-        if (kills < PathBalance.SECULAR_KILLS) miss.add(PathBalance.SECULAR_KILLS + "+ побед над монстрами (сейчас " + kills + ")");
-        return miss;
+        return List.of();
     }
 
     private List<String> checkBuddhismInitiationMissing(Player p) {
         List<String> miss = new ArrayList<>();
-        if (countPlainMaterial(p, Material.EMERALD) < 8) miss.add("8 изумрудов");
-        if (countPlainMaterial(p, Material.LILY_PAD) < 4) miss.add("4 кувшинки (лотосы)");
-        if (countPlainMaterial(p, Material.GOLD_INGOT) < 1) miss.add("1 золотой слиток");
-        if (p.getLevel() < 5) miss.add("5+ ур. опыта");
-        int kills = p.getStatistic(Statistic.MOB_KILLS);
-        if (kills < 5) miss.add("5+ побед над монстрами (сейчас " + kills + ")");
+        if (countPlainMaterial(p, Material.EMERALD) < 2) miss.add("2 изумруда");
+        if (countPlainMaterial(p, Material.LILY_PAD) < 1) miss.add("1 кувшинка");
         return miss;
     }
 
@@ -1184,15 +1156,6 @@ public class ReligionModule implements Listener {
     }
 
     public String checkNegativeStandingLock(Player player, Faith cur) {
-        if (cur == Faith.ISLAM && plugin.getIman(player) < 0) {
-            return "§4[Запрет] §cНельзя сбежать от грехов и Тьмы Шайтана сменой веры! Сначала покайся через §f/tawba §cдо Имана ≥ 0 (сейчас: " + plugin.getIman(player) + ").";
-        }
-        if (cur == Faith.CHRISTIANITY && getPiety(player) < 0) {
-            return "§4[Запрет] §cНельзя сбежать от отпадения сменой веры! Сначала покайся через §f/prayer penance §cдо Благочестия ≥ 0 (сейчас: " + getPiety(player) + ").";
-        }
-        if (cur == Faith.SECULAR && getSecularMerit(player) < 0) {
-            return "§4[Запрет] §cНельзя сбежать от позора Изгоя! Сначала восстанови честь (§f/religion redeem §cили побеждай монстров) до Доблести ≥ 0 (сейчас: " + getSecularMerit(player) + ").";
-        }
         return null;
     }
 
@@ -1232,7 +1195,7 @@ public class ReligionModule implements Listener {
         long lastSwitch = player.getPersistentDataContainer().getOrDefault(faithSwitchAtKey, PersistentDataType.LONG, 0L);
         if (alreadyChosen && now - lastSwitch < FAITH_SWITCH_COOLDOWN_MS) {
             long minLeft = Math.max(1, (FAITH_SWITCH_COOLDOWN_MS - (now - lastSwitch)) / 60_000L);
-            player.sendMessage("§cСменить веру можно раз в 1 час! Осталось ~§f" + minLeft + " мин.");
+            player.sendMessage("§cСменить веру можно раз в 5 минут! Осталось ~§f" + minLeft + " мин.");
             return false;
         }
 
@@ -1244,34 +1207,21 @@ public class ReligionModule implements Listener {
             case SECULAR -> checkSecularInitiationMissing(player);
         };
         if (!missing.isEmpty()) {
-            player.sendMessage("§c[Испытание Посвящения] §fПуть не даётся даром! Тебе не хватает: §e" + String.join(", ", missing) + "§f.");
+            player.sendMessage("§e[Выбор пути] §fДля вступления не хватает: §e" + String.join(", ", missing) + "§f.");
             return false;
         }
 
         switch (target) {
-            case ISLAM -> {
-                consumePlainMaterial(player, Material.EMERALD, 6);
-                consumePlainMaterial(player, Material.GOLD_INGOT, 2);
-                player.setLevel(Math.max(0, player.getLevel() - 3));
-            }
+            case ISLAM -> consumePlainMaterial(player, Material.EMERALD, 2);
             case CHRISTIANITY -> {
-                consumePlainMaterial(player, Material.EMERALD, 6);
-                consumePlainMaterial(player, Material.GOLD_INGOT, 1);
-                consumePlainMaterial(player, Material.BREAD, 3);
-                player.setLevel(Math.max(0, player.getLevel() - 3));
+                consumePlainMaterial(player, Material.EMERALD, 2);
+                consumePlainMaterial(player, Material.BREAD, 1);
             }
             case BUDDHISM -> {
-                consumePlainMaterial(player, Material.EMERALD, 8);
-                consumePlainMaterial(player, Material.LILY_PAD, 4);
-                consumePlainMaterial(player, Material.GOLD_INGOT, 1);
-                player.setLevel(Math.max(0, player.getLevel() - 3));
+                consumePlainMaterial(player, Material.EMERALD, 2);
+                consumePlainMaterial(player, Material.LILY_PAD, 1);
             }
-            case SECULAR -> {
-                consumePlainMaterial(player, Material.EMERALD, PathBalance.SECULAR_EMERALDS);
-                consumePlainMaterial(player, Material.IRON_INGOT, PathBalance.SECULAR_IRON);
-                consumePlainMaterial(player, Material.COMPASS, 1);
-                player.setLevel(Math.max(0, player.getLevel() - 3));
-            }
+            case SECULAR, NONE -> { }
         }
 
         player.getPersistentDataContainer().set(faithChosenKey, PersistentDataType.BYTE, (byte) 1);
@@ -1430,7 +1380,7 @@ public class ReligionModule implements Listener {
                     long lastSwitch = player.getPersistentDataContainer().getOrDefault(faithSwitchAtKey, PersistentDataType.LONG, 0L);
                     if (alreadyChosen && now - lastSwitch < FAITH_SWITCH_COOLDOWN_MS) {
                         long minLeft = Math.max(1, (FAITH_SWITCH_COOLDOWN_MS - (now - lastSwitch)) / 60_000L);
-                        player.sendMessage("§cСменить путь можно раз в 1 час! Осталось ~§f" + minLeft + " мин.");
+                        player.sendMessage("§cСменить путь можно раз в 5 минут! Осталось ~§f" + minLeft + " мин.");
                         return;
                     }
                     List<String> miss = checkDarkRenounceMissing(player);
@@ -1809,7 +1759,8 @@ public class ReligionModule implements Listener {
         if ("easter_kulich".equals(tag)) {
             markPathAction(player);
             long now = System.currentTimeMillis();
-            if (now - kulichCooldown.getOrDefault(player.getUniqueId(), 0L) >= 30_000L) {
+            long kulichCd = plugin.getItemCooldownMs("easter_kulich", 30.0);
+            if (now - kulichCooldown.getOrDefault(player.getUniqueId(), 0L) >= kulichCd) {
                 kulichCooldown.put(player.getUniqueId(), now);
                 player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 0));
                 if (getPiety(player) < 25) {
@@ -1824,10 +1775,9 @@ public class ReligionModule implements Listener {
         }
 
         if (CHRISTIAN_UNCLEAN_FOODS.contains(type)) {
-            addPiety(player, -4);
+            addPiety(player, -2);
             plugin.updatePlayerRankDisplay(player);
-            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 20 * 15, 0));
-            player.sendMessage("§c[Грех] §fНечистая пища оскверняет тело! (-4 Благочестие, всего: " + getPiety(player) + ")");
+            player.sendMessage("§e[Вера] §fНечистая пища нежелательна на этом пути. (-2 Благочестие, всего: " + getPiety(player) + ")");
             return;
         }
 

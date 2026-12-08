@@ -81,8 +81,8 @@ commands:
     usage: /prayer [penance|status|bless <ник>|trial [accept|resist]]
     aliases: [молитва]
   sultan:
-    description: Управление Султанатом, складами, советником, профессиями и захватом деревень
-    usage: /sultan [create|info|advisor|council|setbarn|settreasury|rank|hire|religion|claim]
+    description: Управление городом (Султанатом), чанками, районами, жителями, казной, заказами и союзами
+    usage: /sultan [create|info|help|list|map|district|guard|buychunk|chunks|recruit|home|visit|treasury|deposit|withdraw|role|ally|neutral|invite|join|leave|kick|quest|hire|setbarn|settreasury|council|advisor|religion|claim]
     aliases: [султанат, султан]
   guide:
     description: Понятный гид-туториал по серверу (и загадки тайн)

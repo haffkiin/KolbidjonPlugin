@@ -1,5 +1,10 @@
 package com.novisvet.kolbidjon;
 
+import net.md_5.bungee.api.ChatColor;
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.TextComponent;
+import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
@@ -11,8 +16,8 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.block.TileState;
-import org.bukkit.event.block.Action;
-import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -20,17 +25,70 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 public class StructureModule implements Listener {
+
+    private static final int FOUNDATION_MAX_DEPTH = 8;
+
+    private static final Set<String> CARAVANSERAI_BIOMES = Set.of(
+            "desert", "savanna", "savanna_plateau", "windswept_savanna",
+            "plains", "sunflower_plains", "meadow", "badlands", "wooded_badlands"
+    );
+    private static final Set<String> CHAPEL_BIOMES = Set.of(
+            "plains", "sunflower_plains", "forest", "flower_forest",
+            "birch_forest", "old_growth_birch_forest", "taiga", "snowy_taiga",
+            "snowy_plains", "meadow", "cherry_grove", "grove"
+    );
+    private static final Set<String> SHRINE_BIOMES = Set.of(
+            "forest", "dark_forest", "pale_garden", "taiga", "old_growth_pine_taiga",
+            "old_growth_spruce_taiga", "snowy_taiga", "snowy_plains", "cherry_grove",
+            "birch_forest", "plains", "desert", "savanna", "meadow"
+    );
+    private static final Set<String> OBSERVATORY_BIOMES = Set.of(
+            "meadow", "cherry_grove", "plains", "sunflower_plains", "taiga",
+            "snowy_plains", "grove", "snowy_slopes", "windswept_hills",
+            "windswept_forest", "savanna_plateau", "birch_forest", "forest"
+    );
+    private static final Set<String> FORGE_BIOMES = Set.of(
+            "plains", "sunflower_plains", "forest", "birch_forest", "taiga",
+            "snowy_taiga", "snowy_plains", "meadow", "savanna", "cherry_grove",
+            "desert", "windswept_hills"
+    );
+    private static final Set<String> OASIS_BIOMES = Set.of(
+            "desert", "savanna", "savanna_plateau", "badlands", "plains", "meadow"
+    );
+
+    private static final Material[] SMITHING_TEMPLATES = {
+            Material.WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE,
+            Material.SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE,
+            Material.DUNE_ARMOR_TRIM_SMITHING_TEMPLATE,
+            Material.COAST_ARMOR_TRIM_SMITHING_TEMPLATE,
+            Material.SPIRE_ARMOR_TRIM_SMITHING_TEMPLATE,
+            Material.EYE_ARMOR_TRIM_SMITHING_TEMPLATE
+    };
 
     private final KolbidjonPlugin plugin;
     private final NamespacedKey apostateNpcKey;
@@ -43,6 +101,9 @@ public class StructureModule implements Listener {
     private final List<WorldPoint> shrineLocations = new ArrayList<>();
     private final List<WorldPoint> tentLocations = new ArrayList<>();
     private final List<WorldPoint> chapelLocations = new ArrayList<>();
+    private final List<WorldPoint> observatoryLocations = new ArrayList<>();
+    private final List<WorldPoint> forgeLocations = new ArrayList<>();
+    private final List<WorldPoint> oasisLocations = new ArrayList<>();
     private final Random random = new Random();
 
     public StructureModule(KolbidjonPlugin plugin) {
@@ -57,6 +118,12 @@ public class StructureModule implements Listener {
         loadLocations("shrines", shrineLocations);
         loadLocations("tents", tentLocations);
         loadLocations("chapels", chapelLocations);
+        loadLocations("observatories", observatoryLocations);
+        loadLocations("forges", forgeLocations);
+        loadLocations("oases", oasisLocations);
+
+        // Periodic check for first-time landmark discoveries
+        Bukkit.getScheduler().runTaskTimer(plugin, this::checkLandmarkDiscoveries, 40L, 40L);
     }
 
     public NamespacedKey getApostateNpcKey() {
@@ -90,6 +157,18 @@ public class StructureModule implements Listener {
 
     public Location findNearestChapel(Location from) {
         return findNearest(from, chapelLocations);
+    }
+
+    public Location findNearestObservatory(Location from) {
+        return findNearest(from, observatoryLocations);
+    }
+
+    public Location findNearestForge(Location from) {
+        return findNearest(from, forgeLocations);
+    }
+
+    public Location findNearestOasis(Location from) {
+        return findNearest(from, oasisLocations);
     }
 
     public Villager findNearestApostate(Location from, double radius) {
@@ -137,6 +216,34 @@ public class StructureModule implements Listener {
         return false;
     }
 
+    private boolean isTooCloseToAnyOther(Location loc, double minDist) {
+        return isTooClose(loc, shrineLocations, minDist)
+                || isTooClose(loc, tentLocations, minDist)
+                || isTooClose(loc, chapelLocations, minDist)
+                || isTooClose(loc, observatoryLocations, minDist)
+                || isTooClose(loc, forgeLocations, minDist)
+                || isTooClose(loc, oasisLocations, minDist);
+    }
+
+    private static boolean isFoliageOrSoft(Material t) {
+        String name = t.name();
+        return name.endsWith("_LEAVES") || name.endsWith("_LOG") || name.endsWith("_WOOD")
+                || name.endsWith("_SAPLING") || name.endsWith("_STEM") || name.endsWith("_HYPHAE")
+                || t == Material.SHORT_GRASS || t == Material.TALL_GRASS
+                || t == Material.SEAGRASS || t == Material.TALL_SEAGRASS
+                || name.contains("FERN") || name.contains("FLOWER") || name.contains("VINE")
+                || name.contains("MUSHROOM") || name.contains("BUSH") || name.contains("BAMBOO")
+                || name.contains("CACTUS") || name.contains("LITTER") || name.contains("PETALS")
+                || t == Material.SNOW || t == Material.DANDELION || t == Material.POPPY
+                || t == Material.BLUE_ORCHID || t == Material.ALLIUM || t == Material.AZURE_BLUET
+                || t == Material.OXEYE_DAISY || t == Material.CORNFLOWER || t == Material.LILY_OF_THE_VALLEY
+                || name.endsWith("_TULIP") || t == Material.SUNFLOWER || t == Material.LILAC
+                || t == Material.ROSE_BUSH || t == Material.PEONY
+                || t == Material.AZALEA || t == Material.FLOWERING_AZALEA
+                || t == Material.MOSS_CARPET || t == Material.DEAD_BUSH || t == Material.SUGAR_CANE
+                || t == Material.MANGROVE_ROOTS || t == Material.MUDDY_MANGROVE_ROOTS;
+    }
+
     public static int findNaturalGroundY(World w, int x, int z) {
         int maxY = w.getHighestBlockYAt(x, z);
         int minY = w.getMinHeight() + 1;
@@ -147,18 +254,7 @@ public class StructureModule implements Listener {
                 if (b.isLiquid()) return -1;
                 continue;
             }
-            String name = t.name();
-            if (name.endsWith("_LEAVES") || name.endsWith("_LOG") || name.endsWith("_WOOD")
-                    || name.endsWith("_SAPLING") || name.endsWith("_STEM") || name.endsWith("_HYPHAE")
-                    || t == Material.SHORT_GRASS || t == Material.TALL_GRASS
-                    || t == Material.SEAGRASS || t == Material.TALL_SEAGRASS
-                    || name.contains("FERN") || name.contains("FLOWER") || name.contains("VINE")
-                    || name.contains("MUSHROOM") || name.contains("BUSH") || name.contains("BAMBOO")
-                    || name.contains("CACTUS") || name.contains("LITTER")
-                    || t == Material.SNOW || t == Material.DANDELION || t == Material.POPPY
-                    || t == Material.AZALEA || t == Material.FLOWERING_AZALEA
-                    || t == Material.MOSS_CARPET || t == Material.DEAD_BUSH || t == Material.SUGAR_CANE
-                    || t == Material.MANGROVE_ROOTS || t == Material.MUDDY_MANGROVE_ROOTS) {
+            if (isFoliageOrSoft(t)) {
                 continue;
             }
             if (t.isSolid()) {
@@ -166,6 +262,14 @@ public class StructureModule implements Listener {
             }
         }
         return -1;
+    }
+
+    private static String biomeKey(World w, int x, int y, int z) {
+        try {
+            return w.getBiome(x, y, z).getKey().getKey().toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {
+            return w.getBiome(x, y, z).toString().toLowerCase(Locale.ROOT);
+        }
     }
 
     @EventHandler
@@ -178,47 +282,306 @@ public class StructureModule implements Listener {
         int cx = (chunk.getX() << 4) + 8;
         int cz = (chunk.getZ() << 4) + 8;
         Location spawn = w.getSpawnLocation();
-        if (Math.hypot(cx - spawn.getX(), cz - spawn.getZ()) < 160) return;
+        if (Math.hypot(cx - spawn.getX(), cz - spawn.getZ()) < 140) return;
 
-        // 1 in 95 new chunks: Apostate Dark Shrine
-        if (random.nextInt(95) == 0) {
-            int y = findNaturalGroundY(w, cx, cz);
-            if (y >= 60 && y <= 120) {
-                Location center = new Location(w, cx, y + 1, cz);
-                if (!isTooClose(center, shrineLocations, 320) && !isTooClose(center, tentLocations, 120)) {
-                    if (buildApostateShrine(center)) return;
-                }
+        int y = findNaturalGroundY(w, cx, cz);
+        if (y < 60 || y > 135) return;
+
+        String biome = biomeKey(w, cx, y, cz);
+        Location center = new Location(w, cx, y + 1, cz);
+
+        // 1 in 75 new chunks: Kolbidjon Caravanserai
+        if (CARAVANSERAI_BIOMES.contains(biome) && random.nextInt(75) == 0) {
+            if (!isTooClose(center, tentLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+                if (buildKolbidjonTent(center, false)) return;
             }
         }
 
-        // 1 in 110 new chunks: Kolbidjon Eastern Tent
-        if (random.nextInt(110) == 0) {
-            int y = findNaturalGroundY(w, cx, cz);
-            if (y >= 60 && y <= 115) {
-                Location center = new Location(w, cx, y + 1, cz);
-                if (!isTooClose(center, tentLocations, 350) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, chapelLocations, 120)) {
-                    if (buildKolbidjonTent(center)) return;
-                }
+        // 1 in 80 new chunks: Father Seraphim Chapel
+        if (CHAPEL_BIOMES.contains(biome) && random.nextInt(80) == 0) {
+            if (!isTooClose(center, chapelLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+                if (buildPriestChapel(center, false)) return;
             }
         }
 
-        // 1 in 115 new chunks: Father Seraphim Northern Chapel
-        if (random.nextInt(115) == 0) {
-            int y = findNaturalGroundY(w, cx, cz);
-            if (y >= 60 && y <= 120) {
-                Location center = new Location(w, cx, y + 1, cz);
-                if (!isTooClose(center, chapelLocations, 340) && !isTooClose(center, shrineLocations, 120) && !isTooClose(center, tentLocations, 120)) {
-                    buildPriestChapel(center);
-                }
+        // 1 in 85 new chunks: Apostate Dark Shrine
+        if (SHRINE_BIOMES.contains(biome) && random.nextInt(85) == 0) {
+            if (!isTooClose(center, shrineLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+                if (buildApostateShrine(center, false)) return;
+            }
+        }
+
+        // 1 in 85 new chunks: Ancient Observatory
+        if (OBSERVATORY_BIOMES.contains(biome) && random.nextInt(85) == 0) {
+            if (!isTooClose(center, observatoryLocations, 300) && !isTooCloseToAnyOther(center, 110)) {
+                if (buildObservatory(center, false)) return;
+            }
+        }
+
+        // 1 in 80 new chunks: Traveler's Forge
+        if (FORGE_BIOMES.contains(biome) && random.nextInt(80) == 0) {
+            if (!isTooClose(center, forgeLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+                if (buildForge(center, false)) return;
+            }
+        }
+
+        // 1 in 95 new chunks: Blooming Oasis
+        if (OASIS_BIOMES.contains(biome) && random.nextInt(95) == 0) {
+            if (!isTooClose(center, oasisLocations, 320) && !isTooCloseToAnyOther(center, 110)) {
+                buildOasis(center, false);
             }
         }
     }
 
-    public boolean buildApostateShrine(Location center) {
+    // -------------------------------------------------------------------------
+    // Admin Command: /kolbidjon structure <type>
+    // -------------------------------------------------------------------------
+
+    public void spawnStructureCommand(Player player, String rawType) {
+        if (player == null) return;
+        World w = player.getWorld();
+        if (w.getEnvironment() != World.Environment.NORMAL) {
+            player.sendMessage("§cПостройки можно размещать только в обычном мире (Overworld).");
+            return;
+        }
+        String type = rawType == null ? "" : rawType.trim().toLowerCase(Locale.ROOT);
+        Vector dir = player.getLocation().getDirection().setY(0);
+        if (dir.lengthSquared() < 0.001) {
+            dir = new Vector(0, 0, 1);
+        } else {
+            dir.normalize();
+        }
+        Location pLoc = player.getLocation();
+        int tx = (int) Math.round(pLoc.getX() + dir.getX() * 12.0);
+        int tz = (int) Math.round(pLoc.getZ() + dir.getZ() * 12.0);
+
+        // Ensure chunks around target are loaded
+        for (int cx = (tx - 10) >> 4; cx <= (tx + 10) >> 4; cx++) {
+            for (int cz = (tz - 10) >> 4; cz <= (tz + 10) >> 4; cz++) {
+                w.getChunkAt(cx, cz);
+            }
+        }
+
+        int groundY = findNaturalGroundY(w, tx, tz);
+        if (groundY < w.getMinHeight() + 10) {
+            groundY = pLoc.getBlockY() - 1;
+        }
+        Location center = new Location(w, tx, groundY + 1, tz);
+
+        boolean ok;
+        String displayName;
+        switch (type) {
+            case "caravanserai", "tent", "караван", "шатёр" -> {
+                displayName = "§eКараван-сарай Колбиджона";
+                ok = buildKolbidjonTent(center, true);
+            }
+            case "chapel", "часовня" -> {
+                displayName = "§bЧасовня Отца Серафима";
+                ok = buildPriestChapel(center, true);
+            }
+            case "shrine", "руины" -> {
+                displayName = "§4Руины Отступника";
+                ok = buildApostateShrine(center, true);
+            }
+            case "oasis", "оазис" -> {
+                displayName = "§aЦветущий Оазис";
+                ok = buildOasis(center, true);
+            }
+            case "observatory", "обсерватория" -> {
+                displayName = "§dДревняя Обсерватория";
+                ok = buildObservatory(center, true);
+            }
+            case "forge", "кузница" -> {
+                displayName = "§6Кузница Странников";
+                ok = buildForge(center, true);
+            }
+            default -> {
+                player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge>");
+                return;
+            }
+        }
+
+        if (ok) {
+            player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_USE, 0.7f, 1.2f);
+            player.sendMessage("§a✦ Построено: " + displayName + " §7(X=" + center.getBlockX()
+                    + ", Y=" + center.getBlockY() + ", Z=" + center.getBlockZ() + ")");
+        } else {
+            player.sendMessage("§cНе удалось построить " + displayName + " §cв этой точке (проверь высоту мира).");
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin Command: /kolbidjon locate <type|all> [tp]
+    // -------------------------------------------------------------------------
+
+    public void locateStructureCommand(Player player, String rawType, boolean teleport) {
+        if (player == null) return;
+        World w = player.getWorld();
+        if (w.getEnvironment() != World.Environment.NORMAL) {
+            player.sendMessage("§cПоиск построек работает только в обычном мире (Overworld).");
+            return;
+        }
+        String type = rawType == null ? "all" : rawType.trim().toLowerCase(Locale.ROOT);
+        Location from = player.getLocation();
+
+        if ("all".equals(type) || "все".equals(type)) {
+            player.sendMessage("§8§m----------------------------------------");
+            player.sendMessage("§6§lБлижайшие постройки Kolbidjon в этом мире:");
+            sendLocateLine(player, from, "caravanserai", "§eКараван-сарай Колбиджона", findNearestTent(from));
+            sendLocateLine(player, from, "chapel", "§bЧасовня Отца Серафима", findNearestChapel(from));
+            sendLocateLine(player, from, "shrine", "§4Руины Отступника", findNearestShrine(from));
+            sendLocateLine(player, from, "oasis", "§aЦветущий Оазис", findNearestOasis(from));
+            sendLocateLine(player, from, "observatory", "§dДревняя Обсерватория", findNearestObservatory(from));
+            sendLocateLine(player, from, "forge", "§6Кузница Странников", findNearestForge(from));
+            player.sendMessage("§7Нажми на §a[x, y, z]§7, чтобы телепортироваться!");
+            player.sendMessage("§8§m----------------------------------------");
+            return;
+        }
+
+        String canonical;
+        String displayName;
+        Location nearest;
+        switch (type) {
+            case "caravanserai", "tent", "караван", "шатёр" -> {
+                canonical = "caravanserai";
+                displayName = "§eКараван-сарай Колбиджона";
+                nearest = findNearestTent(from);
+            }
+            case "chapel", "часовня" -> {
+                canonical = "chapel";
+                displayName = "§bЧасовня Отца Серафима";
+                nearest = findNearestChapel(from);
+            }
+            case "shrine", "руины" -> {
+                canonical = "shrine";
+                displayName = "§4Руины Отступника";
+                nearest = findNearestShrine(from);
+            }
+            case "oasis", "оазис" -> {
+                canonical = "oasis";
+                displayName = "§aЦветущий Оазис";
+                nearest = findNearestOasis(from);
+            }
+            case "observatory", "обсерватория" -> {
+                canonical = "observatory";
+                displayName = "§dДревняя Обсерватория";
+                nearest = findNearestObservatory(from);
+            }
+            case "forge", "кузница" -> {
+                canonical = "forge";
+                displayName = "§6Кузница Странников";
+                nearest = findNearestForge(from);
+            }
+            default -> {
+                player.sendMessage("§eИспользование: §f/kolbidjon locate <caravanserai|chapel|shrine|oasis|observatory|forge|all> [tp]");
+                return;
+            }
+        }
+
+        if (nearest == null) {
+            // Auto-generate one ~120 blocks away so /kolbidjon locate ALWAYS works even in a brand-new world!
+            nearest = generateStructureAtDistance(player, canonical, 120.0);
+            if (nearest != null) {
+                player.sendMessage("§7(В мире ещё не было этой постройки — сгенерирована новая в ~120 м!)");
+            } else {
+                sendLocateLine(player, from, canonical, displayName, null);
+                return;
+            }
+        }
+
+        sendLocateLine(player, from, canonical, displayName, nearest);
+
+        if (teleport) {
+            Location tpLoc = safeTeleportOutside(nearest);
+            player.teleport(tpLoc);
+            player.playSound(tpLoc, Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 1.1f);
+            player.sendMessage("§a✦ Телепортация к " + displayName + " §7(" + tpLoc.getBlockX()
+                    + ", " + tpLoc.getBlockY() + ", " + tpLoc.getBlockZ() + ")");
+        }
+    }
+
+    private Location generateStructureAtDistance(Player player, String canonical, double distance) {
+        World w = player.getWorld();
+        Vector dir = player.getLocation().getDirection().setY(0);
+        if (dir.lengthSquared() < 0.001) {
+            dir = new Vector(0, 0, 1);
+        } else {
+            dir.normalize();
+        }
+        int tx = (int) Math.round(player.getLocation().getX() + dir.getX() * distance);
+        int tz = (int) Math.round(player.getLocation().getZ() + dir.getZ() * distance);
+        for (int cx = (tx - 10) >> 4; cx <= (tx + 10) >> 4; cx++) {
+            for (int cz = (tz - 10) >> 4; cz <= (tz + 10) >> 4; cz++) {
+                w.getChunkAt(cx, cz);
+            }
+        }
+        int groundY = findNaturalGroundY(w, tx, tz);
+        if (groundY < w.getMinHeight() + 10) {
+            groundY = Math.max(64, player.getLocation().getBlockY() - 1);
+        }
+        Location center = new Location(w, tx, groundY + 1, tz);
+        boolean ok = switch (canonical) {
+            case "caravanserai" -> buildKolbidjonTent(center, true);
+            case "chapel" -> buildPriestChapel(center, true);
+            case "shrine" -> buildApostateShrine(center, true);
+            case "oasis" -> buildOasis(center, true);
+            case "observatory" -> buildObservatory(center, true);
+            case "forge" -> buildForge(center, true);
+            default -> false;
+        };
+        return ok ? center : null;
+    }
+
+    private Location safeTeleportOutside(Location center) {
         World w = center.getWorld();
-        if (w == null || tooCloseToLandmark(center)
+        int tx = center.getBlockX();
+        int tz = center.getBlockZ() + 7;
+        w.getChunkAt(tx >> 4, tz >> 4);
+        int gy = findNaturalGroundY(w, tx, tz);
+        int ty = (gy >= w.getMinHeight() + 5) ? gy + 1 : center.getBlockY();
+        return new Location(w, tx + 0.5, ty, tz + 0.5, 180f, 0f);
+    }
+
+    private void sendLocateLine(Player player, Location from, String key, String displayName, Location target) {
+        if (target == null) {
+            TextComponent line = new TextComponent("§7• " + displayName + "§7: ещё не найдена — ");
+            TextComponent btn = new TextComponent("[Построить рядом]");
+            btn.setColor(ChatColor.YELLOW);
+            btn.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/kolbidjon structure " + key));
+            btn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new Text("§eКликни, чтобы вставить /kolbidjon structure " + key)));
+            line.addExtra(btn);
+            player.spigot().sendMessage(line);
+            return;
+        }
+        int bx = target.getBlockX();
+        int by = target.getBlockY();
+        int bz = target.getBlockZ();
+        int tpZ = bz + 7;
+        long dist = Math.round(from.distance(target));
+        TextComponent line = new TextComponent("§a• " + displayName + " §7(" + dist + " м): ");
+        TextComponent coords = new TextComponent("[" + bx + ", " + by + ", " + bz + "]");
+        coords.setColor(ChatColor.GREEN);
+        coords.setBold(true);
+        coords.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/tp @s " + bx + " " + (by + 1) + " " + tpZ));
+        coords.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new Text("§aНажми, чтобы телепортироваться к " + displayName)));
+        line.addExtra(coords);
+        player.spigot().sendMessage(line);
+    }
+
+    // -------------------------------------------------------------------------
+    // Existing Structures (Upgraded with Foundation Skirt & Themed Loot Chests)
+    // -------------------------------------------------------------------------
+
+    public boolean buildApostateShrine(Location center) {
+        return buildApostateShrine(center, false);
+    }
+
+    public boolean buildApostateShrine(Location center, boolean force) {
+        World w = center.getWorld();
+        if (w == null || (!force && tooCloseToLandmark(center))
                 || !placeGroundLayout(center, ShrineLayout.RADIUS, ShrineLayout.RADIUS,
-                        ShrineLayout.LOW, ShrineLayout.HIGH, ShrineLayout.blocks())) return false;
+                        ShrineLayout.LOW, ShrineLayout.HIGH, ShrineLayout.blocks(),
+                        Material.POLISHED_BLACKSTONE_BRICKS, Material.BLACKSTONE, force)) return false;
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
         String site = w.getUID() + ":" + x + ":" + y + ":" + z;
         markLandmark(w, x, y, z, ShrineLayout.LEDGER, shrineMarkerKey, site, "ledger", "Пепельная запись",
@@ -228,8 +591,7 @@ public class StructureModule implements Listener {
 
         var cache = ShrineLayout.MARKET_CHEST;
         if (w.getBlockAt(x + cache.x(), y + cache.y(), z + cache.z()).getState() instanceof Chest chest) {
-            chest.getInventory().addItem(new ItemStack(Material.COPPER_INGOT, 6 + random.nextInt(6)),
-                    new ItemStack(Material.BONE, 4), new ItemStack(Material.COAL, 5));
+            fillThemedLootChest(chest, "shrine");
         }
         var teacher = ShrineLayout.TEACHER;
         Location npcLoc = new Location(w, x + teacher.x() + 0.5, y + teacher.y(), z + teacher.z() + 0.5);
@@ -283,61 +645,50 @@ public class StructureModule implements Listener {
     }
 
     public boolean buildKolbidjonTent(Location center) {
-        World w = center.getWorld();
-        if (w == null || w.getEnvironment() != World.Environment.NORMAL) return false;
-        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
-        if (by + CaravanseraiLayout.LOW < w.getMinHeight()
-                || by + CaravanseraiLayout.HIGH >= w.getMaxHeight()) return false;
-        if (!isTooClose(center, tentLocations, 32)
-                && !isTooClose(center, shrineLocations, 32)
-                && !isTooClose(center, chapelLocations, 32)) {
-            // Validate the entire footprint before touching a single block.
-            for (int x = -CaravanseraiLayout.RADIUS; x <= CaravanseraiLayout.RADIUS; x++) {
-                for (int z = -CaravanseraiLayout.RADIUS; z <= CaravanseraiLayout.RADIUS; z++) {
-                    if (!w.isChunkLoaded((bx + x) >> 4, (bz + z) >> 4)) return false;
-                    int ground = findNaturalGroundY(w, bx + x, bz + z);
-                    if (ground < by - 2 || ground > by) return false;
-                }
-            }
-
-            var layout = CaravanseraiLayout.blocks();
-            var palette = new java.util.HashMap<String, org.bukkit.block.data.BlockData>();
-            for (var entry : layout.entrySet()) {
-                var cell = entry.getKey();
-                Block block = w.getBlockAt(bx + cell.x(), by + cell.y(), bz + cell.z());
-                if (!naturalForCaravanserai(block, cell.y())) return false;
-                palette.computeIfAbsent(entry.getValue(), key -> Bukkit.createBlockData("minecraft:" + key));
-            }
-
-            for (var entry : layout.entrySet()) {
-                var cell = entry.getKey();
-                w.getBlockAt(bx + cell.x(), by + cell.y(), bz + cell.z())
-                        .setBlockData(palette.get(entry.getValue()), false);
-            }
-            String site = w.getUID() + ":" + bx + ":" + by + ":" + bz;
-            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LEDGER, site, "ledger");
-            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.WELL, site, "well");
-            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.SPICE, site, "spice");
-            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LAMP, site, "lamp");
-            markCaravanserai(w, bx, by, bz, CaravanseraiLayout.ARCHIVE, site, "archive");
-            var npc = CaravanseraiLayout.MERCHANT;
-            Villager merchant = plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
-            if (merchant != null) merchant.setAI(false);
-            tentLocations.add(new WorldPoint(w.getName(), bx, by, bz));
-            saveLocations("tents", tentLocations);
-            return true;
-        }
-        return false;
+        return buildKolbidjonTent(center, false);
     }
 
-    private static boolean naturalForCaravanserai(Block block, int dy) {
+    public boolean buildKolbidjonTent(Location center, boolean force) {
+        World w = center.getWorld();
+        if (w == null || (!force && tooCloseToLandmark(center))
+                || !placeGroundLayout(center, CaravanseraiLayout.RADIUS, CaravanseraiLayout.RADIUS,
+                        CaravanseraiLayout.LOW, CaravanseraiLayout.HIGH, CaravanseraiLayout.blocks(),
+                        Material.SANDSTONE, Material.SMOOTH_SANDSTONE, force)) return false;
+        int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
+        String site = w.getUID() + ":" + bx + ":" + by + ":" + bz;
+        markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LEDGER, site, "ledger");
+        markCaravanserai(w, bx, by, bz, CaravanseraiLayout.WELL, site, "well");
+        markCaravanserai(w, bx, by, bz, CaravanseraiLayout.SPICE, site, "spice");
+        markCaravanserai(w, bx, by, bz, CaravanseraiLayout.LAMP, site, "lamp");
+        markCaravanserai(w, bx, by, bz, CaravanseraiLayout.ARCHIVE, site, "archive");
+
+        // Place upgraded Caravanserai Treasure Chest in the quiet NW market alcove
+        Block chestBlock = w.getBlockAt(bx - 5, by, bz - 6);
+        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=south,type=single,waterlogged=false]"), false);
+        if (chestBlock.getState() instanceof Chest chest) {
+            fillThemedLootChest(chest, "caravanserai");
+        }
+
+        var npc = CaravanseraiLayout.MERCHANT;
+        Villager merchant = plugin.spawnKolbidjonAt(new Location(w, bx + npc.x() + 0.5, by + npc.y(), bz + npc.z() + 0.5));
+        if (merchant != null) merchant.setAI(false);
+        tentLocations.add(new WorldPoint(w.getName(), bx, by, bz));
+        saveLocations("tents", tentLocations);
+        return true;
+    }
+
+    private static boolean naturalForStructure(Block block, int dy) {
         Material type = block.getType();
         if (type.isAir()) return true;
         if (block.isLiquid()) return false;
+        if (isFoliageOrSoft(type)) return true;
         return switch (type) {
-            case SHORT_GRASS, TALL_GRASS, FERN, LARGE_FERN, DEAD_BUSH, SNOW -> true;
             case SAND, RED_SAND, SANDSTONE, RED_SANDSTONE, GRASS_BLOCK, DIRT, COARSE_DIRT,
-                    PODZOL, ROOTED_DIRT, STONE, ANDESITE, GRANITE, DIORITE, GRAVEL, CLAY, TERRACOTTA -> dy <= 0;
+                    PODZOL, ROOTED_DIRT, MYCELIUM, SNOW_BLOCK, POWDER_SNOW,
+                    STONE, ANDESITE, GRANITE, DIORITE, DEEPSLATE, TUFF, CALCITE,
+                    GRAVEL, CLAY, TERRACOTTA, RED_TERRACOTTA, ORANGE_TERRACOTTA,
+                    YELLOW_TERRACOTTA, WHITE_TERRACOTTA, LIGHT_GRAY_TERRACOTTA, BROWN_TERRACOTTA,
+                    MOSS_BLOCK, MUD -> dy <= 1;
             default -> false;
         };
     }
@@ -348,20 +699,27 @@ public class StructureModule implements Listener {
                 "Сначала напоили верблюдов. Затем разгрузили пряности. К сумеркам пересчитали фонари.");
     }
 
+    public ItemStack createDiscoveryJournal(String title, String author, String page) {
+        ItemStack journal = new ItemStack(Material.WRITTEN_BOOK);
+        if (journal.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta meta) {
+            meta.setTitle(title);
+            meta.setAuthor(author);
+            meta.addPage(page);
+            meta.getPersistentDataContainer().set(plugin.getSpecialItemKey(), PersistentDataType.STRING, "discovery_journal");
+            journal.setItemMeta(meta);
+        }
+        plugin.applyItemVisuals(journal, "discovery_journal");
+        return journal;
+    }
+
     private void markLandmark(World world, int x, int y, int z, CaravanseraiLayout.Cell cell,
                               NamespacedKey markerKey, String site, String marker, String title, String page) {
         Block block = world.getBlockAt(x + cell.x(), y + cell.y(), z + cell.z());
         if (block.getState() instanceof TileState tile) {
             tile.getPersistentDataContainer().set(markerKey, PersistentDataType.STRING, site + "|" + marker);
             if (title != null && page != null && tile instanceof org.bukkit.block.Lectern lectern) {
-                ItemStack journal = new ItemStack(Material.WRITTEN_BOOK);
-                if (journal.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta meta) {
-                    meta.setTitle(title);
-                    meta.setAuthor(markerKey.equals(chapelMarkerKey) ? "Отец Серафим" : markerKey.equals(shrineMarkerKey) ? "Отступник" : "Колбиджон");
-                    meta.addPage(page);
-                    journal.setItemMeta(meta);
-                }
-                lectern.getSnapshotInventory().setItem(0, journal);
+                String author = markerKey.equals(chapelMarkerKey) ? "Отец Серафим" : markerKey.equals(shrineMarkerKey) ? "Отступник" : "Колбиджон";
+                lectern.getSnapshotInventory().setItem(0, createDiscoveryJournal(title, author, page));
             }
             tile.update();
         }
@@ -424,10 +782,15 @@ public class StructureModule implements Listener {
     }
 
     public boolean buildPriestChapel(Location center) {
+        return buildPriestChapel(center, false);
+    }
+
+    public boolean buildPriestChapel(Location center, boolean force) {
         World world = center.getWorld();
-        if (world == null || tooCloseToLandmark(center)
+        if (world == null || (!force && tooCloseToLandmark(center))
                 || !placeGroundLayout(center, ChapelLayout.WIDTH_RADIUS, ChapelLayout.DEPTH_RADIUS,
-                        ChapelLayout.LOW, ChapelLayout.HIGH, ChapelLayout.blocks())) return false;
+                        ChapelLayout.LOW, ChapelLayout.HIGH, ChapelLayout.blocks(),
+                        Material.STONE_BRICKS, Material.COBBLESTONE, force)) return false;
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
         String site = world.getUID() + ":" + x + ":" + y + ":" + z;
         markLandmark(world, x, y, z, ChapelLayout.LEDGER, chapelMarkerKey, site, "ledger",
@@ -436,6 +799,14 @@ public class StructureModule implements Listener {
         markLandmark(world, x, y, z, ChapelLayout.WEST_BELL, chapelMarkerKey, site, "west", null, null);
         markLandmark(world, x, y, z, ChapelLayout.TOWER_BELL, chapelMarkerKey, site, "tower", null, null);
         markLandmark(world, x, y, z, ChapelLayout.EAST_BELL, chapelMarkerKey, site, "east", null, null);
+
+        // Place upgraded Chapel Sanctuary Treasure Chest in the NW sacristy nook
+        Block chestBlock = world.getBlockAt(x - 5, y, z - 5);
+        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=south,type=single,waterlogged=false]"), false);
+        if (chestBlock.getState() instanceof Chest chest) {
+            fillThemedLootChest(chest, "chapel");
+        }
+
         Location anchor = new Location(world, x, y, z);
         chapelLocations.add(new WorldPoint(world.getName(), x, y, z));
         saveLocations("chapels", chapelLocations);
@@ -452,37 +823,778 @@ public class StructureModule implements Listener {
     public boolean buildCouncilHall(Location center) {
         return !tooCloseToLandmark(center)
                 && placeGroundLayout(center, CouncilLayout.RX, CouncilLayout.RZ,
-                        CouncilLayout.LOW, CouncilLayout.HIGH, CouncilLayout.blocks());
+                        CouncilLayout.LOW, CouncilLayout.HIGH, CouncilLayout.blocks(),
+                        Material.STONE_BRICKS, Material.COBBLESTONE, false);
     }
 
+    // -------------------------------------------------------------------------
+    // NEW Epic Landmark 1: Древняя Обсерватория (Ancient Observatory)
+    // -------------------------------------------------------------------------
+
+    public boolean buildObservatory(Location center) {
+        return buildObservatory(center, false);
+    }
+
+    public boolean buildObservatory(Location center, boolean force) {
+        World w = center.getWorld();
+        if (w == null || (!force && tooCloseToLandmark(center))) return false;
+        Map<CaravanseraiLayout.Cell, String> layout = buildObservatoryLayout();
+        if (!placeGroundLayout(center, 5, 5, -2, 13, layout,
+                Material.STONE_BRICKS, Material.COBBLED_DEEPSLATE, force)) return false;
+
+        int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
+
+        // Fill Observatory lectern with starlight lore
+        Block lecternBlock = w.getBlockAt(x + 2, y, z + 1);
+        if (lecternBlock.getState() instanceof org.bukkit.block.Lectern lectern) {
+            lectern.getSnapshotInventory().setItem(0, createDiscoveryJournal(
+                    "Звёздный Атлас",
+                    "Звездочёт Нового Света",
+                    "Когда аметистовый шпиль ловит свет полуночи, древние компасы указывают путь к сокровищам и звёздному знаку."));
+            lectern.update();
+        }
+
+        // Fill Observatory Treasure Chest
+        if (w.getBlockAt(x, y, z - 3).getState() instanceof Chest chest) {
+            fillThemedLootChest(chest, "observatory");
+        }
+
+        observatoryLocations.add(new WorldPoint(w.getName(), x, y, z));
+        saveLocations("observatories", observatoryLocations);
+        return true;
+    }
+
+    private static Map<CaravanseraiLayout.Cell, String> buildObservatoryLayout() {
+        var b = new LinkedHashMap<CaravanseraiLayout.Cell, String>();
+        // Clear interior & exterior bounding box
+        for (int x = -5; x <= 5; x++) {
+            for (int z = -5; z <= 5; z++) {
+                int distSq = x * x + z * z;
+                for (int y = 0; y <= 13; y++) {
+                    if (distSq <= 27) setCell(b, x, y, z, "air");
+                }
+                // Octagonal/circular base floor (y = -2..-1)
+                if (distSq <= 25) {
+                    setCell(b, x, -2, z, "cobbled_deepslate");
+                    String floor = "stone_bricks";
+                    if (distSq <= 2 || (Math.abs(x) == 0 && Math.abs(z) <= 3) || (Math.abs(z) == 0 && Math.abs(x) <= 3)) {
+                        floor = (x == 0 && z == 0) ? "amethyst_block" : "polished_deepslate";
+                    } else if ((x + z) % 3 == 0) {
+                        floor = "chiseled_stone_bricks";
+                    }
+                    setCell(b, x, -1, z, floor);
+                }
+            }
+        }
+
+        // Ground floor octagonal walls (y = 0..4), radius 4-5
+        for (int x = -4; x <= 4; x++) {
+            for (int z = -4; z <= 4; z++) {
+                int manhattan = Math.abs(x) + Math.abs(z);
+                int cheb = Math.max(Math.abs(x), Math.abs(z));
+                boolean wall = (cheb == 4 && manhattan <= 6) || (cheb == 3 && manhattan == 6);
+                if (!wall) continue;
+                for (int y = 0; y <= 4; y++) {
+                    // South arched entrance (z == 4, |x| <= 1, y <= 2)
+                    if (z == 4 && Math.abs(x) <= 1 && y <= 2) continue;
+                    if (z == 4 && Math.abs(x) <= 1 && y == 3) {
+                        setCell(b, x, y, z, x == 0 ? "gold_block" : "stone_brick_stairs[facing=" + (x < 0 ? "east" : "west") + ",half=top]");
+                        continue;
+                    }
+                    // Stained glass windows on W, E, N
+                    boolean window = (y >= 1 && y <= 3)
+                            && ((z == -4 && Math.abs(x) <= 1) || (Math.abs(x) == 4 && Math.abs(z) <= 1));
+                    if (window) {
+                        setCell(b, x, y, z, y == 2 ? "purple_stained_glass_pane" : "blue_stained_glass_pane");
+                    } else if (y == 4) {
+                        setCell(b, x, y, z, (x + z) % 2 == 0 ? "waxed_cut_copper" : "deepslate_bricks");
+                    } else if (Math.abs(x) == 3 && Math.abs(z) == 3) {
+                        setCell(b, x, y, z, y == 0 || y == 3 ? "gold_block" : "deepslate_bricks");
+                    } else {
+                        setCell(b, x, y, z, (y == 0) ? "polished_deepslate" : ((x + y + z) % 4 == 0 ? "cracked_stone_bricks" : "stone_bricks"));
+                    }
+                }
+            }
+        }
+
+        // Entrance flanking lanterns & copper trim
+        setCell(b, -2, 2, 5, "lantern[hanging=false]");
+        setCell(b, 2, 2, 5, "lantern[hanging=false]");
+        setCell(b, -2, 0, 5, "stone_brick_wall");
+        setCell(b, -2, 1, 5, "stone_brick_wall");
+        setCell(b, 2, 0, 5, "stone_brick_wall");
+        setCell(b, 2, 1, 5, "stone_brick_wall");
+
+        // Ground floor interior: enchanting table, bookshelves, lectern, cartography, treasure chest
+        setCell(b, 0, 0, 0, "enchanting_table");
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                setCell(b, dx, 0, dz, (dx + dz) % 2 == 0 ? "purple_carpet" : "blue_carpet");
+            }
+        }
+        // Bookshelf alcoves
+        for (int y = 0; y <= 2; y++) {
+            setCell(b, -2, y, -3, "bookshelf");
+            setCell(b, 2, y, -3, "bookshelf");
+            setCell(b, 3, y, -1, y == 1 ? "chiseled_bookshelf[facing=west]" : "bookshelf");
+            setCell(b, 3, y, 1, y == 1 ? "chiseled_bookshelf[facing=west]" : "bookshelf");
+        }
+        setCell(b, -2, 0, 2, "cartography_table");
+        setCell(b, 2, 0, 1, "lectern[facing=south]");
+        setCell(b, 0, 0, -3, "chest[facing=south,type=single,waterlogged=false]");
+        setCell(b, -2, 3, -2, "lantern[hanging=true]");
+        setCell(b, 2, 3, -2, "lantern[hanging=true]");
+        setCell(b, 2, 3, 2, "lantern[hanging=true]");
+
+        // Mid floor deck (y = 4) and exterior parapet (y = 5)
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                if (Math.abs(x) + Math.abs(z) <= 5) {
+                    setCell(b, x, 4, z, (x + z) % 2 == 0 ? "polished_deepslate" : "spruce_planks");
+                }
+            }
+        }
+        // Exterior corner parapet lanterns on y = 5
+        for (int sx : new int[]{-1, 1}) {
+            for (int sz : new int[]{-1, 1}) {
+                setCell(b, sx * 3, 5, sz * 3, "stone_brick_wall");
+                setCell(b, sx * 3, 6, sz * 3, "lantern[hanging=false]");
+            }
+        }
+
+        // Upper tower (y = 5..8), narrower octagon (cheb <= 3, manhattan <= 4)
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                int manhattan = Math.abs(x) + Math.abs(z);
+                int cheb = Math.max(Math.abs(x), Math.abs(z));
+                boolean wall = (cheb == 3 && manhattan <= 4) || (cheb == 2 && manhattan == 4);
+                if (!wall) continue;
+                for (int y = 5; y <= 8; y++) {
+                    boolean window = (y == 6 || y == 7) && ((Math.abs(x) == 3 && z == 0) || (Math.abs(z) == 3 && x == 0));
+                    if (window && !(x == -3 && z == 0)) {
+                        setCell(b, x, y, z, "light_blue_stained_glass_pane");
+                    } else if (y == 5) {
+                        setCell(b, x, y, z, (x + z) % 2 == 0 ? "waxed_cut_copper" : "deepslate_bricks");
+                    } else if (y == 8) {
+                        setCell(b, x, y, z, Math.abs(x) == 2 && Math.abs(z) == 2 ? "gold_block" : "waxed_cut_copper");
+                    } else {
+                        setCell(b, x, y, z, "deepslate_bricks");
+                    }
+                }
+            }
+        }
+        setCell(b, 0, 7, 0, "soul_lantern[hanging=true]");
+        setCell(b, 1, 5, -1, "bookshelf");
+        setCell(b, 1, 6, -1, "bookshelf");
+
+        // Observation deck floor (y = 8) & balustrade (y = 9)
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                setCell(b, x, 8, z, (Math.abs(x) + Math.abs(z) <= 1) ? "amethyst_block" : "polished_deepslate");
+            }
+        }
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                int cheb = Math.max(Math.abs(x), Math.abs(z));
+                int manhattan = Math.abs(x) + Math.abs(z);
+                if ((cheb == 3 && manhattan <= 4) || (cheb == 2 && manhattan == 4)) {
+                    setCell(b, x, 9, z, (x + z) % 2 == 0 ? "deepslate_brick_wall" : "waxed_cut_copper_slab[type=bottom]");
+                }
+            }
+        }
+
+        // 4 Copper & Gold spire arches + Amethyst Crystal Spire (y = 9..13)
+        for (int sx : new int[]{-1, 1}) {
+            for (int sz : new int[]{-1, 1}) {
+                setCell(b, sx * 2, 9, sz * 2, "waxed_copper_block");
+                setCell(b, sx * 2, 10, sz * 2, "gold_block");
+                setCell(b, sx * 2, 11, sz * 2, "lantern[hanging=false]");
+            }
+        }
+        setCell(b, 0, 9, 0, "amethyst_block");
+        setCell(b, 0, 10, 0, "budding_amethyst");
+        setCell(b, 0, 11, 0, "amethyst_block");
+        setCell(b, 0, 12, 0, "amethyst_cluster[facing=up]");
+        setCell(b, 0, 13, 0, "lightning_rod[facing=up]");
+        setCell(b, 1, 9, 0, "amethyst_cluster[facing=up]");
+        setCell(b, -1, 9, 0, "amethyst_cluster[facing=up]");
+        setCell(b, 0, 9, 1, "amethyst_cluster[facing=up]");
+        setCell(b, 0, 9, -1, "amethyst_cluster[facing=up]");
+        setCell(b, 2, 10, 0, "end_rod[facing=up]");
+        setCell(b, -2, 10, 0, "end_rod[facing=up]");
+        setCell(b, 0, 10, 2, "end_rod[facing=up]");
+        setCell(b, 0, 10, -2, "end_rod[facing=up]");
+
+        // Ladder access on the inner west wall from y=0 up to observation deck y=8
+        setCell(b, -3, 0, 0, "deepslate_bricks");
+        for (int y = 0; y <= 8; y++) {
+            setCell(b, -3, y, 0, "deepslate_bricks");
+            setCell(b, -2, y, 0, "ladder[facing=east]");
+        }
+        setCell(b, -2, 9, 0, "air");
+
+        return b;
+    }
+
+    // -------------------------------------------------------------------------
+    // NEW Epic Landmark 2: Кузница Странников (Traveler's Forge)
+    // -------------------------------------------------------------------------
+
+    public boolean buildForge(Location center) {
+        return buildForge(center, false);
+    }
+
+    public boolean buildForge(Location center, boolean force) {
+        World w = center.getWorld();
+        if (w == null || (!force && tooCloseToLandmark(center))) return false;
+        Map<CaravanseraiLayout.Cell, String> layout = buildForgeLayout();
+        if (!placeGroundLayout(center, 5, 5, -2, 8, layout,
+                Material.COBBLESTONE, Material.STONE_BRICKS, force)) return false;
+
+        int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
+
+        // Fill Master Smith Chest
+        if (w.getBlockAt(x + 3, y, z - 2).getState() instanceof Chest chest) {
+            fillThemedLootChest(chest, "forge");
+        }
+
+        // Spawn decorative smithy Armor Stand wearing iron gear
+        Location standLoc = new Location(w, x - 3 + 0.5, y, z - 1 + 0.5, -45f, 0f);
+        ArmorStand stand = (ArmorStand) w.spawnEntity(standLoc, EntityType.ARMOR_STAND);
+        stand.setArms(true);
+        stand.setBasePlate(true);
+        stand.setGravity(false);
+        stand.setInvulnerable(true);
+        if (stand.getEquipment() != null) {
+            stand.getEquipment().setHelmet(new ItemStack(Material.IRON_HELMET));
+            stand.getEquipment().setChestplate(new ItemStack(Material.IRON_CHESTPLATE));
+            stand.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
+        }
+
+        forgeLocations.add(new WorldPoint(w.getName(), x, y, z));
+        saveLocations("forges", forgeLocations);
+        return true;
+    }
+
+    private static Map<CaravanseraiLayout.Cell, String> buildForgeLayout() {
+        var b = new LinkedHashMap<CaravanseraiLayout.Cell, String>();
+        // Base & clear box
+        for (int x = -5; x <= 5; x++) {
+            for (int z = -5; z <= 5; z++) {
+                for (int y = 0; y <= 8; y++) setCell(b, x, y, z, "air");
+                if (Math.abs(x) <= 4 && Math.abs(z) <= 4) {
+                    setCell(b, x, -2, z, "cobblestone");
+                    String floor = (Math.abs(x) <= 1 && z >= 1) ? "polished_deepslate"
+                            : ((x + z) % 3 == 0 ? "stone_bricks" : "cobbled_deepslate");
+                    setCell(b, x, -1, z, floor);
+                }
+            }
+        }
+
+        // Corner timber pillars (y = 0..3)
+        for (int sx : new int[]{-4, 4}) {
+            for (int sz : new int[]{-4, 4}) {
+                for (int y = 0; y <= 3; y++) {
+                    setCell(b, sx, y, sz, "stripped_dark_oak_log");
+                }
+            }
+        }
+
+        // Back (z = -4) stone/deepslate fireproof wall and side (x = ±4) timber-and-deepslate walls
+        for (int x = -3; x <= 3; x++) {
+            setCell(b, x, 0, -4, "cobbled_deepslate");
+            setCell(b, x, 1, -4, Math.abs(x) <= 2 ? "deepslate_bricks" : "stone_bricks");
+            setCell(b, x, 2, -4, Math.abs(x) <= 2 ? "deepslate_bricks" : "stone_bricks");
+            setCell(b, x, 3, -4, Math.abs(x) <= 2 ? "polished_deepslate" : "stone_bricks");
+        }
+        for (int z = -3; z <= 3; z++) {
+            for (int sx : new int[]{-4, 4}) {
+                setCell(b, sx, 0, z, "cobbled_deepslate");
+                boolean window = (z == 0 || z == 1);
+                setCell(b, sx, 1, z, window ? "iron_bars" : "spruce_planks");
+                setCell(b, sx, 2, z, window ? "iron_bars" : "spruce_planks");
+                setCell(b, sx, 3, z, "stripped_spruce_log");
+            }
+        }
+
+        // Open welcoming front porch (z = 4) with wooden railings & lanterns
+        setCell(b, -3, 0, 4, "spruce_fence");
+        setCell(b, 3, 0, 4, "spruce_fence");
+        for (int x = -3; x <= 3; x++) {
+            setCell(b, x, 3, 4, "stripped_spruce_log");
+        }
+        setCell(b, -3, 2, 4, "lantern[hanging=true]");
+        setCell(b, 3, 2, 4, "lantern[hanging=true]");
+
+        // Pitched deepslate-tile roof (y = 4..6) with overhang
+        for (int z = -5; z <= 5; z++) {
+            setCell(b, -5, 4, z, "deepslate_tile_stairs[facing=east,half=bottom]");
+            setCell(b, 5, 4, z, "deepslate_tile_stairs[facing=west,half=bottom]");
+            setCell(b, -4, 4, z, "deepslate_tiles");
+            setCell(b, 4, 4, z, "deepslate_tiles");
+            setCell(b, -3, 5, z, "deepslate_tile_stairs[facing=east,half=bottom]");
+            setCell(b, 3, 5, z, "deepslate_tile_stairs[facing=west,half=bottom]");
+            setCell(b, -2, 5, z, "deepslate_tiles");
+            setCell(b, 2, 5, z, "deepslate_tiles");
+            setCell(b, -1, 6, z, "deepslate_tile_stairs[facing=east,half=bottom]");
+            setCell(b, 1, 6, z, "deepslate_tile_stairs[facing=west,half=bottom]");
+            setCell(b, 0, 6, z, "deepslate_tile_slab[type=bottom]");
+            // Fill front/back gables (stone on back above lava forge, timber on front)
+            if (z == -4 || z == 4) {
+                String gableMat = (z == -4) ? "stone_bricks" : "spruce_planks";
+                for (int x = -3; x <= 3; x++) setCell(b, x, 4, z, gableMat);
+                for (int x = -1; x <= 1; x++) setCell(b, x, 5, z, gableMat);
+            }
+        }
+
+        // Stone Chimney + Campfire Smoke at (-3, 0..7, -3)
+        for (int y = 0; y <= 5; y++) {
+            setCell(b, -3, y, -3, y % 2 == 0 ? "cobblestone" : "stone_bricks");
+        }
+        setCell(b, -3, 6, -3, "campfire[facing=south,lit=true,signal_fire=true,waterlogged=false]");
+        setCell(b, -3, 7, -3, "cobblestone_wall");
+        setCell(b, -4, 6, -3, "spruce_trapdoor[facing=west,half=top,open=true]");
+        setCell(b, -2, 6, -3, "spruce_trapdoor[facing=east,half=top,open=true]");
+        setCell(b, -3, 6, -4, "spruce_trapdoor[facing=north,half=top,open=true]");
+        setCell(b, -3, 6, -2, "spruce_trapdoor[facing=south,half=top,open=true]");
+
+        // Lava Forge Pit at (0, 0, -3) with iron bars grate & stone hood
+        setCell(b, 0, -1, -3, "magma_block");
+        setCell(b, 0, 0, -3, "lava");
+        setCell(b, -1, 0, -3, "polished_deepslate");
+        setCell(b, 1, 0, -3, "polished_deepslate");
+        setCell(b, 0, 0, -2, "iron_bars");
+        setCell(b, -1, 1, -3, "deepslate_bricks");
+        setCell(b, 1, 1, -3, "deepslate_bricks");
+        setCell(b, 0, 2, -3, "deepslate_brick_stairs[facing=north,half=top]");
+        setCell(b, -1, 2, -3, "deepslate_bricks");
+        setCell(b, 1, 2, -3, "deepslate_bricks");
+        setCell(b, 0, 3, -3, "deepslate_bricks");
+
+        // Workstations: Anvil, Blast Furnace, Furnace, Grindstone, Smithing Table, Quenching Cauldron
+        setCell(b, -1, 0, 0, "anvil[facing=west]");
+        setCell(b, 2, 0, -3, "blast_furnace[facing=south]");
+        setCell(b, 3, 0, -3, "furnace[facing=south]");
+        setCell(b, 2, 0, 1, "grindstone[face=floor,facing=west]");
+        setCell(b, -3, 0, 1, "smithing_table");
+        setCell(b, -2, 0, -1, "water_cauldron[level=3]");
+
+        // Barrel decor & hanging lanterns
+        setCell(b, 3, 0, -1, "barrel[facing=up,open=false]");
+        setCell(b, 3, 1, -1, "barrel[facing=up,open=false]");
+        setCell(b, 3, 0, 0, "barrel[facing=up,open=false]");
+        setCell(b, 0, 4, 0, "deepslate_bricks");
+        setCell(b, 0, 3, 0, "lantern[hanging=true]");
+        setCell(b, -2, 3, 2, "lantern[hanging=true]");
+        setCell(b, 2, 3, 2, "lantern[hanging=true]");
+
+        // Master Smith Chest
+        setCell(b, 3, 0, -2, "chest[facing=west,type=single,waterlogged=false]");
+
+        return b;
+    }
+
+    // -------------------------------------------------------------------------
+    // Lush Procedural Oasis (works anywhere, no external .nbt required)
+    // -------------------------------------------------------------------------
+
+    public boolean buildOasis(Location center) {
+        return buildOasis(center, false);
+    }
+
+    public boolean buildOasis(Location center, boolean force) {
+        World w = center.getWorld();
+        if (w == null || (!force && tooCloseToLandmark(center))) return false;
+        Map<CaravanseraiLayout.Cell, String> layout = buildOasisLayout();
+        if (!placeGroundLayout(center, 6, 6, -2, 8, layout,
+                Material.SANDSTONE, Material.SAND, force)) return false;
+
+        int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
+        if (w.getBlockAt(x - 4, y, z + 2).getState() instanceof Chest chest) {
+            fillThemedLootChest(chest, "oasis");
+        }
+
+        oasisLocations.add(new WorldPoint(w.getName(), x, y, z));
+        saveLocations("oases", oasisLocations);
+        return true;
+    }
+
+    private static Map<CaravanseraiLayout.Cell, String> buildOasisLayout() {
+        var b = new LinkedHashMap<CaravanseraiLayout.Cell, String>();
+        for (int x = -6; x <= 6; x++) {
+            for (int z = -6; z <= 6; z++) {
+                int d2 = x * x + z * z;
+                if (d2 > 36) continue;
+                for (int y = 0; y <= 8; y++) setCell(b, x, y, z, "air");
+                setCell(b, x, -2, z, d2 <= 2 ? "sea_lantern" : "sandstone");
+                if (d2 <= 10) {
+                    setCell(b, x, -1, z, "water");
+                } else if (d2 <= 22) {
+                    setCell(b, x, -1, z, (x + z) % 2 == 0 ? "moss_block" : "grass_block");
+                } else {
+                    setCell(b, x, -1, z, (x + z) % 3 == 0 ? "smooth_sandstone" : "sand");
+                }
+            }
+        }
+
+        // Lily pads & lush shoreline flora
+        setCell(b, -1, 0, -1, "lily_pad");
+        setCell(b, 2, 0, -1, "lily_pad");
+        setCell(b, 0, 0, -2, "lily_pad");
+        setCell(b, 3, 0, -2, "flowering_azalea");
+        setCell(b, -3, 0, -3, "azalea");
+        setCell(b, 0, 0, -4, "sugar_cane");
+        setCell(b, 0, 1, -4, "sugar_cane");
+        setCell(b, -4, 0, 0, "sugar_cane");
+        setCell(b, -4, 1, 0, "sugar_cane");
+        setCell(b, 4, 0, 0, "poppy");
+        setCell(b, -4, 0, -1, "dandelion");
+
+        // Wooden dock jutting into the oasis from the south
+        for (int z = 2; z <= 4; z++) {
+            for (int x = -1; x <= 1; x++) {
+                setCell(b, x, 0, z, z == 2 ? "spruce_slab[type=bottom]" : "oak_planks");
+            }
+        }
+        setCell(b, -1, 1, 4, "spruce_fence");
+        setCell(b, -1, 2, 4, "lantern[hanging=false]");
+        setCell(b, 1, 1, 4, "spruce_fence");
+        setCell(b, 1, 2, 4, "lantern[hanging=false]");
+
+        // Traveler's shaded campfire camp on SW bank
+        setCell(b, -3, 0, 3, "campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]");
+        setCell(b, -5, 0, 2, "hay_block");
+        setCell(b, -4, 0, 2, "chest[facing=east,type=single,waterlogged=false]");
+        setCell(b, -5, 0, 1, "spruce_fence");
+        setCell(b, -5, 1, 1, "spruce_fence");
+        setCell(b, -5, 2, 1, "spruce_fence");
+        setCell(b, -5, 0, 3, "spruce_fence");
+        setCell(b, -5, 1, 3, "spruce_fence");
+        setCell(b, -5, 2, 3, "spruce_fence");
+        for (int z = 1; z <= 3; z++) {
+            setCell(b, -5, 3, z, z % 2 == 0 ? "yellow_wool" : "red_wool");
+            setCell(b, -4, 3, z, z % 2 == 0 ? "cyan_wool" : "yellow_wool");
+        }
+
+        // Palm Tree 1 (NW)
+        setCell(b, -4, 0, -3, "jungle_log");
+        setCell(b, -4, 1, -3, "jungle_log");
+        setCell(b, -3, 2, -3, "jungle_log");
+        setCell(b, -3, 3, -3, "jungle_log");
+        setCell(b, -3, 4, -2, "jungle_log");
+        placePalmCanopy(b, -3, 5, -2);
+        setCell(b, -3, 4, -3, "lantern[hanging=true]");
+
+        // Palm Tree 2 (East)
+        setCell(b, 4, 0, 2, "jungle_log");
+        setCell(b, 4, 1, 2, "jungle_log");
+        setCell(b, 4, 2, 2, "jungle_log");
+        setCell(b, 3, 3, 2, "jungle_log");
+        setCell(b, 3, 4, 1, "jungle_log");
+        setCell(b, 3, 5, 1, "jungle_log");
+        placePalmCanopy(b, 3, 6, 1);
+        setCell(b, 3, 5, 2, "lantern[hanging=true]");
+
+        return b;
+    }
+
+    private static void placePalmCanopy(Map<CaravanseraiLayout.Cell, String> b, int cx, int cy, int cz) {
+        setCell(b, cx, cy, cz, "jungle_leaves[persistent=true]");
+        for (int d = 1; d <= 2; d++) {
+            setCell(b, cx + d, cy, cz, "jungle_leaves[persistent=true]");
+            setCell(b, cx - d, cy, cz, "jungle_leaves[persistent=true]");
+            setCell(b, cx, cy, cz + d, "jungle_leaves[persistent=true]");
+            setCell(b, cx, cy, cz - d, "jungle_leaves[persistent=true]");
+        }
+        setCell(b, cx + 2, cy - 1, cz, "flowering_azalea_leaves[persistent=true]");
+        setCell(b, cx - 2, cy - 1, cz, "azalea_leaves[persistent=true]");
+        setCell(b, cx, cy - 1, cz + 2, "flowering_azalea_leaves[persistent=true]");
+        setCell(b, cx, cy - 1, cz - 2, "azalea_leaves[persistent=true]");
+        setCell(b, cx + 1, cy, cz + 1, "jungle_leaves[persistent=true]");
+        setCell(b, cx - 1, cy, cz + 1, "jungle_leaves[persistent=true]");
+        setCell(b, cx + 1, cy, cz - 1, "jungle_leaves[persistent=true]");
+        setCell(b, cx - 1, cy, cz - 1, "jungle_leaves[persistent=true]");
+    }
+
+    private static void setCell(Map<CaravanseraiLayout.Cell, String> b, int x, int y, int z, String block) {
+        b.put(new CaravanseraiLayout.Cell(x, y, z), block);
+    }
+
+    // -------------------------------------------------------------------------
+    // Upgraded "Имбовый" Themed Loot Chests
+    // -------------------------------------------------------------------------
+
+    private void fillThemedLootChest(Chest chest, String theme) {
+        Inventory inv = chest.getInventory();
+        inv.clear();
+        List<ItemStack> loot = new ArrayList<>();
+
+        // 1-2 guaranteed custom Kolbidjon v3 items
+        String[] customPool = switch (theme) {
+            case "caravanserai" -> new String[]{
+                    "halal_shawarma", "sacred_plov", "dates", "traveler_coat",
+                    "swim_trunks", "traveler_water", "prayer_mat", "misk"
+            };
+            case "chapel" -> new String[]{
+                    "easter_kulich", "christian_cross", "christian_bible", "church_banner", "zamzam"
+            };
+            case "shrine" -> new String[]{
+                    "tasbih", "misk", "zamzam", "dates", "ancient_compass"
+            };
+            case "oasis" -> new String[]{
+                    "traveler_water", "dates", "halal_shawarma", "swim_trunks", "ancient_compass"
+            };
+            case "observatory" -> new String[]{
+                    "star_tome", "ancient_compass", "starfall_sigil", "shadow_seal", "riddle_scroll"
+            };
+            case "forge" -> new String[]{
+                    "traveler_coat", "ancient_compass"
+            };
+            default -> new String[]{"ancient_compass", "dates"};
+        };
+
+        KolbidjonItemsModule itemsMod = plugin.getItemsModule();
+        if (itemsMod != null) {
+            if ("forge".equals(theme)) {
+                if (random.nextInt(100) < 25) {
+                    ItemStack dagger = itemsMod.createByModelId("iblis_dagger");
+                    if (dagger != null) loot.add(dagger);
+                }
+                String pick = customPool[random.nextInt(customPool.length)];
+                ItemStack custom = itemsMod.createByModelId(pick);
+                if (custom != null) loot.add(custom);
+                loot.add(createEnchantedForgeGear());
+            } else {
+                List<String> shuffled = new ArrayList<>(List.of(customPool));
+                Collections.shuffle(shuffled, random);
+                int count = 1 + (random.nextInt(100) < 75 ? 1 : 0); // mostly 2, always at least 1
+                for (int i = 0; i < Math.min(count, shuffled.size()); i++) {
+                    ItemStack custom = itemsMod.createByModelId(shuffled.get(i));
+                    if (custom != null) loot.add(custom);
+                }
+            }
+        }
+
+        // Exciting survival loot: Emeralds (8-24), Diamonds (1-4)
+        loot.add(new ItemStack(Material.EMERALD, 8 + random.nextInt(17)));
+        loot.add(new ItemStack(Material.DIAMOND, 1 + random.nextInt(4)));
+
+        // High-tier Enchanted Book (1-2)
+        loot.add(createHighTierEnchantedBook());
+        if (random.nextInt(100) < 40) {
+            loot.add(createHighTierEnchantedBook());
+        }
+
+        // Golden Apples (1-3)
+        loot.add(new ItemStack(Material.GOLDEN_APPLE, 1 + random.nextInt(3)));
+
+        // Exploration & utility treasures
+        if (random.nextInt(100) < 60) {
+            loot.add(new ItemStack(Material.NAME_TAG, 1));
+        }
+        if ("observatory".equals(theme) || random.nextInt(100) < 55) {
+            loot.add(new ItemStack(Material.SPYGLASS, 1));
+        }
+        if (random.nextInt(100) < 55) {
+            loot.add(new ItemStack(SMITHING_TEMPLATES[random.nextInt(SMITHING_TEMPLATES.length)], 1));
+        }
+
+        // Rare Netherite Scrap (15% chance in Observatory / Forge)
+        if (("observatory".equals(theme) || "forge".equals(theme)) && random.nextInt(100) < 15) {
+            loot.add(new ItemStack(Material.NETHERITE_SCRAP, 1));
+        }
+
+        // Thematic bonus supplies
+        switch (theme) {
+            case "observatory" -> {
+                loot.add(new ItemStack(Material.AMETHYST_SHARD, 4 + random.nextInt(6)));
+                loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, 4 + random.nextInt(6)));
+            }
+            case "forge" -> {
+                loot.add(new ItemStack(Material.IRON_INGOT, 6 + random.nextInt(9)));
+                loot.add(new ItemStack(Material.GOLD_INGOT, 3 + random.nextInt(5)));
+            }
+            case "caravanserai", "oasis" -> loot.add(new ItemStack(Material.GOLD_INGOT, 3 + random.nextInt(5)));
+            case "chapel" -> loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, 3 + random.nextInt(5)));
+            case "shrine" -> loot.add(new ItemStack(Material.CRYING_OBSIDIAN, 2 + random.nextInt(3)));
+            default -> {}
+        }
+
+        // Scatter items across random slots in the 27-slot chest
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < inv.getSize(); i++) slots.add(i);
+        Collections.shuffle(slots, random);
+        for (int i = 0; i < Math.min(loot.size(), slots.size()); i++) {
+            inv.setItem(slots.get(i), loot.get(i));
+        }
+    }
+
+    private ItemStack createHighTierEnchantedBook() {
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+        if (book.getItemMeta() instanceof EnchantmentStorageMeta meta) {
+            int roll = random.nextInt(6);
+            switch (roll) {
+                case 0 -> meta.addStoredEnchant(Enchantment.MENDING, 1, true);
+                case 1 -> meta.addStoredEnchant(Enchantment.FORTUNE, 3, true);
+                case 2 -> meta.addStoredEnchant(Enchantment.EFFICIENCY, 4, true);
+                case 3 -> meta.addStoredEnchant(Enchantment.UNBREAKING, 3, true);
+                case 4 -> meta.addStoredEnchant(Enchantment.PROTECTION, 4, true);
+                default -> meta.addStoredEnchant(Enchantment.LOOTING, 3, true);
+            }
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private ItemStack createEnchantedForgeGear() {
+        boolean diamond = random.nextInt(100) < 55;
+        int type = random.nextInt(3);
+        Material mat = switch (type) {
+            case 0 -> diamond ? Material.DIAMOND_SWORD : Material.IRON_SWORD;
+            case 1 -> diamond ? Material.DIAMOND_PICKAXE : Material.IRON_PICKAXE;
+            default -> diamond ? Material.DIAMOND_CHESTPLATE : Material.IRON_CHESTPLATE;
+        };
+        ItemStack gear = new ItemStack(mat);
+        ItemMeta meta = gear.getItemMeta();
+        if (meta != null) {
+            if (type == 0) {
+                meta.addEnchant(Enchantment.SHARPNESS, diamond ? 3 : 4, true);
+                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+            } else if (type == 1) {
+                meta.addEnchant(Enchantment.EFFICIENCY, 4, true);
+                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+            } else {
+                meta.addEnchant(Enchantment.PROTECTION, diamond ? 3 : 4, true);
+                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+            }
+            gear.setItemMeta(meta);
+        }
+        return gear;
+    }
+
+    // -------------------------------------------------------------------------
+    // Epic First-Discovery Celebration
+    // -------------------------------------------------------------------------
+
+    private void checkLandmarkDiscoveries() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            World w = player.getWorld();
+            if (w.getEnvironment() != World.Environment.NORMAL) continue;
+            Location loc = player.getLocation();
+            checkDiscoveryList(player, loc, tentLocations, "caravanserai", "§eКараван-сарай Колбиджона");
+            checkDiscoveryList(player, loc, chapelLocations, "chapel", "§bЧасовня Отца Серафима");
+            checkDiscoveryList(player, loc, shrineLocations, "shrine", "§4Руины Отступника");
+            checkDiscoveryList(player, loc, observatoryLocations, "observatory", "§dДревняя Обсерватория");
+            checkDiscoveryList(player, loc, forgeLocations, "forge", "§6Кузница Странников");
+            checkDiscoveryList(player, loc, oasisLocations, "oasis", "§aЦветущий Оазис");
+        }
+    }
+
+    private void checkDiscoveryList(Player player, Location loc, List<WorldPoint> list, String typeKey, String displayName) {
+        String worldName = loc.getWorld().getName();
+        for (WorldPoint point : list) {
+            if (!point.world().equals(worldName)) continue;
+            if (point.distanceSquared(loc.getX(), loc.getY(), loc.getZ()) <= 18.0 * 18.0) {
+                String siteKey = typeKey + "_" + point.x() + "_" + point.z();
+                String cfgPath = "discovered_landmarks." + player.getUniqueId() + "." + siteKey;
+                if (plugin.getConfig().getBoolean(cfgPath, false)) return;
+
+                plugin.getConfig().set(cfgPath, true);
+                plugin.saveConfig();
+
+                player.sendTitle("§6✦ Открытие ✦", displayName, 10, 60, 20);
+                player.playSound(loc, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.05f);
+                loc.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, loc.clone().add(0, 1.2, 0), 45, 0.8, 0.9, 0.8, 0.15);
+                loc.getWorld().spawnParticle(Particle.END_ROD, loc.clone().add(0, 1.5, 0), 25, 0.7, 0.8, 0.7, 0.05);
+                player.giveExp(150);
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 300, 0, true, true));
+                player.sendMessage("§6✦ [Открытие] §fТы впервые открыл: " + displayName + " §7(+150 XP, Удача I на 5 мин)");
+                return;
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Layout Placement & Solid Terrain Foundation Skirt
+    // -------------------------------------------------------------------------
+
     private boolean tooCloseToLandmark(Location center) {
-        return isTooClose(center, tentLocations, 32) || isTooClose(center, shrineLocations, 32)
-                || isTooClose(center, chapelLocations, 32);
+        return isTooCloseToAnyOther(center, 32);
     }
 
     private boolean placeGroundLayout(Location center, int rx, int rz, int low, int high,
-                                      java.util.Map<CaravanseraiLayout.Cell, String> layout) {
+                                      Map<CaravanseraiLayout.Cell, String> layout,
+                                      Material foundationPrimary, Material foundationSecondary,
+                                      boolean force) {
         World w = center.getWorld();
         if (w == null || w.getEnvironment() != World.Environment.NORMAL) return false;
         int bx = center.getBlockX(), by = center.getBlockY(), bz = center.getBlockZ();
-        if (by + low < w.getMinHeight() || by + high >= w.getMaxHeight()) return false;
-        for (int x = -rx; x <= rx; x++) for (int z = -rz; z <= rz; z++) {
-            if (!w.isChunkLoaded((bx + x) >> 4, (bz + z) >> 4)) return false;
-            int ground = findNaturalGroundY(w, bx + x, bz + z);
-            if (ground < by - 2 || ground > by) return false;
+        if (by + low < w.getMinHeight() + 1 || by + high >= w.getMaxHeight()) return false;
+
+        for (int x = -rx; x <= rx; x++) {
+            for (int z = -rz; z <= rz; z++) {
+                if (!w.isChunkLoaded((bx + x) >> 4, (bz + z) >> 4)) return false;
+                if (!force) {
+                    int ground = findNaturalGroundY(w, bx + x, bz + z);
+                    if (ground < by - 4 || ground > by + 2) return false;
+                }
+            }
         }
-        var palette = new java.util.HashMap<String, org.bukkit.block.data.BlockData>();
+
+        var palette = new HashMap<String, org.bukkit.block.data.BlockData>();
+        // Track the lowest non-air Y for each (x, z) column to build the foundation skirt cleanly
+        var lowestSolidY = new HashMap<Long, Integer>();
+
         for (var entry : layout.entrySet()) {
             var c = entry.getKey();
-            if (!naturalForCaravanserai(w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z()), c.y())) return false;
-            palette.computeIfAbsent(entry.getValue(), key -> Bukkit.createBlockData("minecraft:" + key));
+            if (!force && !naturalForStructure(w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z()), c.y())) {
+                return false;
+            }
+            String blockKey = entry.getValue();
+            palette.computeIfAbsent(blockKey, key -> Bukkit.createBlockData("minecraft:" + key));
+            if (!"air".equals(blockKey)) {
+                long colKey = (((long) c.x()) << 32) ^ (c.z() & 0xffffffffL);
+                lowestSolidY.merge(colKey, c.y(), Math::min);
+            }
         }
+
+        // Place structure blocks
         for (var entry : layout.entrySet()) {
             var c = entry.getKey();
-            w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z()).setBlockData(palette.get(entry.getValue()), false);
+            w.getBlockAt(bx + c.x(), by + c.y(), bz + c.z())
+                    .setBlockData(palette.get(entry.getValue()), false);
         }
+
+        // Build solid terrain foundation skirt (up to FOUNDATION_MAX_DEPTH blocks downward)
+        for (var col : lowestSolidY.entrySet()) {
+            int cx = (int) (col.getKey() >> 32);
+            int cz = (int) (long) col.getKey();
+            int minDy = col.getValue();
+            if (minDy > 0) continue; // Only support base/floor columns, not overhanging eaves
+            Block baseBlock = w.getBlockAt(bx + cx, by + minDy, bz + cz);
+            if (!baseBlock.getType().isSolid() && !baseBlock.isLiquid()) continue;
+
+            for (int depth = 1; depth <= FOUNDATION_MAX_DEPTH; depth++) {
+                int yy = by + minDy - depth;
+                if (yy <= w.getMinHeight()) break;
+                Block below = w.getBlockAt(bx + cx, yy, bz + cz);
+                Material t = below.getType();
+                if (t.isSolid() && !below.isPassable() && !isFoliageOrSoft(t)) {
+                    break;
+                }
+                Material fill = (depth <= 2) ? foundationPrimary
+                        : ((cx + cz + depth) % 3 == 0 ? foundationSecondary : foundationPrimary);
+                below.setType(fill, false);
+            }
+        }
+
         return true;
     }
+
+    // -------------------------------------------------------------------------
+    // Chapel & Apostate Listeners
+    // -------------------------------------------------------------------------
 
     @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChapelArtifact(PlayerInteractEvent event) {
