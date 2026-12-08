@@ -338,6 +338,10 @@ public class StructureModule implements Listener {
     // -------------------------------------------------------------------------
 
     public void spawnStructureCommand(Player player, String rawType) {
+        spawnStructureCommand(player, rawType, null);
+    }
+
+    public void spawnStructureCommand(Player player, String rawType, String extraArg) {
         if (player == null) return;
         World w = player.getWorld();
         if (w.getEnvironment() != World.Environment.NORMAL) {
@@ -355,9 +359,9 @@ public class StructureModule implements Listener {
         int tx = (int) Math.round(pLoc.getX() + dir.getX() * 12.0);
         int tz = (int) Math.round(pLoc.getZ() + dir.getZ() * 12.0);
 
-        // Ensure chunks around target are loaded
-        for (int cx = (tx - 10) >> 4; cx <= (tx + 10) >> 4; cx++) {
-            for (int cz = (tz - 10) >> 4; cz <= (tz + 10) >> 4; cz++) {
+        // Ensure chunks around target are loaded (radius 12 covers 21x21 Oasis & 13x17 Chapel)
+        for (int cx = (tx - 12) >> 4; cx <= (tx + 12) >> 4; cx++) {
+            for (int cz = (tz - 12) >> 4; cz <= (tz + 12) >> 4; cz++) {
                 w.getChunkAt(cx, cz);
             }
         }
@@ -370,34 +374,36 @@ public class StructureModule implements Listener {
 
         boolean ok;
         String displayName;
-        switch (type) {
-            case "caravanserai", "tent", "караван", "шатёр" -> {
-                displayName = "§eКараван-сарай Колбиджона";
-                ok = buildKolbidjonTent(center, true);
-            }
-            case "chapel", "часовня" -> {
-                displayName = "§bЧасовня Отца Серафима";
-                ok = buildPriestChapel(center, true);
-            }
-            case "shrine", "руины" -> {
-                displayName = "§4Руины Отступника";
-                ok = buildApostateShrine(center, true);
-            }
-            case "oasis", "оазис" -> {
-                displayName = "§aЦветущий Оазис";
-                ok = buildOasis(center, true);
-            }
-            case "observatory", "обсерватория" -> {
-                displayName = "§dДревняя Обсерватория";
-                ok = buildObservatory(center, true);
-            }
-            case "forge", "кузница" -> {
-                displayName = "§6Кузница Странников";
-                ok = buildForge(center, true);
-            }
-            default -> {
-                player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge>");
-                return;
+        if (type.startsWith("oasis") || type.startsWith("оазис")) {
+            int variant = parseOasisVariant(type, extraArg);
+            displayName = "§aОазис: §e" + OasisTemplate.variantName(variant) + " §7(#" + variant + ")";
+            ok = buildOasis(center, variant, true);
+        } else {
+            switch (type) {
+                case "caravanserai", "tent", "караван", "шатёр" -> {
+                    displayName = "§eКараван-сарай Колбиджона";
+                    ok = buildKolbidjonTent(center, true);
+                }
+                case "chapel", "часовня" -> {
+                    displayName = "§bХрам Отца Серафима";
+                    ok = buildPriestChapel(center, true);
+                }
+                case "shrine", "руины" -> {
+                    displayName = "§4Руины Отступника";
+                    ok = buildApostateShrine(center, true);
+                }
+                case "observatory", "обсерватория" -> {
+                    displayName = "§dДревняя Обсерватория";
+                    ok = buildObservatory(center, true);
+                }
+                case "forge", "кузница" -> {
+                    displayName = "§6Кузница Странников";
+                    ok = buildForge(center, true);
+                }
+                default -> {
+                    player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge>");
+                    return;
+                }
             }
         }
 
@@ -408,6 +414,22 @@ public class StructureModule implements Listener {
         } else {
             player.sendMessage("§cНе удалось построить " + displayName + " §cв этой точке (проверь высоту мира).");
         }
+    }
+
+    private int parseOasisVariant(String type, String extraArg) {
+        int count = Math.max(1, OasisTemplate.variantCount());
+        if (extraArg != null && !extraArg.isBlank()) {
+            try {
+                return Math.floorMod(Integer.parseInt(extraArg.trim()), count);
+            } catch (NumberFormatException ignored) {}
+        }
+        String suffix = type.replace("oasis", "").replace("оазис", "").replace(":", "").replace("_", "").trim();
+        if (!suffix.isEmpty()) {
+            try {
+                return Math.floorMod(Integer.parseInt(suffix), count);
+            } catch (NumberFormatException ignored) {}
+        }
+        return random.nextInt(count);
     }
 
     // -------------------------------------------------------------------------
@@ -510,8 +532,8 @@ public class StructureModule implements Listener {
         }
         int tx = (int) Math.round(player.getLocation().getX() + dir.getX() * distance);
         int tz = (int) Math.round(player.getLocation().getZ() + dir.getZ() * distance);
-        for (int cx = (tx - 10) >> 4; cx <= (tx + 10) >> 4; cx++) {
-            for (int cz = (tz - 10) >> 4; cz <= (tz + 10) >> 4; cz++) {
+        for (int cx = (tx - 12) >> 4; cx <= (tx + 12) >> 4; cx++) {
+            for (int cz = (tz - 12) >> 4; cz <= (tz + 12) >> 4; cz++) {
                 w.getChunkAt(cx, cz);
             }
         }
@@ -790,7 +812,7 @@ public class StructureModule implements Listener {
         if (world == null || (!force && tooCloseToLandmark(center))
                 || !placeGroundLayout(center, ChapelLayout.WIDTH_RADIUS, ChapelLayout.DEPTH_RADIUS,
                         ChapelLayout.LOW, ChapelLayout.HIGH, ChapelLayout.blocks(),
-                        Material.STONE_BRICKS, Material.COBBLESTONE, force)) return false;
+                        Material.STONE_BRICKS, Material.POLISHED_DIORITE, force)) return false;
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
         String site = world.getUID() + ":" + x + ":" + y + ":" + z;
         markLandmark(world, x, y, z, ChapelLayout.LEDGER, chapelMarkerKey, site, "ledger",
@@ -800,8 +822,8 @@ public class StructureModule implements Listener {
         markLandmark(world, x, y, z, ChapelLayout.TOWER_BELL, chapelMarkerKey, site, "tower", null, null);
         markLandmark(world, x, y, z, ChapelLayout.EAST_BELL, chapelMarkerKey, site, "east", null, null);
 
-        // Place upgraded Chapel Sanctuary Treasure Chest in the NW sacristy nook
-        Block chestBlock = world.getBlockAt(x - 5, y, z - 5);
+        // Place upgraded Chapel Sanctuary Treasure Chest in the NW sacristy nook (preserving bookshelf at -5,0,-5)
+        Block chestBlock = world.getBlockAt(x - 4, y, z - 5);
         chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=south,type=single,waterlogged=false]"), false);
         if (chestBlock.getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "chapel");
@@ -1038,7 +1060,7 @@ public class StructureModule implements Listener {
     }
 
     // -------------------------------------------------------------------------
-    // NEW Epic Landmark 2: Кузница Странников (Traveler's Forge)
+    // NEW Epic Landmark 2: Кузница Странников (Traveler's Forge - 11x13)
     // -------------------------------------------------------------------------
 
     public boolean buildForge(Location center) {
@@ -1049,18 +1071,18 @@ public class StructureModule implements Listener {
         World w = center.getWorld();
         if (w == null || (!force && tooCloseToLandmark(center))) return false;
         Map<CaravanseraiLayout.Cell, String> layout = buildForgeLayout();
-        if (!placeGroundLayout(center, 5, 5, -2, 8, layout,
-                Material.COBBLESTONE, Material.STONE_BRICKS, force)) return false;
+        if (!placeGroundLayout(center, 5, 6, -2, 10, layout,
+                Material.DEEPSLATE_BRICKS, Material.STONE_BRICKS, force)) return false;
 
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
 
-        // Fill Master Smith Chest
-        if (w.getBlockAt(x + 3, y, z - 2).getState() instanceof Chest chest) {
+        // Fill Master Smith Chest inside the workshop room
+        if (w.getBlockAt(x, y, z - 4).getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "forge");
         }
 
-        // Spawn decorative smithy Armor Stand wearing iron gear
-        Location standLoc = new Location(w, x - 3 + 0.5, y, z - 1 + 0.5, -45f, 0f);
+        // Spawn decorative smithy Armor Stand wearing iron gear on the covered porch
+        Location standLoc = new Location(w, x + 1 + 0.5, y, z + 4 + 0.5, 160f, 0f);
         ArmorStand stand = (ArmorStand) w.spawnEntity(standLoc, EntityType.ARMOR_STAND);
         stand.setArms(true);
         stand.setBasePlate(true);
@@ -1079,56 +1101,83 @@ public class StructureModule implements Listener {
 
     private static Map<CaravanseraiLayout.Cell, String> buildForgeLayout() {
         var b = new LinkedHashMap<CaravanseraiLayout.Cell, String>();
-        // Base & clear box
+        // Clear bounding box (11x13, y=0..10) & solid foundation/floor (y=-2..-1)
         for (int x = -5; x <= 5; x++) {
-            for (int z = -5; z <= 5; z++) {
-                for (int y = 0; y <= 8; y++) setCell(b, x, y, z, "air");
-                if (Math.abs(x) <= 4 && Math.abs(z) <= 4) {
-                    setCell(b, x, -2, z, "cobblestone");
-                    String floor = (Math.abs(x) <= 1 && z >= 1) ? "polished_deepslate"
-                            : ((x + z) % 3 == 0 ? "stone_bricks" : "cobbled_deepslate");
-                    setCell(b, x, -1, z, floor);
+            for (int z = -6; z <= 6; z++) {
+                for (int y = 0; y <= 10; y++) setCell(b, x, y, z, "air");
+                if (Math.abs(x) <= 4 && Math.abs(z) <= 5) {
+                    setCell(b, x, -2, z, (x + z) % 2 == 0 ? "cobbled_deepslate" : "cobblestone");
+                    if (z >= 1) {
+                        // Stonework open-air smithing porch floor (fireproof)
+                        String porchFloor = (Math.abs(x) <= 1) ? "polished_deepslate"
+                                : ((x + z) % 3 == 0 ? "stone_bricks" : "cobbled_deepslate");
+                        setCell(b, x, -1, z, porchFloor);
+                    } else {
+                        // Cozy indoor workshop floor
+                        String roomFloor = (Math.abs(x) == 4 || z == -5 || z == 0)
+                                ? "deepslate_bricks"
+                                : ((x + z) % 2 == 0 ? "spruce_planks" : "dark_oak_planks");
+                        setCell(b, x, -1, z, roomFloor);
+                    }
                 }
             }
         }
 
-        // Corner timber pillars (y = 0..3)
+        // Corner & porch timber pillars on deepslate bases (y = 0..3)
         for (int sx : new int[]{-4, 4}) {
-            for (int sz : new int[]{-4, 4}) {
-                for (int y = 0; y <= 3; y++) {
-                    setCell(b, sx, y, sz, "stripped_dark_oak_log");
+            for (int sz : new int[]{-5, 0, 5}) {
+                setCell(b, sx, 0, sz, "deepslate_bricks");
+                for (int y = 1; y <= 3; y++) {
+                    setCell(b, sx, y, sz, "stripped_spruce_log");
                 }
             }
         }
 
-        // Back (z = -4) stone/deepslate fireproof wall and side (x = ±4) timber-and-deepslate walls
+        // Indoor workshop outer walls: back (z = -5), west/east (x = ±4, z = -4..-1)
         for (int x = -3; x <= 3; x++) {
-            setCell(b, x, 0, -4, "cobbled_deepslate");
-            setCell(b, x, 1, -4, Math.abs(x) <= 2 ? "deepslate_bricks" : "stone_bricks");
-            setCell(b, x, 2, -4, Math.abs(x) <= 2 ? "deepslate_bricks" : "stone_bricks");
-            setCell(b, x, 3, -4, Math.abs(x) <= 2 ? "polished_deepslate" : "stone_bricks");
+            setCell(b, x, 0, -5, "deepslate_bricks");
+            setCell(b, x, 1, -5, Math.abs(x) <= 1 ? "stone_bricks" : "cracked_stone_bricks");
+            boolean win = (Math.abs(x) == 2);
+            setCell(b, x, 2, -5, win ? "iron_bars" : "dark_oak_planks");
+            setCell(b, x, 3, -5, "stripped_spruce_log");
         }
-        for (int z = -3; z <= 3; z++) {
+        for (int z = -4; z <= -1; z++) {
             for (int sx : new int[]{-4, 4}) {
-                setCell(b, sx, 0, z, "cobbled_deepslate");
-                boolean window = (z == 0 || z == 1);
-                setCell(b, sx, 1, z, window ? "iron_bars" : "spruce_planks");
-                setCell(b, sx, 2, z, window ? "iron_bars" : "spruce_planks");
+                setCell(b, sx, 0, z, "deepslate_bricks");
+                boolean win = (z == -3 || z == -2);
+                setCell(b, sx, 1, z, win ? "stone_bricks" : "stone_bricks");
+                setCell(b, sx, 2, z, win ? "iron_bars" : "dark_oak_planks");
                 setCell(b, sx, 3, z, "stripped_spruce_log");
             }
         }
 
-        // Open welcoming front porch (z = 4) with wooden railings & lanterns
-        setCell(b, -3, 0, 4, "spruce_fence");
-        setCell(b, 3, 0, 4, "spruce_fence");
+        // Dividing wall between porch and workshop (z = 0) with arched doorway at x = -1..0
         for (int x = -3; x <= 3; x++) {
-            setCell(b, x, 3, 4, "stripped_spruce_log");
+            if (x == -1 || x == 0) {
+                setCell(b, x, 3, 0, "stripped_spruce_log");
+                continue;
+            }
+            setCell(b, x, 0, 0, "deepslate_bricks");
+            boolean win = (x == 2);
+            setCell(b, x, 1, 0, win ? "iron_bars" : "stone_bricks");
+            setCell(b, x, 2, 0, win ? "iron_bars" : "dark_oak_planks");
+            setCell(b, x, 3, 0, "stripped_spruce_log");
         }
-        setCell(b, -3, 2, 4, "lantern[hanging=true]");
-        setCell(b, 3, 2, 4, "lantern[hanging=true]");
 
-        // Pitched deepslate-tile roof (y = 4..6) with overhang
-        for (int z = -5; z <= 5; z++) {
+        // Covered open-air smithing porch beams & railings (z = 1..5)
+        for (int x = -3; x <= 3; x++) {
+            setCell(b, x, 3, 5, "stripped_spruce_log");
+        }
+        for (int z = 1; z <= 4; z++) {
+            setCell(b, 4, 3, z, "stripped_spruce_log");
+            if (z >= 2) setCell(b, 4, 0, z, "spruce_fence");
+        }
+        // Porch front hanging chains + lanterns
+        setCell(b, -2, 2, 5, "lantern[hanging=true]");
+        setCell(b, 2, 2, 5, "lantern[hanging=true]");
+
+        // Pitched deepslate-tile roof (y = 4..7) with overhanging eaves (x = -5..5, z = -6..6)
+        for (int z = -6; z <= 6; z++) {
             setCell(b, -5, 4, z, "deepslate_tile_stairs[facing=east,half=bottom]");
             setCell(b, 5, 4, z, "deepslate_tile_stairs[facing=west,half=bottom]");
             setCell(b, -4, 4, z, "deepslate_tiles");
@@ -1139,182 +1188,171 @@ public class StructureModule implements Listener {
             setCell(b, 2, 5, z, "deepslate_tiles");
             setCell(b, -1, 6, z, "deepslate_tile_stairs[facing=east,half=bottom]");
             setCell(b, 1, 6, z, "deepslate_tile_stairs[facing=west,half=bottom]");
-            setCell(b, 0, 6, z, "deepslate_tile_slab[type=bottom]");
-            // Fill front/back gables (stone on back above lava forge, timber on front)
-            if (z == -4 || z == 4) {
-                String gableMat = (z == -4) ? "stone_bricks" : "spruce_planks";
-                for (int x = -3; x <= 3; x++) setCell(b, x, 4, z, gableMat);
-                for (int x = -1; x <= 1; x++) setCell(b, x, 5, z, gableMat);
+            setCell(b, 0, 6, z, "deepslate_tiles");
+            setCell(b, 0, 7, z, "deepslate_tile_slab[type=bottom]");
+
+            // Fill front (z=5), divider (z=0), and back (z=-5) gables
+            if (z == -5 || z == 0 || z == 5) {
+                for (int x = -3; x <= 3; x++) setCell(b, x, 4, z, (x == 0) ? "stripped_spruce_log" : "dark_oak_planks");
+                for (int x = -1; x <= 1; x++) setCell(b, x, 5, z, (x == 0) ? "stripped_spruce_log" : "dark_oak_planks");
             }
         }
+        // Front gable peak lantern
+        setCell(b, 0, 5, 6, "chain");
+        setCell(b, 0, 4, 6, "lantern[hanging=true]");
 
-        // Stone Chimney + Campfire Smoke at (-3, 0..7, -3)
-        for (int y = 0; y <= 5; y++) {
-            setCell(b, -3, y, -3, y % 2 == 0 ? "cobblestone" : "stone_bricks");
+        // Twin Lava Forge Hearth & Tall Smoking Stone Chimney on West Porch (x = -4..-2, z = 1..4, fireproof)
+        for (int z = 1; z <= 4; z++) {
+            for (int y = 0; y <= 4; y++) {
+                setCell(b, -4, y, z, (y + z) % 2 == 0 ? "deepslate_bricks" : "stone_bricks");
+            }
         }
-        setCell(b, -3, 6, -3, "campfire[facing=south,lit=true,signal_fire=true,waterlogged=false]");
-        setCell(b, -3, 7, -3, "cobblestone_wall");
-        setCell(b, -4, 6, -3, "spruce_trapdoor[facing=west,half=top,open=true]");
-        setCell(b, -2, 6, -3, "spruce_trapdoor[facing=east,half=top,open=true]");
-        setCell(b, -3, 6, -4, "spruce_trapdoor[facing=north,half=top,open=true]");
-        setCell(b, -3, 6, -2, "spruce_trapdoor[facing=south,half=top,open=true]");
+        setCell(b, -3, -1, 2, "magma_block");
+        setCell(b, -3, -1, 3, "magma_block");
+        setCell(b, -3, 0, 2, "lava");
+        setCell(b, -3, 0, 3, "lava");
+        setCell(b, -3, 0, 1, "deepslate_bricks");
+        setCell(b, -3, 1, 1, "deepslate_bricks");
+        setCell(b, -3, 2, 1, "deepslate_bricks");
+        setCell(b, -3, 0, 4, "deepslate_bricks");
+        setCell(b, -3, 1, 4, "deepslate_bricks");
+        setCell(b, -3, 2, 4, "deepslate_bricks");
+        // Iron bars safety grate in front of twin lava hearth
+        setCell(b, -2, 0, 2, "iron_bars");
+        setCell(b, -2, 0, 3, "iron_bars");
+        // Stone hood over hearth
+        setCell(b, -3, 2, 2, "deepslate_brick_stairs[facing=west,half=top]");
+        setCell(b, -3, 2, 3, "deepslate_brick_stairs[facing=west,half=top]");
+        setCell(b, -3, 3, 2, "deepslate_bricks");
+        setCell(b, -3, 3, 3, "deepslate_bricks");
+        setCell(b, -3, 4, 2, "deepslate_bricks");
+        setCell(b, -3, 4, 3, "deepslate_bricks");
 
-        // Lava Forge Pit at (0, 0, -3) with iron bars grate & stone hood
-        setCell(b, 0, -1, -3, "magma_block");
-        setCell(b, 0, 0, -3, "lava");
-        setCell(b, -1, 0, -3, "polished_deepslate");
-        setCell(b, 1, 0, -3, "polished_deepslate");
-        setCell(b, 0, 0, -2, "iron_bars");
-        setCell(b, -1, 1, -3, "deepslate_bricks");
-        setCell(b, 1, 1, -3, "deepslate_bricks");
-        setCell(b, 0, 2, -3, "deepslate_brick_stairs[facing=north,half=top]");
-        setCell(b, -1, 2, -3, "deepslate_bricks");
-        setCell(b, 1, 2, -3, "deepslate_bricks");
-        setCell(b, 0, 3, -3, "deepslate_bricks");
+        // Tall Chimney rising through roof to y = 9 with hay_block + signal campfire smoke!
+        for (int y = 4; y <= 8; y++) {
+            setCell(b, -4, y, 2, y % 2 == 0 ? "stone_bricks" : "cobblestone");
+            setCell(b, -4, y, 3, y % 2 == 0 ? "deepslate_bricks" : "stone_bricks");
+        }
+        setCell(b, -4, 7, 2, "hay_block");
+        setCell(b, -4, 8, 2, "campfire[facing=east,lit=true,signal_fire=true,waterlogged=false]");
+        setCell(b, -4, 9, 2, "deepslate_brick_wall");
+        setCell(b, -4, 9, 3, "stone_brick_wall");
+        setCell(b, -5, 8, 2, "spruce_trapdoor[facing=west,half=top,open=true]");
+        setCell(b, -3, 8, 2, "spruce_trapdoor[facing=east,half=top,open=true]");
+        setCell(b, -4, 8, 1, "spruce_trapdoor[facing=north,half=top,open=true]");
 
-        // Workstations: Anvil, Blast Furnace, Furnace, Grindstone, Smithing Table, Quenching Cauldron
-        setCell(b, -1, 0, 0, "anvil[facing=west]");
-        setCell(b, 2, 0, -3, "blast_furnace[facing=south]");
-        setCell(b, 3, 0, -3, "furnace[facing=south]");
-        setCell(b, 2, 0, 1, "grindstone[face=floor,facing=west]");
-        setCell(b, -3, 0, 1, "smithing_table");
-        setCell(b, -2, 0, -1, "water_cauldron[level=3]");
+        // Open-air Smithing Porch Workstations & Ore/Coal Piles
+        setCell(b, 0, 0, 3, "anvil[facing=north]");
+        setCell(b, -1, 0, 3, "water_cauldron[level=3]");
+        setCell(b, 0, 5, 3, "chain");
+        setCell(b, 0, 4, 3, "chain");
+        setCell(b, 0, 3, 3, "lantern[hanging=true]");
+        setCell(b, 3, 0, 2, "blast_furnace[facing=west]");
+        setCell(b, 3, 0, 3, "blast_furnace[facing=west]");
+        setCell(b, 3, 0, 4, "grindstone[face=floor,facing=west]");
+        setCell(b, 2, 0, 4, "smithing_table");
+        setCell(b, -3, 0, 5, "coal_block");
+        setCell(b, -3, 1, 5, "coal_block");
+        setCell(b, -2, 0, 5, "raw_iron_block");
+        setCell(b, 3, 0, 1, "barrel[facing=up,open=false]");
+        setCell(b, 3, 1, 1, "barrel[facing=up,open=false]");
 
-        // Barrel decor & hanging lanterns
-        setCell(b, 3, 0, -1, "barrel[facing=up,open=false]");
-        setCell(b, 3, 1, -1, "barrel[facing=up,open=false]");
-        setCell(b, 3, 0, 0, "barrel[facing=up,open=false]");
-        setCell(b, 0, 4, 0, "deepslate_bricks");
-        setCell(b, 0, 3, 0, "lantern[hanging=true]");
-        setCell(b, -2, 3, 2, "lantern[hanging=true]");
-        setCell(b, 2, 3, 2, "lantern[hanging=true]");
-
-        // Master Smith Chest
-        setCell(b, 3, 0, -2, "chest[facing=west,type=single,waterlogged=false]");
+        // Cozy Indoor Smith's Workshop Room (z = -4..-1)
+        setCell(b, -3, 0, -2, "crafting_table");
+        setCell(b, -3, 0, -3, "furnace[facing=east]");
+        setCell(b, -3, 0, -4, "blast_furnace[facing=east]");
+        setCell(b, 3, 0, -4, "barrel[facing=up,open=false]");
+        setCell(b, 3, 1, -4, "barrel[facing=up,open=false]");
+        setCell(b, 3, 0, -3, "barrel[facing=up,open=false]");
+        setCell(b, 3, 0, -2, "raw_iron_block");
+        setCell(b, -1, 0, -4, "barrel[facing=up,open=false]");
+        setCell(b, 1, 0, -4, "barrel[facing=up,open=false]");
+        setCell(b, -1, 1, -4, "lantern[hanging=false]");
+        setCell(b, 1, 1, -4, "lantern[hanging=false]");
+        // Master Smith Loot Chest
+        setCell(b, 0, 0, -4, "chest[facing=south,type=single,waterlogged=false]");
+        // Workshop rug, guild banners & hanging chandelier
+        for (int rx = -1; rx <= 1; rx++) {
+            setCell(b, rx, 0, -2, "red_carpet");
+            setCell(b, rx, 0, -3, "brown_carpet");
+        }
+        setCell(b, -2, 2, -4, "red_wall_banner[facing=south]");
+        setCell(b, 2, 2, -4, "red_wall_banner[facing=south]");
+        setCell(b, 0, 5, -2, "chain");
+        setCell(b, 0, 4, -2, "chain");
+        setCell(b, 0, 3, -2, "lantern[hanging=true]");
 
         return b;
     }
 
     // -------------------------------------------------------------------------
-    // Lush Procedural Oasis (works anywhere, no external .nbt required)
+    // Lush Oasis (all 4 variants from OasisTemplate)
     // -------------------------------------------------------------------------
 
     public boolean buildOasis(Location center) {
-        return buildOasis(center, false);
+        return buildOasis(center, random.nextInt(Math.max(1, OasisTemplate.variantCount())), false);
     }
 
     public boolean buildOasis(Location center, boolean force) {
+        return buildOasis(center, random.nextInt(Math.max(1, OasisTemplate.variantCount())), force);
+    }
+
+    public boolean buildOasis(Location center, int variant, boolean force) {
         World w = center.getWorld();
         if (w == null || (!force && tooCloseToLandmark(center))) return false;
-        Map<CaravanseraiLayout.Cell, String> layout = buildOasisLayout();
-        if (!placeGroundLayout(center, 6, 6, -2, 8, layout,
-                Material.SANDSTONE, Material.SAND, force)) return false;
+        int v = Math.floorMod(variant, Math.max(1, OasisTemplate.variantCount()));
+        Map<CaravanseraiLayout.Cell, String> layout = OasisTemplate.blocks(v);
+
+        Material foundationPrimary;
+        Material foundationSecondary;
+        int chestDx;
+        int chestDz;
+        String chestFacing;
+        switch (v) {
+            case 1 -> {
+                foundationPrimary = Material.STONE_BRICKS;
+                foundationSecondary = Material.MOSSY_STONE_BRICKS;
+                chestDx = 5;
+                chestDz = 5;
+                chestFacing = "west";
+            }
+            case 2 -> {
+                foundationPrimary = Material.STONE_BRICKS;
+                foundationSecondary = Material.MOSSY_STONE_BRICKS;
+                chestDx = -6;
+                chestDz = 5;
+                chestFacing = "east";
+            }
+            case 3 -> {
+                foundationPrimary = Material.CALCITE;
+                foundationSecondary = Material.TUFF;
+                chestDx = 2;
+                chestDz = 5;
+                chestFacing = "south";
+            }
+            default -> {
+                foundationPrimary = Material.SANDSTONE;
+                foundationSecondary = Material.SAND;
+                chestDx = -2;
+                chestDz = 5;
+                chestFacing = "south";
+            }
+        }
+
+        if (!placeGroundLayout(center, OasisTemplate.RADIUS, OasisTemplate.RADIUS,
+                OasisTemplate.LOW, OasisTemplate.HIGH, layout,
+                foundationPrimary, foundationSecondary, force)) return false;
 
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
-        if (w.getBlockAt(x - 4, y, z + 2).getState() instanceof Chest chest) {
+        Block chestBlock = w.getBlockAt(x + chestDx, y, z + chestDz);
+        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=" + chestFacing + ",type=single,waterlogged=false]"), false);
+        if (chestBlock.getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "oasis");
         }
 
         oasisLocations.add(new WorldPoint(w.getName(), x, y, z));
         saveLocations("oases", oasisLocations);
         return true;
-    }
-
-    private static Map<CaravanseraiLayout.Cell, String> buildOasisLayout() {
-        var b = new LinkedHashMap<CaravanseraiLayout.Cell, String>();
-        for (int x = -6; x <= 6; x++) {
-            for (int z = -6; z <= 6; z++) {
-                int d2 = x * x + z * z;
-                if (d2 > 36) continue;
-                for (int y = 0; y <= 8; y++) setCell(b, x, y, z, "air");
-                setCell(b, x, -2, z, d2 <= 2 ? "sea_lantern" : "sandstone");
-                if (d2 <= 10) {
-                    setCell(b, x, -1, z, "water");
-                } else if (d2 <= 22) {
-                    setCell(b, x, -1, z, (x + z) % 2 == 0 ? "moss_block" : "grass_block");
-                } else {
-                    setCell(b, x, -1, z, (x + z) % 3 == 0 ? "smooth_sandstone" : "sand");
-                }
-            }
-        }
-
-        // Lily pads & lush shoreline flora
-        setCell(b, -1, 0, -1, "lily_pad");
-        setCell(b, 2, 0, -1, "lily_pad");
-        setCell(b, 0, 0, -2, "lily_pad");
-        setCell(b, 3, 0, -2, "flowering_azalea");
-        setCell(b, -3, 0, -3, "azalea");
-        setCell(b, 0, 0, -4, "sugar_cane");
-        setCell(b, 0, 1, -4, "sugar_cane");
-        setCell(b, -4, 0, 0, "sugar_cane");
-        setCell(b, -4, 1, 0, "sugar_cane");
-        setCell(b, 4, 0, 0, "poppy");
-        setCell(b, -4, 0, -1, "dandelion");
-
-        // Wooden dock jutting into the oasis from the south
-        for (int z = 2; z <= 4; z++) {
-            for (int x = -1; x <= 1; x++) {
-                setCell(b, x, 0, z, z == 2 ? "spruce_slab[type=bottom]" : "oak_planks");
-            }
-        }
-        setCell(b, -1, 1, 4, "spruce_fence");
-        setCell(b, -1, 2, 4, "lantern[hanging=false]");
-        setCell(b, 1, 1, 4, "spruce_fence");
-        setCell(b, 1, 2, 4, "lantern[hanging=false]");
-
-        // Traveler's shaded campfire camp on SW bank
-        setCell(b, -3, 0, 3, "campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]");
-        setCell(b, -5, 0, 2, "hay_block");
-        setCell(b, -4, 0, 2, "chest[facing=east,type=single,waterlogged=false]");
-        setCell(b, -5, 0, 1, "spruce_fence");
-        setCell(b, -5, 1, 1, "spruce_fence");
-        setCell(b, -5, 2, 1, "spruce_fence");
-        setCell(b, -5, 0, 3, "spruce_fence");
-        setCell(b, -5, 1, 3, "spruce_fence");
-        setCell(b, -5, 2, 3, "spruce_fence");
-        for (int z = 1; z <= 3; z++) {
-            setCell(b, -5, 3, z, z % 2 == 0 ? "yellow_wool" : "red_wool");
-            setCell(b, -4, 3, z, z % 2 == 0 ? "cyan_wool" : "yellow_wool");
-        }
-
-        // Palm Tree 1 (NW)
-        setCell(b, -4, 0, -3, "jungle_log");
-        setCell(b, -4, 1, -3, "jungle_log");
-        setCell(b, -3, 2, -3, "jungle_log");
-        setCell(b, -3, 3, -3, "jungle_log");
-        setCell(b, -3, 4, -2, "jungle_log");
-        placePalmCanopy(b, -3, 5, -2);
-        setCell(b, -3, 4, -3, "lantern[hanging=true]");
-
-        // Palm Tree 2 (East)
-        setCell(b, 4, 0, 2, "jungle_log");
-        setCell(b, 4, 1, 2, "jungle_log");
-        setCell(b, 4, 2, 2, "jungle_log");
-        setCell(b, 3, 3, 2, "jungle_log");
-        setCell(b, 3, 4, 1, "jungle_log");
-        setCell(b, 3, 5, 1, "jungle_log");
-        placePalmCanopy(b, 3, 6, 1);
-        setCell(b, 3, 5, 2, "lantern[hanging=true]");
-
-        return b;
-    }
-
-    private static void placePalmCanopy(Map<CaravanseraiLayout.Cell, String> b, int cx, int cy, int cz) {
-        setCell(b, cx, cy, cz, "jungle_leaves[persistent=true]");
-        for (int d = 1; d <= 2; d++) {
-            setCell(b, cx + d, cy, cz, "jungle_leaves[persistent=true]");
-            setCell(b, cx - d, cy, cz, "jungle_leaves[persistent=true]");
-            setCell(b, cx, cy, cz + d, "jungle_leaves[persistent=true]");
-            setCell(b, cx, cy, cz - d, "jungle_leaves[persistent=true]");
-        }
-        setCell(b, cx + 2, cy - 1, cz, "flowering_azalea_leaves[persistent=true]");
-        setCell(b, cx - 2, cy - 1, cz, "azalea_leaves[persistent=true]");
-        setCell(b, cx, cy - 1, cz + 2, "flowering_azalea_leaves[persistent=true]");
-        setCell(b, cx, cy - 1, cz - 2, "azalea_leaves[persistent=true]");
-        setCell(b, cx + 1, cy, cz + 1, "jungle_leaves[persistent=true]");
-        setCell(b, cx - 1, cy, cz + 1, "jungle_leaves[persistent=true]");
-        setCell(b, cx + 1, cy, cz - 1, "jungle_leaves[persistent=true]");
-        setCell(b, cx - 1, cy, cz - 1, "jungle_leaves[persistent=true]");
     }
 
     private static void setCell(Map<CaravanseraiLayout.Cell, String> b, int x, int y, int z, String block) {

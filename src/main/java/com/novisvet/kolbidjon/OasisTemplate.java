@@ -21,13 +21,40 @@ import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.entity.Player;
 import com.novisvet.kolbidjon.CaravanseraiLayout.Cell;
 
-/** Desert oasis builder: uses optional verified NBT when present, or a rich built-in procedural oasis. */
-final class OasisTemplate {
+/** Desert oasis builder: uses optional verified NBT when present, or 4 built-in procedural oasis variants. */
+public final class OasisTemplate {
     static final String FILE = "desert-oasis-spawn.nbt";
     static final int RADIUS = 10;
     static final int LOW = -3;
     static final int HIGH = 10;
     private static final String SHA256 = "7D5A86EEDD456AB8C4303FFB204D0E5F6F4C8F52F1385B2E25E9F5D9A93BC8B8";
+    private static final String[] VARIANT_NAMES = {
+            "Пальмовая лагуна",
+            "Цветущий азалиевый оазис",
+            "Руины у древнего родника",
+            "Кальцитовый горячий источник"
+    };
+
+    public static int variantCount() {
+        return VARIANT_NAMES.length;
+    }
+
+    public static String variantName(int variant) {
+        return VARIANT_NAMES[Math.floorMod(variant, VARIANT_NAMES.length)];
+    }
+
+    public static Map<Cell, String> blocks() {
+        return blocks(0);
+    }
+
+    public static Map<Cell, String> blocks(int variant) {
+        return switch (Math.floorMod(variant, VARIANT_NAMES.length)) {
+            case 1 -> azaleaSpringBlocks();
+            case 2 -> ancientRuinsSpringBlocks();
+            case 3 -> calciteHotSpringBlocks();
+            default -> palmLagoonBlocks();
+        };
+    }
 
     static void place(KolbidjonPlugin plugin, Player player) {
         try {
@@ -41,7 +68,8 @@ final class OasisTemplate {
     static String placeAt(KolbidjonPlugin plugin, Location at) throws IOException, NoSuchAlgorithmException {
         Path path = plugin.getDataFolder().toPath().resolve("structures").resolve(FILE);
         if (!Files.isRegularFile(path)) {
-            return placeProcedural(at);
+            int variant = new Random().nextInt(variantCount());
+            return placeProcedural(at, variant);
         }
         if (Files.size(path) > 65536) return "§cРазмер файла схемы не соответствует проверенной версии.";
         byte[] bytes = Files.readAllBytes(path);
@@ -89,10 +117,9 @@ final class OasisTemplate {
         return "§aПостроен «Desert oasis spawn». Автор: MC Planner.";
     }
 
-    /** Built-in lush desert oasis with layered palm & azalea trees, glowing lagoon, dock, and campfire camp. */
-    static Map<Cell, String> blocks() {
+    /** Variant 0: Пальмовая лагуна — glowing turquoise lagoon, 4 curved palms, oak dock, wool-awning camp. */
+    private static Map<Cell, String> palmLagoonBlocks() {
         var b = new LinkedHashMap<Cell, String>();
-        // Organic basin, glowing lagoon, mossy banks, and warm sandstone rim.
         for (int x = -RADIUS; x <= RADIUS; x++) {
             for (int z = -RADIUS; z <= RADIUS; z++) {
                 double dist = Math.hypot(x * 0.95, z * 1.05);
@@ -108,8 +135,7 @@ final class OasisTemplate {
                     }
                 } else if (dist <= 6.8) {
                     set(b, x, -2, z, "sandstone");
-                    boolean lush = (x + z) % 2 == 0;
-                    set(b, x, -1, z, lush ? "moss_block" : "grass_block");
+                    set(b, x, -1, z, (x + z) % 2 == 0 ? "moss_block" : "grass_block");
                     if (dist <= 5.5 && (x * 3 + z * 5) % 7 == 0 && !(Math.abs(x) <= 2 && z >= 3)) {
                         set(b, x, 0, z, "sugar_cane");
                         set(b, x, 1, z, "sugar_cane");
@@ -123,13 +149,11 @@ final class OasisTemplate {
             }
         }
 
-        // Wooden oak dock jutting out over the southern lagoon with glowing pier lanterns.
+        // Wooden oak dock over the southern lagoon.
         for (int z = 3; z <= 6; z++) {
             for (int x = -1; x <= 1; x++) {
                 set(b, x, 0, z, z == 6 ? "oak_slab[type=bottom]" : "oak_planks");
-                if (z <= 4) {
-                    set(b, x, -1, z, "water");
-                }
+                if (z <= 4) set(b, x, -1, z, "water");
             }
         }
         for (int x : new int[]{-1, 1}) {
@@ -137,12 +161,11 @@ final class OasisTemplate {
             set(b, x, -1, 3, "oak_fence");
             set(b, x, 1, 3, "oak_fence");
             set(b, x, 2, 3, "lantern");
-            set(b, x, 0, 5, "oak_planks");
         }
         set(b, -2, 0, 5, "barrel");
         set(b, -2, 1, 5, "potted_azalea_bush");
 
-        // Cozy travelers' campfire camp & colorful wool canopy on the southeast bank.
+        // Travelers' campfire camp with colorful wool awning.
         set(b, 5, -1, 3, "smooth_sandstone");
         set(b, 5, 0, 3, "campfire[lit=true,signal_fire=false,waterlogged=false]");
         set(b, 4, 0, 4, "oak_stairs[facing=north]");
@@ -152,12 +175,9 @@ final class OasisTemplate {
         set(b, 7, 0, 2, "barrel");
         set(b, 7, 1, 2, "lantern");
         set(b, 4, 0, 2, "crafting_table");
-        // Shaded desert canopy over the camp seating.
         for (int x : new int[]{4, 7}) {
             for (int z : new int[]{4, 6}) {
-                set(b, x, 0, z, "oak_fence");
-                set(b, x, 1, z, "oak_fence");
-                set(b, x, 2, z, "oak_fence");
+                for (int y = 0; y <= 2; y++) set(b, x, y, z, "oak_fence");
             }
         }
         for (int x = 4; x <= 7; x++) {
@@ -168,15 +188,232 @@ final class OasisTemplate {
         }
         set(b, 5, 2, 5, "lantern[hanging=true]");
 
-        // Four sculptural curved desert palm trees leaning gracefully toward the water with hanging lanterns.
         addPalm(b, -6, -4, 1, 1, 7);
         addPalm(b, 6, -5, -1, 1, 8);
         addPalm(b, -6, 4, 1, -1, 7);
         addPalm(b, 7, -1, -1, 0, 6);
-
-        // Two lush layered flowering azalea shade trees with moss roots and glowing lanterns.
         addAzaleaTree(b, -1, -6);
         addAzaleaTree(b, 3, -6);
+        return b;
+    }
+
+    /** Variant 1: Цветущий азалиевый оазис — mossy spring pond, rock cascade, cherry & azalea trees, tea gazebo. */
+    private static Map<Cell, String> azaleaSpringBlocks() {
+        var b = new LinkedHashMap<Cell, String>();
+        for (int x = -RADIUS; x <= RADIUS; x++) {
+            for (int z = -RADIUS; z <= RADIUS; z++) {
+                double dist = Math.hypot(x, z);
+                if (dist > RADIUS + 0.4) continue;
+                for (int y = 0; y <= HIGH; y++) set(b, x, y, z, "air");
+                set(b, x, -3, z, "stone");
+                if (dist <= 4.3) {
+                    set(b, x, -2, z, ((x * x + z * z) % 6 == 0) ? "sea_lantern" : "mossy_cobblestone");
+                    set(b, x, -1, z, "water");
+                    if (dist <= 3.3 && (x - z) % 4 == 0) set(b, x, 0, z, "lily_pad");
+                } else if (dist <= 7.8) {
+                    set(b, x, -2, z, "dirt");
+                    set(b, x, -1, z, (x + z) % 3 == 0 ? "grass_block" : "moss_block");
+                    if ((x * 3 + z * 7) % 8 == 0 && !(x >= 3 && z >= 2)) {
+                        set(b, x, 0, z, (x + z) % 2 == 0 ? "flowering_azalea" : "azalea");
+                    }
+                } else {
+                    set(b, x, -2, z, "stone");
+                    set(b, x, -1, z, (x + z) % 2 == 0 ? "moss_block" : "grass_block");
+                }
+            }
+        }
+
+        // Mossy boulder cascade & spring waterfall on the north bank (z = -6..-4).
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -7; z <= -5; z++) {
+                int h = 3 - Math.abs(x) - (z + 7) / 2;
+                for (int y = 0; y <= h; y++) {
+                    set(b, x, y, z, (x + y + z) % 2 == 0 ? "mossy_cobblestone" : "mossy_stone_bricks");
+                }
+            }
+        }
+        // Waterfall channel pouring into the pond.
+        set(b, 0, 2, -6, "water");
+        set(b, 0, 1, -5, "water");
+        set(b, 0, 0, -5, "water");
+        set(b, 0, -1, -5, "water");
+        set(b, -1, 3, -6, "flowering_azalea");
+        set(b, 1, 2, -6, "lantern");
+
+        // Cozy wooden tea gazebo on the southeast bank (x = 4..7, z = 2..5).
+        for (int x = 4; x <= 7; x++) {
+            for (int z = 2; z <= 5; z++) {
+                set(b, x, -1, z, "spruce_planks");
+                set(b, x, 0, z, (x >= 5 && x <= 6 && z >= 3 && z <= 4) ? "yellow_carpet" : "air");
+                set(b, x, 4, z, (x == 4 || x == 7 || z == 2 || z == 5) ? "spruce_slab[type=bottom]" : "spruce_planks");
+            }
+        }
+        for (int x : new int[]{4, 7}) {
+            for (int z : new int[]{2, 5}) {
+                for (int y = 0; y <= 3; y++) set(b, x, y, z, "spruce_fence");
+            }
+        }
+        set(b, 5, 5, 3, "spruce_slab[type=bottom]");
+        set(b, 6, 5, 3, "spruce_slab[type=bottom]");
+        set(b, 5, 5, 4, "spruce_slab[type=bottom]");
+        set(b, 6, 5, 4, "spruce_slab[type=bottom]");
+        set(b, 5, 3, 3, "lantern[hanging=true]");
+        set(b, 6, 0, 3, "oak_slab[type=bottom]");
+        set(b, 6, 1, 3, "potted_azalea_bush");
+        set(b, 4, 0, 3, "spruce_stairs[facing=east]");
+        set(b, 5, 0, 5, "barrel");
+        set(b, 5, 1, 5, "lantern");
+
+        // Cherry blossom trees & flowering azalea trees encircling the spring.
+        addCherryTree(b, -6, -3);
+        addCherryTree(b, 6, -4);
+        addAzaleaTree(b, -6, 4);
+        addAzaleaTree(b, -1, 7);
+        return b;
+    }
+
+    /** Variant 2: Руины у древнего родника — mossy stone-brick & calcite ruined arches around a crystal spring. */
+    private static Map<Cell, String> ancientRuinsSpringBlocks() {
+        var b = new LinkedHashMap<Cell, String>();
+        for (int x = -RADIUS; x <= RADIUS; x++) {
+            for (int z = -RADIUS; z <= RADIUS; z++) {
+                double dist = Math.hypot(x, z);
+                if (dist > RADIUS + 0.4) continue;
+                for (int y = 0; y <= HIGH; y++) set(b, x, y, z, "air");
+                set(b, x, -3, z, "stone_bricks");
+                if (dist <= 4.4) {
+                    boolean glow = (Math.abs(x) <= 1 && Math.abs(z) <= 1) || ((x * x + z * z) % 8 == 0);
+                    set(b, x, -2, z, glow ? "sea_lantern" : "calcite");
+                    set(b, x, -1, z, "water");
+                    if (dist <= 3.2 && (x + z) % 5 == 0) set(b, x, 0, z, "lily_pad");
+                } else if (dist <= 7.2) {
+                    set(b, x, -2, z, "stone_bricks");
+                    String floor = (x + z) % 3 == 0 ? "mossy_stone_bricks"
+                            : ((x - z) % 3 == 0 ? "calcite" : "moss_block");
+                    set(b, x, -1, z, floor);
+                    if ((x * 5 + z * 3) % 11 == 0 && dist > 5.0) {
+                        set(b, x, 0, z, (x + z) % 2 == 0 ? "fern" : "flowering_azalea");
+                    }
+                } else {
+                    set(b, x, -2, z, "stone");
+                    set(b, x, -1, z, (x + z) % 3 == 0 ? "cracked_stone_bricks" : "moss_block");
+                }
+            }
+        }
+
+        // Four ruined mossy stone-brick & calcite colonnade arches framing the spring.
+        for (int side : new int[]{-1, 1}) {
+            // North & South ruined arches.
+            for (int px : new int[]{-2, 2}) {
+                for (int y = 0; y <= 4; y++) {
+                    String m = (y == 0) ? "chiseled_stone_bricks"
+                            : (y == 2 ? "calcite" : (y == 1 ? "mossy_stone_bricks" : "stone_bricks"));
+                    set(b, px, y, side * 5, m);
+                }
+            }
+            for (int x = -2; x <= 2; x++) {
+                set(b, x, 5, side * 5, x == 0 ? "chiseled_stone_bricks" : "mossy_stone_bricks");
+            }
+            set(b, 0, 4, side * 5, side < 0 ? "soul_lantern[hanging=true]" : "lantern[hanging=true]");
+            set(b, -1, 6, side * 5, "mossy_stone_brick_slab[type=bottom]");
+            set(b, 1, 6, side * 5, "moss_block");
+
+            // East & West broken sanctuary pillars.
+            for (int pz : new int[]{-2, 2}) {
+                int top = (side * pz > 0) ? 4 : 2;
+                for (int y = 0; y <= top; y++) {
+                    set(b, side * 5, y, pz, y == 0 ? "chiseled_stone_bricks"
+                            : (y % 2 == 0 ? "calcite" : "mossy_stone_bricks"));
+                }
+                if (top == 2) set(b, side * 5, 3, pz, "lantern");
+            }
+        }
+
+        // Quiet traveler's resting bench & supplies by the south-west colonnade.
+        set(b, -5, 0, 5, "spruce_stairs[facing=north]");
+        set(b, -4, 0, 5, "spruce_stairs[facing=north]");
+        set(b, -6, 0, 5, "barrel");
+        set(b, -6, 1, 5, "lantern");
+        set(b, 5, 0, 5, "campfire[lit=true,signal_fire=false,waterlogged=false]");
+        set(b, 6, 0, 4, "spruce_stairs[facing=west]");
+
+        addAzaleaTree(b, -7, -4);
+        addAzaleaTree(b, 7, -4);
+        return b;
+    }
+
+    /** Variant 3: Кальцитовый горячий источник — terraced calcite & tuff steaming pools with spruce/bamboo accents. */
+    private static Map<Cell, String> calciteHotSpringBlocks() {
+        var b = new LinkedHashMap<Cell, String>();
+        for (int x = -RADIUS; x <= RADIUS; x++) {
+            for (int z = -RADIUS; z <= RADIUS; z++) {
+                double dist = Math.hypot(x, z);
+                if (dist > RADIUS + 0.4) continue;
+                for (int y = 0; y <= HIGH; y++) set(b, x, y, z, "air");
+                set(b, x, -3, z, "tuff");
+                if (dist <= 5.2) {
+                    // Lower travertine warm pool (y = -1).
+                    boolean rim = dist > 4.2;
+                    if (rim) {
+                        set(b, x, -2, z, "tuff");
+                        set(b, x, -1, z, (x + z) % 2 == 0 ? "calcite" : "tuff");
+                    } else {
+                        set(b, x, -2, z, ((x * x + z * z) % 6 == 0) ? "sea_lantern" : "calcite");
+                        set(b, x, -1, z, "water");
+                    }
+                } else if (dist <= 7.8) {
+                    set(b, x, -2, z, "tuff");
+                    set(b, x, -1, z, (x + z) % 3 == 0 ? "calcite" : ((x - z) % 2 == 0 ? "tuff" : "moss_block"));
+                } else {
+                    set(b, x, -2, z, "tuff");
+                    set(b, x, -1, z, (x + z) % 2 == 0 ? "sand" : "tuff");
+                }
+            }
+        }
+
+        // Upper terraced calcite hot-spring pool on the north side (z = -5..-1, x = -3..3, y = 0).
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -5; z <= -1; z++) {
+                boolean border = Math.abs(x) == 3 || z == -5 || z == -1;
+                if (border) {
+                    set(b, x, 0, z, (x + z) % 2 == 0 ? "calcite" : "smooth_basalt");
+                } else {
+                    set(b, x, -1, z, (x == 0 && z == -3) ? "sea_lantern" : "calcite");
+                    set(b, x, 0, z, "water");
+                }
+            }
+        }
+        // Steam vents: hidden campfires tucked inside calcite steam chimneys right beside the pools!
+        for (int[] vent : new int[][]{{-3, -3}, {3, -3}, {0, -5}}) {
+            set(b, vent[0], -1, vent[1], "tuff");
+            set(b, vent[0], 0, vent[1], "campfire[lit=true,signal_fire=false,waterlogged=false]");
+            set(b, vent[0], 1, vent[1], "calcite");
+            set(b, vent[0], 2, vent[1], "stone_brick_slab[type=bottom]");
+        }
+
+        // Warm stone lantern posts and cozy campfire rest spot on the south bank.
+        for (int side : new int[]{-1, 1}) {
+            set(b, side * 4, 0, 2, "stone_brick_wall");
+            set(b, side * 4, 1, 2, "lantern");
+            set(b, side * 5, 0, -4, "stone_brick_wall");
+            set(b, side * 5, 1, -4, "lantern");
+        }
+        set(b, 0, -1, 6, "calcite");
+        set(b, 0, 0, 6, "campfire[lit=true,signal_fire=false,waterlogged=false]");
+        set(b, -2, 0, 6, "oak_stairs[facing=east]");
+        set(b, 2, 0, 6, "oak_stairs[facing=west]");
+        set(b, -2, 0, 5, "barrel");
+        set(b, -2, 1, 5, "potted_azalea_bush");
+        set(b, 2, 0, 5, "barrel");
+        set(b, 2, 1, 5, "lantern");
+
+        // Bamboo clusters & slender spruce accents around the hot spring.
+        for (int[] stalk : new int[][]{{-6, -2}, {-6, -1}, {-5, -5}, {6, -2}, {6, -1}, {5, -5}}) {
+            set(b, stalk[0], -1, stalk[1], "moss_block");
+            for (int y = 0; y <= 4; y++) set(b, stalk[0], y, stalk[1], "bamboo");
+        }
+        addSpruceAccent(b, -6, 3);
+        addSpruceAccent(b, 6, 3);
         return b;
     }
 
@@ -190,7 +427,6 @@ final class OasisTemplate {
             }
             set(b, tx, y, tz, "jungle_log");
         }
-        // Layered drooping palm crown fronds.
         set(b, tx, height, tz, "jungle_leaves[persistent=true]");
         for (int[] dir : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             set(b, tx + dir[0], height, tz + dir[1], "jungle_leaves[persistent=true]");
@@ -201,7 +437,6 @@ final class OasisTemplate {
         for (int[] diag : new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) {
             set(b, tx + diag[0], height - 1, tz + diag[1], "jungle_leaves[persistent=true]");
         }
-        // Hanging lantern glowing beneath the palm fronds.
         set(b, tx + dx, height - 2, tz + dz, "lantern[hanging=true]");
     }
 
@@ -212,14 +447,12 @@ final class OasisTemplate {
             for (int z = -2; z <= 2; z++) {
                 int manhattan = Math.abs(x) + Math.abs(z);
                 if (manhattan <= 3) {
-                    String leaf = (x + z) % 2 == 0 ? "flowering_azalea_leaves[persistent=true]"
-                            : "azalea_leaves[persistent=true]";
-                    set(b, bx + x, 3, bz + z, leaf);
+                    set(b, bx + x, 3, bz + z, (x + z) % 2 == 0
+                            ? "flowering_azalea_leaves[persistent=true]" : "azalea_leaves[persistent=true]");
                 }
                 if (manhattan <= 2) {
-                    String leaf = (x - z) % 2 == 0 ? "flowering_azalea_leaves[persistent=true]"
-                            : "azalea_leaves[persistent=true]";
-                    set(b, bx + x, 4, bz + z, leaf);
+                    set(b, bx + x, 4, bz + z, (x - z) % 2 == 0
+                            ? "flowering_azalea_leaves[persistent=true]" : "azalea_leaves[persistent=true]");
                 }
             }
         }
@@ -227,7 +460,36 @@ final class OasisTemplate {
         set(b, bx, 2, bz + 1, "lantern[hanging=true]");
     }
 
-    private static String placeProcedural(Location at) {
+    private static void addCherryTree(Map<Cell, String> b, int bx, int bz) {
+        set(b, bx, -1, bz, "moss_block");
+        for (int y = 0; y <= 4; y++) set(b, bx, y, bz, "cherry_log");
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                int manhattan = Math.abs(x) + Math.abs(z);
+                if (manhattan <= 3) set(b, bx + x, 4, bz + z, "cherry_leaves[persistent=true]");
+                if (manhattan <= 2) set(b, bx + x, 5, bz + z, "cherry_leaves[persistent=true]");
+            }
+        }
+        set(b, bx, 6, bz, "cherry_leaves[persistent=true]");
+        set(b, bx, 3, bz + 1, "lantern[hanging=true]");
+    }
+
+    private static void addSpruceAccent(Map<Cell, String> b, int bx, int bz) {
+        set(b, bx, -1, bz, "moss_block");
+        for (int y = 0; y <= 5; y++) set(b, bx, y, bz, "spruce_log");
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                int m = Math.abs(x) + Math.abs(z);
+                if (m <= 2 && !(x == 0 && z == 0)) set(b, bx + x, 2, bz + z, "spruce_leaves[persistent=true]");
+                if (m <= 2 && !(x == 0 && z == 0)) set(b, bx + x, 4, bz + z, "spruce_leaves[persistent=true]");
+                if (m == 1) set(b, bx + x, 5, bz + z, "spruce_leaves[persistent=true]");
+            }
+        }
+        set(b, bx, 6, bz, "spruce_leaves[persistent=true]");
+        set(b, bx, 7, bz, "spruce_leaves[persistent=true]");
+    }
+
+    private static String placeProcedural(Location at, int variant) {
         World world = at.getWorld();
         int ox = at.getBlockX(), oy = at.getBlockY(), oz = at.getBlockZ();
         if (world == null || world.getEnvironment() != World.Environment.NORMAL
@@ -243,7 +505,7 @@ final class OasisTemplate {
                 RADIUS, 6.0, RADIUS).stream().allMatch(e -> e == null || e instanceof Player)) {
             return "§eВ области оазиса есть сущности. Выбери чистую площадку.";
         }
-        var layout = blocks();
+        var layout = blocks(variant);
         var palette = new HashMap<String, BlockData>();
         for (String key : layout.values()) {
             palette.computeIfAbsent(key, k -> Bukkit.createBlockData("minecraft:" + k));
@@ -253,7 +515,7 @@ final class OasisTemplate {
             world.getBlockAt(ox + c.x(), oy + c.y(), oz + c.z())
                     .setBlockData(palette.get(entry.getValue()), false);
         }
-        return "§aПостроен цветущий пустынный оазис с лагуной, пальмами и привалом.";
+        return "§aПостроен оазис: §e" + variantName(variant) + "§a.";
     }
 
     private static void set(Map<Cell, String> b, int x, int y, int z, String block) {
