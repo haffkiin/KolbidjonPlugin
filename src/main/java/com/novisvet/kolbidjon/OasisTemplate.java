@@ -117,7 +117,7 @@ public final class OasisTemplate {
         return "§aПостроен «Desert oasis spawn». Автор: MC Planner.";
     }
 
-    /** Variant 0: Пальмовая лагуна — glowing turquoise lagoon, 4 curved palms, oak dock, wool-awning camp. */
+    /** Variant 0: Пальмовая лагуна — glowing turquoise lagoon, 4 continuous curved palms, oak dock, wool-awning camp. */
     private static Map<Cell, String> palmLagoonBlocks() {
         var b = new LinkedHashMap<Cell, String>();
         for (int x = -RADIUS; x <= RADIUS; x++) {
@@ -149,10 +149,12 @@ public final class OasisTemplate {
             }
         }
 
-        // Wooden oak dock over the southern lagoon.
+        // Wooden oak dock over the southern lagoon (keeps pier deck & chest spot clear above).
         for (int z = 3; z <= 6; z++) {
             for (int x = -1; x <= 1; x++) {
                 set(b, x, 0, z, z == 6 ? "oak_slab[type=bottom]" : "oak_planks");
+                set(b, x, 1, z, "air");
+                set(b, x, 2, z, "air");
                 if (z <= 4) set(b, x, -1, z, "water");
             }
         }
@@ -188,6 +190,7 @@ public final class OasisTemplate {
         }
         set(b, 5, 2, 5, "lantern[hanging=true]");
 
+        // Four continuous curved palm trees + 2 flowering azalea trees.
         addPalm(b, -6, -4, 1, 1, 7);
         addPalm(b, 6, -5, -1, 1, 8);
         addPalm(b, -6, 4, 1, -1, 7);
@@ -197,7 +200,7 @@ public final class OasisTemplate {
         return b;
     }
 
-    /** Variant 1: Цветущий азалиевый оазис — mossy spring pond, rock cascade, cherry & azalea trees, tea gazebo. */
+    /** Variant 1: Цветущий азалиевый оазис — mossy spring pond, waterfall cascade, cherry & azalea trees, pagoda tea gazebo. */
     private static Map<Cell, String> azaleaSpringBlocks() {
         var b = new LinkedHashMap<Cell, String>();
         for (int x = -RADIUS; x <= RADIUS; x++) {
@@ -213,7 +216,7 @@ public final class OasisTemplate {
                 } else if (dist <= 7.8) {
                     set(b, x, -2, z, "dirt");
                     set(b, x, -1, z, (x + z) % 3 == 0 ? "grass_block" : "moss_block");
-                    if ((x * 3 + z * 7) % 8 == 0 && !(x >= 3 && z >= 2)) {
+                    if ((x * 3 + z * 7) % 8 == 0 && !(x >= 3 && z >= 1)) {
                         set(b, x, 0, z, (x + z) % 2 == 0 ? "flowering_azalea" : "azalea");
                     }
                 } else {
@@ -223,7 +226,7 @@ public final class OasisTemplate {
             }
         }
 
-        // Mossy boulder cascade & spring waterfall on the north bank (z = -6..-4).
+        // Mossy boulder cascade & spring waterfall on the north bank (z = -7..-5).
         for (int x = -2; x <= 2; x++) {
             for (int z = -7; z <= -5; z++) {
                 int h = 3 - Math.abs(x) - (z + 7) / 2;
@@ -232,7 +235,6 @@ public final class OasisTemplate {
                 }
             }
         }
-        // Waterfall channel pouring into the pond.
         set(b, 0, 2, -6, "water");
         set(b, 0, 1, -5, "water");
         set(b, 0, 0, -5, "water");
@@ -240,12 +242,13 @@ public final class OasisTemplate {
         set(b, -1, 3, -6, "flowering_azalea");
         set(b, 1, 2, -6, "lantern");
 
-        // Cozy wooden tea gazebo on the southeast bank (x = 4..7, z = 2..5).
+        // Cozy wooden tea gazebo with a sloped pagoda roof (x = 4..7, z = 2..5) — interior clear for chest!
         for (int x = 4; x <= 7; x++) {
             for (int z = 2; z <= 5; z++) {
                 set(b, x, -1, z, "spruce_planks");
                 set(b, x, 0, z, (x >= 5 && x <= 6 && z >= 3 && z <= 4) ? "yellow_carpet" : "air");
-                set(b, x, 4, z, (x == 4 || x == 7 || z == 2 || z == 5) ? "spruce_slab[type=bottom]" : "spruce_planks");
+                set(b, x, 1, z, "air");
+                set(b, x, 2, z, "air");
             }
         }
         for (int x : new int[]{4, 7}) {
@@ -253,18 +256,32 @@ public final class OasisTemplate {
                 for (int y = 0; y <= 3; y++) set(b, x, y, z, "spruce_fence");
             }
         }
-        set(b, 5, 5, 3, "spruce_slab[type=bottom]");
-        set(b, 6, 5, 3, "spruce_slab[type=bottom]");
-        set(b, 5, 5, 4, "spruce_slab[type=bottom]");
-        set(b, 6, 5, 4, "spruce_slab[type=bottom]");
-        set(b, 5, 3, 3, "lantern[hanging=true]");
-        set(b, 6, 0, 3, "oak_slab[type=bottom]");
-        set(b, 6, 1, 3, "potted_azalea_bush");
+        // Sloped pagoda eaves at y = 4 using directional spruce stairs + slab corners.
+        set(b, 4, 4, 2, "spruce_slab[type=bottom]");
+        set(b, 7, 4, 2, "spruce_slab[type=bottom]");
+        set(b, 4, 4, 5, "spruce_slab[type=bottom]");
+        set(b, 7, 4, 5, "spruce_slab[type=bottom]");
+        for (int x = 5; x <= 6; x++) {
+            set(b, x, 4, 2, "spruce_stairs[facing=south]");
+            set(b, x, 4, 5, "spruce_stairs[facing=north]");
+        }
+        for (int z = 3; z <= 4; z++) {
+            set(b, 4, 4, z, "spruce_stairs[facing=east]");
+            set(b, 7, 4, z, "spruce_stairs[facing=west]");
+        }
+        // Peaked upper pagoda tier at y = 5 with glowing lantern finial.
+        for (int x = 5; x <= 6; x++) {
+            for (int z = 3; z <= 4; z++) {
+                set(b, x, 4, z, "spruce_planks");
+                set(b, x, 5, z, "spruce_slab[type=bottom]");
+            }
+        }
         set(b, 4, 0, 3, "spruce_stairs[facing=east]");
+        set(b, 4, 3, 4, "lantern[hanging=true]");
+        set(b, 7, 3, 3, "lantern[hanging=true]");
         set(b, 5, 0, 5, "barrel");
-        set(b, 5, 1, 5, "lantern");
+        set(b, 5, 1, 5, "potted_azalea_bush");
 
-        // Cherry blossom trees & flowering azalea trees encircling the spring.
         addCherryTree(b, -6, -3);
         addCherryTree(b, 6, -4);
         addAzaleaTree(b, -6, 4);
@@ -288,22 +305,20 @@ public final class OasisTemplate {
                     if (dist <= 3.2 && (x + z) % 5 == 0) set(b, x, 0, z, "lily_pad");
                 } else if (dist <= 7.2) {
                     set(b, x, -2, z, "stone_bricks");
-                    String floor = (x + z) % 3 == 0 ? "mossy_stone_bricks"
-                            : ((x - z) % 3 == 0 ? "calcite" : "moss_block");
+                    double patch = Math.sin(x * 0.55) + Math.cos(z * 0.55);
+                    String floor = patch > 0.45 ? "calcite" : (patch < -0.35 ? "moss_block" : "mossy_stone_bricks");
                     set(b, x, -1, z, floor);
                     if ((x * 5 + z * 3) % 11 == 0 && dist > 5.0) {
                         set(b, x, 0, z, (x + z) % 2 == 0 ? "fern" : "flowering_azalea");
                     }
                 } else {
                     set(b, x, -2, z, "stone");
-                    set(b, x, -1, z, (x + z) % 3 == 0 ? "cracked_stone_bricks" : "moss_block");
+                    set(b, x, -1, z, (Math.sin(x * 0.4 + z * 0.4) > 0.2) ? "cracked_stone_bricks" : "moss_block");
                 }
             }
         }
 
-        // Four ruined mossy stone-brick & calcite colonnade arches framing the spring.
         for (int side : new int[]{-1, 1}) {
-            // North & South ruined arches.
             for (int px : new int[]{-2, 2}) {
                 for (int y = 0; y <= 4; y++) {
                     String m = (y == 0) ? "chiseled_stone_bricks"
@@ -318,7 +333,6 @@ public final class OasisTemplate {
             set(b, -1, 6, side * 5, "mossy_stone_brick_slab[type=bottom]");
             set(b, 1, 6, side * 5, "moss_block");
 
-            // East & West broken sanctuary pillars.
             for (int pz : new int[]{-2, 2}) {
                 int top = (side * pz > 0) ? 4 : 2;
                 for (int y = 0; y <= top; y++) {
@@ -329,7 +343,6 @@ public final class OasisTemplate {
             }
         }
 
-        // Quiet traveler's resting bench & supplies by the south-west colonnade.
         set(b, -5, 0, 5, "spruce_stairs[facing=north]");
         set(b, -4, 0, 5, "spruce_stairs[facing=north]");
         set(b, -6, 0, 5, "barrel");
@@ -342,7 +355,7 @@ public final class OasisTemplate {
         return b;
     }
 
-    /** Variant 3: Кальцитовый горячий источник — terraced calcite & tuff steaming pools with spruce/bamboo accents. */
+    /** Variant 3: Кальцитовый горячий источник — organic concentric calcite/tuff travertine terraces, steaming pools. */
     private static Map<Cell, String> calciteHotSpringBlocks() {
         var b = new LinkedHashMap<Cell, String>();
         for (int x = -RADIUS; x <= RADIUS; x++) {
@@ -351,22 +364,26 @@ public final class OasisTemplate {
                 if (dist > RADIUS + 0.4) continue;
                 for (int y = 0; y <= HIGH; y++) set(b, x, y, z, "air");
                 set(b, x, -3, z, "tuff");
-                if (dist <= 5.2) {
-                    // Lower travertine warm pool (y = -1).
-                    boolean rim = dist > 4.2;
-                    if (rim) {
-                        set(b, x, -2, z, "tuff");
-                        set(b, x, -1, z, (x + z) % 2 == 0 ? "calcite" : "tuff");
-                    } else {
-                        set(b, x, -2, z, ((x * x + z * z) % 6 == 0) ? "sea_lantern" : "calcite");
-                        set(b, x, -1, z, "water");
-                    }
-                } else if (dist <= 7.8) {
+                double wave = Math.sin(x * 0.48 + 0.5) * Math.cos(z * 0.48 - 0.3);
+                double edgeJitter = dist + wave * 0.65;
+
+                if (edgeJitter <= 4.1) {
+                    // Lower glowing travertine hot pool (y = -1).
+                    set(b, x, -2, z, ((x * x + z * z) % 7 == 0) ? "sea_lantern" : "calcite");
+                    set(b, x, -1, z, "water");
+                } else if (edgeJitter <= 5.6) {
+                    // Smooth natural calcite travertine rim encircling the pool (no checkerboard!).
                     set(b, x, -2, z, "tuff");
-                    set(b, x, -1, z, (x + z) % 3 == 0 ? "calcite" : ((x - z) % 2 == 0 ? "tuff" : "moss_block"));
+                    set(b, x, -1, z, "calcite");
+                } else if (edgeJitter <= 8.2) {
+                    // Organic patches of tuff, moss, and gravel around the hot spring terrace.
+                    set(b, x, -2, z, "tuff");
+                    String terrace = wave > 0.25 ? "moss_block"
+                            : (wave < -0.25 ? "gravel" : "tuff");
+                    set(b, x, -1, z, terrace);
                 } else {
                     set(b, x, -2, z, "tuff");
-                    set(b, x, -1, z, (x + z) % 2 == 0 ? "sand" : "tuff");
+                    set(b, x, -1, z, wave > 0.0 ? "tuff" : "sand");
                 }
             }
         }
@@ -376,14 +393,14 @@ public final class OasisTemplate {
             for (int z = -5; z <= -1; z++) {
                 boolean border = Math.abs(x) == 3 || z == -5 || z == -1;
                 if (border) {
-                    set(b, x, 0, z, (x + z) % 2 == 0 ? "calcite" : "smooth_basalt");
+                    set(b, x, 0, z, "calcite");
                 } else {
                     set(b, x, -1, z, (x == 0 && z == -3) ? "sea_lantern" : "calcite");
                     set(b, x, 0, z, "water");
                 }
             }
         }
-        // Steam vents: hidden campfires tucked inside calcite steam chimneys right beside the pools!
+        // Steam vents: hidden campfires inside calcite steam chimneys beside the upper pool.
         for (int[] vent : new int[][]{{-3, -3}, {3, -3}, {0, -5}}) {
             set(b, vent[0], -1, vent[1], "tuff");
             set(b, vent[0], 0, vent[1], "campfire[lit=true,signal_fire=false,waterlogged=false]");
@@ -407,7 +424,6 @@ public final class OasisTemplate {
         set(b, 2, 0, 5, "barrel");
         set(b, 2, 1, 5, "lantern");
 
-        // Bamboo clusters & slender spruce accents around the hot spring.
         for (int[] stalk : new int[][]{{-6, -2}, {-6, -1}, {-5, -5}, {6, -2}, {6, -1}, {5, -5}}) {
             set(b, stalk[0], -1, stalk[1], "moss_block");
             for (int y = 0; y <= 4; y++) set(b, stalk[0], y, stalk[1], "bamboo");
@@ -417,17 +433,26 @@ public final class OasisTemplate {
         return b;
     }
 
+    /** Builds a 100% continuous curved palm trunk (orthogonal steps, never floating) with a full drooping leaf crown. */
     private static void addPalm(Map<Cell, String> b, int bx, int bz, int dx, int dz, int height) {
         set(b, bx, -1, bz, "moss_block");
         int tx = bx, tz = bz;
         for (int y = 0; y < height; y++) {
-            if (y == 2 || y == 5) {
+            if (y == 2 && dx != 0) {
+                set(b, tx, y, tz, "jungle_log");
                 tx += dx;
+            } else if (y == 4 && dz != 0) {
+                set(b, tx, y, tz, "jungle_log");
                 tz += dz;
+            } else if (y == 6 && dx != 0) {
+                set(b, tx, y, tz, "jungle_log");
+                tx += dx;
             }
             set(b, tx, y, tz, "jungle_log");
         }
+        // Full layered drooping palm crown centered directly on (tx, height, tz).
         set(b, tx, height, tz, "jungle_leaves[persistent=true]");
+        set(b, tx, height + 1, tz, "jungle_leaves[persistent=true]");
         for (int[] dir : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             set(b, tx + dir[0], height, tz + dir[1], "jungle_leaves[persistent=true]");
             set(b, tx + dir[0] * 2, height, tz + dir[1] * 2, "jungle_leaves[persistent=true]");
@@ -435,9 +460,13 @@ public final class OasisTemplate {
             set(b, tx + dir[0] * 3, height - 1, tz + dir[1] * 3, "jungle_leaves[persistent=true]");
         }
         for (int[] diag : new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) {
+            set(b, tx + diag[0], height, tz + diag[1], "jungle_leaves[persistent=true]");
             set(b, tx + diag[0], height - 1, tz + diag[1], "jungle_leaves[persistent=true]");
         }
-        set(b, tx + dx, height - 2, tz + dz, "lantern[hanging=true]");
+        int lx = tx + (dx != 0 ? dx : 1);
+        int lz = tz + dz;
+        set(b, lx, height - 1, lz, "jungle_leaves[persistent=true]");
+        set(b, lx, height - 2, lz, "lantern[hanging=true]");
     }
 
     private static void addAzaleaTree(Map<Cell, String> b, int bx, int bz) {

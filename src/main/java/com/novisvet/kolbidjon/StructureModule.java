@@ -686,7 +686,8 @@ public class StructureModule implements Listener {
 
         // Place upgraded Caravanserai Treasure Chest in the quiet NW market alcove
         Block chestBlock = w.getBlockAt(bx - 5, by, bz - 6);
-        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=south,type=single,waterlogged=false]"), false);
+        chestBlock.setBlockData(safeBlockData("chest[facing=south,type=single,waterlogged=false]"), false);
+        w.getBlockAt(bx - 5, by + 1, bz - 6).setType(Material.AIR, false);
         if (chestBlock.getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "caravanserai");
         }
@@ -824,7 +825,8 @@ public class StructureModule implements Listener {
 
         // Place upgraded Chapel Sanctuary Treasure Chest in the NW sacristy nook (preserving bookshelf at -5,0,-5)
         Block chestBlock = world.getBlockAt(x - 4, y, z - 5);
-        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=south,type=single,waterlogged=false]"), false);
+        chestBlock.setBlockData(safeBlockData("chest[facing=south,type=single,waterlogged=false]"), false);
+        world.getBlockAt(x - 4, y + 1, z - 5).setType(Material.AIR, false);
         if (chestBlock.getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "chapel");
         }
@@ -1198,7 +1200,7 @@ public class StructureModule implements Listener {
             }
         }
         // Front gable peak lantern
-        setCell(b, 0, 5, 6, "chain");
+        setCell(b, 0, 5, 6, "iron_bars");
         setCell(b, 0, 4, 6, "lantern[hanging=true]");
 
         // Twin Lava Forge Hearth & Tall Smoking Stone Chimney on West Porch (x = -4..-2, z = 1..4, fireproof)
@@ -1244,8 +1246,8 @@ public class StructureModule implements Listener {
         // Open-air Smithing Porch Workstations & Ore/Coal Piles
         setCell(b, 0, 0, 3, "anvil[facing=north]");
         setCell(b, -1, 0, 3, "water_cauldron[level=3]");
-        setCell(b, 0, 5, 3, "chain");
-        setCell(b, 0, 4, 3, "chain");
+        setCell(b, 0, 5, 3, "iron_bars");
+        setCell(b, 0, 4, 3, "iron_bars");
         setCell(b, 0, 3, 3, "lantern[hanging=true]");
         setCell(b, 3, 0, 2, "blast_furnace[facing=west]");
         setCell(b, 3, 0, 3, "blast_furnace[facing=west]");
@@ -1278,8 +1280,8 @@ public class StructureModule implements Listener {
         }
         setCell(b, -2, 2, -4, "red_wall_banner[facing=south]");
         setCell(b, 2, 2, -4, "red_wall_banner[facing=south]");
-        setCell(b, 0, 5, -2, "chain");
-        setCell(b, 0, 4, -2, "chain");
+        setCell(b, 0, 5, -2, "iron_bars");
+        setCell(b, 0, 4, -2, "iron_bars");
         setCell(b, 0, 3, -2, "lantern[hanging=true]");
 
         return b;
@@ -1345,7 +1347,9 @@ public class StructureModule implements Listener {
 
         int x = center.getBlockX(), y = center.getBlockY(), z = center.getBlockZ();
         Block chestBlock = w.getBlockAt(x + chestDx, y, z + chestDz);
-        chestBlock.setBlockData(Bukkit.createBlockData("minecraft:chest[facing=" + chestFacing + ",type=single,waterlogged=false]"), false);
+        chestBlock.setBlockData(safeBlockData("chest[facing=" + chestFacing + ",type=single,waterlogged=false]"), false);
+        // Always ensure space directly above chest is clear so it opens cleanly and has no lantern/pot on top
+        w.getBlockAt(x + chestDx, y + 1, z + chestDz).setType(Material.AIR, false);
         if (chestBlock.getState() instanceof Chest chest) {
             fillThemedLootChest(chest, "oasis");
         }
@@ -1557,6 +1561,15 @@ public class StructureModule implements Listener {
     // Layout Placement & Solid Terrain Foundation Skirt
     // -------------------------------------------------------------------------
 
+    private org.bukkit.block.data.BlockData safeBlockData(String blockKey) {
+        try {
+            return Bukkit.createBlockData("minecraft:" + blockKey);
+        } catch (IllegalArgumentException ex) {
+            plugin.getLogger().warning("StructureModule fallback for unknown block data 'minecraft:" + blockKey + "': " + ex.getMessage());
+            return Material.AIR.createBlockData();
+        }
+    }
+
     private boolean tooCloseToLandmark(Location center) {
         return isTooCloseToAnyOther(center, 32);
     }
@@ -1590,7 +1603,7 @@ public class StructureModule implements Listener {
                 return false;
             }
             String blockKey = entry.getValue();
-            palette.computeIfAbsent(blockKey, key -> Bukkit.createBlockData("minecraft:" + key));
+            palette.computeIfAbsent(blockKey, this::safeBlockData);
             if (!"air".equals(blockKey)) {
                 long colKey = (((long) c.x()) << 32) ^ (c.z() & 0xffffffffL);
                 lowestSolidY.merge(colKey, c.y(), Math::min);

@@ -34,7 +34,7 @@ final class ChapelLayout {
         // Foundation, checkered calcite/diorite cathedral floor, and luminous calcite side walls.
         for (int x = -WIDTH_RADIUS; x <= WIDTH_RADIUS; x++) {
             for (int z = -DEPTH_RADIUS; z <= DEPTH_RADIUS; z++) {
-                for (int y = LOW; y <= 11; y++) {
+                for (int y = LOW; y <= HIGH; y++) {
                     set(b, x, y, z, y < 0 ? "stone_bricks" : "air");
                 }
                 if (Math.abs(x) <= 1 && z >= -6 && z <= 8) {
@@ -45,14 +45,15 @@ final class ChapelLayout {
                     set(b, x, -1, z, (x + z) % 2 == 0 ? "stone_bricks" : "polished_diorite");
                 }
 
-                // Side walls (x = +-6, z = -7..4) with tall stained-glass lancets & quartz pilasters.
+                // Side walls (x = +-6, z = -7..4) with properly connected stained-glass lancets & quartz pilasters.
                 if (Math.abs(x) == 6 && z >= -7 && z <= 4) {
                     for (int y = 0; y <= 5; y++) {
                         boolean window = (z == -5 || z == -2 || z == 1) && y >= 1 && y <= 4;
                         boolean pilaster = (z == -7 || z == -4 || z == -1 || z == 2 || z == 4);
                         if (window) {
-                            String pane = (y == 4) ? "white_stained_glass_pane"
-                                    : (x < 0 ? "light_blue_stained_glass_pane" : "yellow_stained_glass_pane");
+                            String pane = (y == 4) ? "white_stained_glass_pane[north=true,south=true]"
+                                    : (x < 0 ? "light_blue_stained_glass_pane[north=true,south=true]"
+                                            : "yellow_stained_glass_pane[north=true,south=true]");
                             set(b, x, y, z, pane);
                         } else if (pilaster && y >= 1 && y <= 4) {
                             set(b, x, y, z, "quartz_pillar");
@@ -64,30 +65,36 @@ final class ChapelLayout {
             }
         }
 
-        // Front facade (z = 4) and rear apse wall (z = -7) with grand stained-glass rose window.
+        // Solid triangular front (z = 4) and rear (z = -7) calcite gables up to the flush pitched roof.
         for (int x = -6; x <= 6; x++) {
-            for (int y = 0; y <= 6; y++) {
+            int roofY = 12 - Math.abs(x);
+            for (int y = 0; y < roofY; y++) {
+                // Front wall at z = 4 (leave doorway x = -1..1, y = 0..2 open).
                 boolean frontDoor = Math.abs(x) <= 1 && y < 3;
                 if (!frontDoor) {
-                    boolean frontLancet = x == 0 && (y == 4 || y == 5);
-                    if (frontLancet) {
-                        set(b, x, y, 4, y == 5 ? "white_stained_glass_pane" : "yellow_stained_glass_pane");
+                    if (x == 0 && (y == 4 || y == 5)) {
+                        set(b, x, y, 4, (y == 5 ? "white_stained_glass_pane" : "yellow_stained_glass_pane")
+                                + "[east=true,west=true]");
                     } else if (Math.abs(x) == 2 && y >= 1 && y <= 4) {
                         set(b, x, y, 4, "quartz_pillar");
                     } else if (y <= 5) {
                         set(b, x, y, 4, calciteWall(x, y, 4));
+                    } else {
+                        set(b, x, y, 4, "calcite");
                     }
                 }
-                // Rear apse rose window at z = -7 centered on (0, 4, -7).
+                // Rear apse wall at z = -7 with connected stained-glass rose window centered at (0, 4, -7).
                 int roseDist = Math.abs(x) + Math.abs(y - 4);
                 if (y >= 2 && y <= 6 && roseDist <= 2) {
-                    String pane = (x == 0 && y == 4) ? "yellow_stained_glass_pane"
+                    String color = (x == 0 && y == 4) ? "yellow_stained_glass_pane"
                             : (roseDist == 1 ? "light_blue_stained_glass_pane" : "white_stained_glass_pane");
-                    set(b, x, y, -7, pane);
+                    set(b, x, y, -7, color + "[east=true,west=true]");
                 } else if (Math.abs(x) == 3 && y >= 1 && y <= 4) {
                     set(b, x, y, -7, "quartz_pillar");
                 } else if (y <= 5) {
                     set(b, x, y, -7, calciteWall(x, y, -7));
+                } else {
+                    set(b, x, y, -7, "calcite");
                 }
             }
         }
@@ -95,34 +102,35 @@ final class ChapelLayout {
         set(b, -1, 3, 4, "smooth_quartz_stairs[facing=west,half=top]");
         set(b, 1, 3, 4, "smooth_quartz_stairs[facing=east,half=top]");
 
-        // Tall vaulted deepslate-tile roof over the nave (z = -7..4) with calcite gables and ridge crest.
-        for (int z = -7; z <= 4; z++) {
+        // Flush pitched deepslate-tile roof sitting directly on y = 5 walls with 1-block overhang at z = -8 and z = 5.
+        for (int z = -8; z <= 5; z++) {
             for (int x = -6; x <= 6; x++) {
-                int y = 10 - (Math.abs(x) + 1) / 2;
+                int y = 12 - Math.abs(x);
+                // Keep bell tower bay (x = -2..2, z = 5) cleanly integrated with the tower walls.
+                if (z == 5 && Math.abs(x) <= 2) continue;
                 if (x == 0) {
-                    set(b, x, y, z, "deepslate_tiles");
-                    set(b, x, y + 1, z, "deepslate_tile_slab[type=bottom]");
-                } else if (Math.abs(x) == 6) {
-                    set(b, x, y, z, "deepslate_tile_stairs[facing=" + (x < 0 ? "east" : "west") + "]");
+                    set(b, x, y - 1, z, "deepslate_tiles");
+                    set(b, x, y, z, "deepslate_tile_slab[type=bottom]");
                 } else {
-                    set(b, x, y, z, "deepslate_tiles");
-                }
-                if (z == -7 || z == 4) {
-                    for (int cap = 6; cap < y; cap++) {
-                        set(b, x, cap, z, cap == 6 ? "smooth_quartz" : "calcite");
+                    String facing = x < 0 ? "east" : "west";
+                    set(b, x, y, z, "deepslate_tile_stairs[facing=" + facing + "]");
+                    // Solid backing beneath interior roof slopes prevents any diagonal light leaks.
+                    if (z >= -7 && z <= 4 && Math.abs(x) <= 5) {
+                        set(b, x, y - 1, z, "deepslate_tiles");
                     }
                 }
             }
         }
 
-        // Oak pews, aisle lanterns, and slender calcite & quartz bell-tower pillars.
+        // Oak pews facing NORTH toward the altar (backrest on south = facing=south), wall lantern brackets, and tower pillars.
         for (int side : new int[]{-1, 1}) {
             for (int z : new int[]{-2, 0, 2}) {
-                set(b, side * 2, 0, z, "oak_stairs[facing=north]");
-                set(b, side * 3, 0, z, "oak_stairs[facing=north]");
+                set(b, side * 2, 0, z, "oak_stairs[facing=south]");
+                set(b, side * 3, 0, z, "oak_stairs[facing=south]");
             }
             for (int z : new int[]{-5, -2, 1}) {
-                set(b, side * 5, 4, z, "smooth_quartz");
+                String attach = side < 0 ? "west=true" : "east=true";
+                set(b, side * 5, 4, z, "oak_fence[" + attach + "]");
                 set(b, side * 5, 3, z, "lantern[hanging=true]");
             }
             // Bell tower corner pillars at z = 5 and z = 7.
@@ -147,14 +155,15 @@ final class ChapelLayout {
             set(b, x, 5, 8, "deepslate_tile_slab[type=bottom]");
         }
 
-        // Hanging nave chandeliers suspended from the vaulted ridge.
+        // Hanging nave chandeliers suspended cleanly from the vaulted ridge (y = 11).
         for (int z : new int[]{-3, 0, 3}) {
+            set(b, 0, 10, z, "iron_bars");
             set(b, 0, 9, z, "iron_bars");
             set(b, 0, 8, z, "iron_bars");
             set(b, 0, 7, z, "lantern[hanging=true]");
         }
 
-        // Open belfry (z = 5..7) with hanging bell (0,9,6) supported by deepslate_tiles (0,10,6) & spire cross.
+        // Open belfry (z = 5..7) with real hanging bell (0,9,6) supported by deepslate_tiles (0,10,6) & connected spire.
         for (int x = -2; x <= 2; x++) {
             for (int z = 5; z <= 7; z++) {
                 set(b, x, 6, z, Math.abs(x) == 2 ? "chiseled_stone_bricks" : "smooth_quartz");
@@ -173,13 +182,11 @@ final class ChapelLayout {
         }
         set(b, 0, 9, 6, "bell[attachment=ceiling,facing=north,powered=false]");
         set(b, 0, 12, 6, "gold_block");
-        set(b, 0, 13, 6, "iron_bars");
-        set(b, 0, 14, 6, "iron_bars");
-        set(b, -1, 14, 6, "iron_bars");
-        set(b, 1, 14, 6, "iron_bars");
-        set(b, 0, 15, 6, "iron_bars");
+        set(b, 0, 13, 6, "deepslate_tile_wall");
+        set(b, 0, 14, 6, "gold_block");
+        set(b, 0, 15, 6, "lightning_rod[facing=up]");
 
-        // Crimson & gold carpet runner, elevated calcite-and-gold altar, lectern, archive, and sacred bells.
+        // Uninterrupted crimson & gold carpet runner from entrance portico to the elevated altar.
         for (int z = -3; z <= 8; z++) set(b, 0, 0, z, "red_carpet");
         set(b, -1, 0, -3, "yellow_carpet");
         set(b, 1, 0, -3, "yellow_carpet");
@@ -210,9 +217,7 @@ final class ChapelLayout {
         set(b, -5, 0, -5, "chiseled_bookshelf[facing=south]");
         set(b, -5, 1, -5, "potted_azure_bluet");
 
-        for (Cell bell : List.of(WEST_BELL, EAST_BELL, TOWER_BELL)) {
-            set(b, bell.x(), bell.y(), bell.z(), "bell[attachment=floor,facing=north,powered=false]");
-        }
+        // Floor inlay medallions marking the historical bell acoustic spots (without cluttering the floor with bells).
         set(b, -4, -1, 0, "blue_glazed_terracotta[facing=south]");
         set(b, 4, -1, 0, "orange_glazed_terracotta[facing=south]");
         set(b, 0, -1, 5, "chiseled_stone_bricks");
