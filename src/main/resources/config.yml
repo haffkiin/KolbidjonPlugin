@@ -119,3 +119,17 @@ cooldowns:
     halal_food_iman: 90
     easter_kulich: 30
     christian_bible: 300
+
+structures:
+  # Минимальная дистанция между любыми постройками плагина и одинаковыми постройками (в блоках).
+  min-distance-any: 240
+  min-distance-same: 520
+  # Шанс генерации (1 к N новых чанков подходящего биома).
+  chance-caravanserai: 150
+  chance-chapel: 160
+  chance-shrine: 175
+  chance-observatory: 180
+  chance-forge: 165
+  chance-oasis: 170
+  # Множитель количества изумрудов и ресурсов в сундуках построек (0.25 .. 3.0).
+  loot-multiplier: 1.0

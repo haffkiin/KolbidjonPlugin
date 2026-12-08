@@ -396,6 +396,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("cooldowns.items.halal_food_iman", 90.0);
         getConfig().addDefault("cooldowns.items.easter_kulich", 30.0);
         getConfig().addDefault("cooldowns.items.christian_bible", 300.0);
+        getConfig().addDefault("structures.min-distance-any", 240);
+        getConfig().addDefault("structures.min-distance-same", 520);
+        getConfig().addDefault("structures.chance-caravanserai", 150);
+        getConfig().addDefault("structures.chance-chapel", 160);
+        getConfig().addDefault("structures.chance-shrine", 175);
+        getConfig().addDefault("structures.chance-observatory", 180);
+        getConfig().addDefault("structures.chance-forge", 165);
+        getConfig().addDefault("structures.chance-oasis", 170);
+        getConfig().addDefault("structures.loot-multiplier", 1.0);
         getConfig().options().copyDefaults(true);
         saveConfig();
     }

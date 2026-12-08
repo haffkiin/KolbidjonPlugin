@@ -290,44 +290,53 @@ public class StructureModule implements Listener {
         String biome = biomeKey(w, cx, y, cz);
         Location center = new Location(w, cx, y + 1, cz);
 
-        // 1 in 75 new chunks: Kolbidjon Caravanserai
-        if (CARAVANSERAI_BIOMES.contains(biome) && random.nextInt(75) == 0) {
-            if (!isTooClose(center, tentLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+        int minDistAny = Math.max(32, plugin.getConfig().getInt("structures.min-distance-any", 240));
+        int minDistSame = Math.max(minDistAny, plugin.getConfig().getInt("structures.min-distance-same", 520));
+        int chanceCaravan = Math.max(1, plugin.getConfig().getInt("structures.chance-caravanserai", 150));
+        int chanceChapel = Math.max(1, plugin.getConfig().getInt("structures.chance-chapel", 160));
+        int chanceShrine = Math.max(1, plugin.getConfig().getInt("structures.chance-shrine", 175));
+        int chanceObservatory = Math.max(1, plugin.getConfig().getInt("structures.chance-observatory", 180));
+        int chanceForge = Math.max(1, plugin.getConfig().getInt("structures.chance-forge", 165));
+        int chanceOasis = Math.max(1, plugin.getConfig().getInt("structures.chance-oasis", 170));
+
+        // 1 in chanceCaravan new chunks: Kolbidjon Caravanserai
+        if (CARAVANSERAI_BIOMES.contains(biome) && random.nextInt(chanceCaravan) == 0) {
+            if (!isTooClose(center, tentLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 if (buildKolbidjonTent(center, false)) return;
             }
         }
 
-        // 1 in 80 new chunks: Father Seraphim Chapel
-        if (CHAPEL_BIOMES.contains(biome) && random.nextInt(80) == 0) {
-            if (!isTooClose(center, chapelLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+        // 1 in chanceChapel new chunks: Father Seraphim Chapel
+        if (CHAPEL_BIOMES.contains(biome) && random.nextInt(chanceChapel) == 0) {
+            if (!isTooClose(center, chapelLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 if (buildPriestChapel(center, false)) return;
             }
         }
 
-        // 1 in 85 new chunks: Apostate Dark Shrine
-        if (SHRINE_BIOMES.contains(biome) && random.nextInt(85) == 0) {
-            if (!isTooClose(center, shrineLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+        // 1 in chanceShrine new chunks: Apostate Dark Shrine
+        if (SHRINE_BIOMES.contains(biome) && random.nextInt(chanceShrine) == 0) {
+            if (!isTooClose(center, shrineLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 if (buildApostateShrine(center, false)) return;
             }
         }
 
-        // 1 in 85 new chunks: Ancient Observatory
-        if (OBSERVATORY_BIOMES.contains(biome) && random.nextInt(85) == 0) {
-            if (!isTooClose(center, observatoryLocations, 300) && !isTooCloseToAnyOther(center, 110)) {
+        // 1 in chanceObservatory new chunks: Ancient Observatory
+        if (OBSERVATORY_BIOMES.contains(biome) && random.nextInt(chanceObservatory) == 0) {
+            if (!isTooClose(center, observatoryLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 if (buildObservatory(center, false)) return;
             }
         }
 
-        // 1 in 80 new chunks: Traveler's Forge
-        if (FORGE_BIOMES.contains(biome) && random.nextInt(80) == 0) {
-            if (!isTooClose(center, forgeLocations, 280) && !isTooCloseToAnyOther(center, 110)) {
+        // 1 in chanceForge new chunks: Traveler's Forge
+        if (FORGE_BIOMES.contains(biome) && random.nextInt(chanceForge) == 0) {
+            if (!isTooClose(center, forgeLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 if (buildForge(center, false)) return;
             }
         }
 
-        // 1 in 95 new chunks: Blooming Oasis
-        if (OASIS_BIOMES.contains(biome) && random.nextInt(95) == 0) {
-            if (!isTooClose(center, oasisLocations, 320) && !isTooCloseToAnyOther(center, 110)) {
+        // 1 in chanceOasis new chunks: Blooming Oasis
+        if (OASIS_BIOMES.contains(biome) && random.nextInt(chanceOasis) == 0) {
+            if (!isTooClose(center, oasisLocations, minDistSame) && !isTooCloseToAnyOther(center, minDistAny)) {
                 buildOasis(center, false);
             }
         }
@@ -1364,15 +1373,22 @@ public class StructureModule implements Listener {
     }
 
     // -------------------------------------------------------------------------
-    // Upgraded "Имбовый" Themed Loot Chests
+    // 2-Tier Survival-Balanced Themed Loot Chests
     // -------------------------------------------------------------------------
+
+    private int scaleLootAmount(int base, double multiplier) {
+        return Math.max(1, (int) Math.round(base * multiplier));
+    }
 
     private void fillThemedLootChest(Chest chest, String theme) {
         Inventory inv = chest.getInventory();
         inv.clear();
         List<ItemStack> loot = new ArrayList<>();
 
-        // 1-2 guaranteed custom Kolbidjon v3 items
+        double lootMult = Math.max(0.25, Math.min(3.0, plugin.getConfig().getDouble("structures.loot-multiplier", 1.0)));
+        boolean isRareTier = "forge".equals(theme) || "shrine".equals(theme) || "observatory".equals(theme);
+
+        // Themed custom Kolbidjon v3 items
         String[] customPool = switch (theme) {
             case "caravanserai" -> new String[]{
                     "halal_shawarma", "sacred_plov", "dates", "traveler_coat",
@@ -1399,18 +1415,24 @@ public class StructureModule implements Listener {
         KolbidjonItemsModule itemsMod = plugin.getItemsModule();
         if (itemsMod != null) {
             if ("forge".equals(theme)) {
-                if (random.nextInt(100) < 25) {
+                // Rare Tier: always 1 custom item, 60% chance for a 2nd; iblis_dagger is 10% rare drop
+                List<String> shuffled = new ArrayList<>(List.of(customPool));
+                Collections.shuffle(shuffled, random);
+                ItemStack first = itemsMod.createByModelId(shuffled.get(0));
+                if (first != null) loot.add(first);
+                if (random.nextInt(100) < 10) {
                     ItemStack dagger = itemsMod.createByModelId("iblis_dagger");
                     if (dagger != null) loot.add(dagger);
+                } else if (shuffled.size() > 1 && random.nextInt(100) < 60) {
+                    ItemStack second = itemsMod.createByModelId(shuffled.get(1));
+                    if (second != null) loot.add(second);
                 }
-                String pick = customPool[random.nextInt(customPool.length)];
-                ItemStack custom = itemsMod.createByModelId(pick);
-                if (custom != null) loot.add(custom);
                 loot.add(createEnchantedForgeGear());
             } else {
                 List<String> shuffled = new ArrayList<>(List.of(customPool));
                 Collections.shuffle(shuffled, random);
-                int count = 1 + (random.nextInt(100) < 75 ? 1 : 0); // mostly 2, always at least 1
+                int secondChance = isRareTier ? 60 : 35;
+                int count = 1 + (random.nextInt(100) < secondChance ? 1 : 0);
                 for (int i = 0; i < Math.min(count, shuffled.size()); i++) {
                     ItemStack custom = itemsMod.createByModelId(shuffled.get(i));
                     if (custom != null) loot.add(custom);
@@ -1418,48 +1440,72 @@ public class StructureModule implements Listener {
             }
         }
 
-        // Exciting survival loot: Emeralds (8-24), Diamonds (1-4)
-        loot.add(new ItemStack(Material.EMERALD, 8 + random.nextInt(17)));
-        loot.add(new ItemStack(Material.DIAMOND, 1 + random.nextInt(4)));
-
-        // High-tier Enchanted Book (1-2)
-        loot.add(createHighTierEnchantedBook());
-        if (random.nextInt(100) < 40) {
-            loot.add(createHighTierEnchantedBook());
+        if (isRareTier) {
+            // Tier 2 — Rare (forge, shrine, observatory)
+            loot.add(new ItemStack(Material.EMERALD, scaleLootAmount(6 + random.nextInt(9), lootMult)));
+            if (random.nextInt(100) < 60) {
+                loot.add(new ItemStack(Material.DIAMOND, 1 + random.nextInt(2)));
+            }
+            if (random.nextInt(100) < 50) {
+                loot.add(new ItemStack(Material.GOLDEN_APPLE, 1));
+            }
+            if (random.nextInt(100) < 55) {
+                loot.add(createHighTierEnchantedBook());
+            }
+            if (random.nextInt(100) < 35) {
+                loot.add(random.nextBoolean()
+                        ? new ItemStack(Material.NAME_TAG, 1)
+                        : new ItemStack(SMITHING_TEMPLATES[random.nextInt(SMITHING_TEMPLATES.length)], 1));
+            }
+            if ("observatory".equals(theme) && random.nextInt(100) < 50) {
+                loot.add(new ItemStack(Material.SPYGLASS, 1));
+            }
+            // Rare Jackpot: 5% chance for 1 Netherite Scrap in Observatory / Forge
+            if (("observatory".equals(theme) || "forge".equals(theme)) && random.nextInt(100) < 5) {
+                loot.add(new ItemStack(Material.NETHERITE_SCRAP, 1));
+            }
+        } else {
+            // Tier 1 — Wayfarer (oasis, caravanserai, chapel)
+            loot.add(new ItemStack(Material.EMERALD, scaleLootAmount(3 + random.nextInt(6), lootMult)));
+            if (random.nextInt(100) < 25) {
+                loot.add(new ItemStack(Material.DIAMOND, 1));
+            }
+            if (random.nextInt(100) < 35) {
+                loot.add(new ItemStack(Material.GOLDEN_APPLE, 1));
+            }
+            if (random.nextInt(100) < 30) {
+                loot.add(createModerateEnchantedBook());
+            }
+            if (random.nextInt(100) < 30) {
+                loot.add(random.nextBoolean()
+                        ? new ItemStack(Material.NAME_TAG, 1)
+                        : new ItemStack(SMITHING_TEMPLATES[random.nextInt(SMITHING_TEMPLATES.length)], 1));
+            }
         }
 
-        // Golden Apples (1-3)
-        loot.add(new ItemStack(Material.GOLDEN_APPLE, 1 + random.nextInt(3)));
-
-        // Exploration & utility treasures
-        if (random.nextInt(100) < 60) {
-            loot.add(new ItemStack(Material.NAME_TAG, 1));
-        }
-        if ("observatory".equals(theme) || random.nextInt(100) < 55) {
-            loot.add(new ItemStack(Material.SPYGLASS, 1));
-        }
-        if (random.nextInt(100) < 55) {
-            loot.add(new ItemStack(SMITHING_TEMPLATES[random.nextInt(SMITHING_TEMPLATES.length)], 1));
-        }
-
-        // Rare Netherite Scrap (15% chance in Observatory / Forge)
-        if (("observatory".equals(theme) || "forge".equals(theme)) && random.nextInt(100) < 15) {
-            loot.add(new ItemStack(Material.NETHERITE_SCRAP, 1));
-        }
-
-        // Thematic bonus supplies
+        // Thematic bonus supplies (gently scaled by loot-multiplier)
         switch (theme) {
             case "observatory" -> {
-                loot.add(new ItemStack(Material.AMETHYST_SHARD, 4 + random.nextInt(6)));
-                loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, 4 + random.nextInt(6)));
+                loot.add(new ItemStack(Material.AMETHYST_SHARD, scaleLootAmount(3 + random.nextInt(4), lootMult)));
+                loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, scaleLootAmount(3 + random.nextInt(4), lootMult)));
             }
             case "forge" -> {
-                loot.add(new ItemStack(Material.IRON_INGOT, 6 + random.nextInt(9)));
-                loot.add(new ItemStack(Material.GOLD_INGOT, 3 + random.nextInt(5)));
+                loot.add(new ItemStack(Material.IRON_INGOT, scaleLootAmount(4 + random.nextInt(5), lootMult)));
+                loot.add(new ItemStack(Material.GOLD_INGOT, scaleLootAmount(2 + random.nextInt(4), lootMult)));
             }
-            case "caravanserai", "oasis" -> loot.add(new ItemStack(Material.GOLD_INGOT, 3 + random.nextInt(5)));
-            case "chapel" -> loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, 3 + random.nextInt(5)));
-            case "shrine" -> loot.add(new ItemStack(Material.CRYING_OBSIDIAN, 2 + random.nextInt(3)));
+            case "caravanserai", "oasis" -> {
+                loot.add(new ItemStack(random.nextBoolean() ? Material.GOLD_INGOT : Material.IRON_INGOT,
+                        scaleLootAmount(3 + random.nextInt(4), lootMult)));
+                loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, scaleLootAmount(2 + random.nextInt(3), lootMult)));
+            }
+            case "chapel" -> {
+                loot.add(new ItemStack(Material.GOLD_INGOT, scaleLootAmount(3 + random.nextInt(4), lootMult)));
+                loot.add(new ItemStack(Material.EXPERIENCE_BOTTLE, scaleLootAmount(2 + random.nextInt(3), lootMult)));
+            }
+            case "shrine" -> {
+                loot.add(new ItemStack(Material.CRYING_OBSIDIAN, scaleLootAmount(2 + random.nextInt(3), lootMult)));
+                loot.add(new ItemStack(Material.GOLD_INGOT, scaleLootAmount(2 + random.nextInt(3), lootMult)));
+            }
             default -> {}
         }
 
@@ -1470,6 +1516,23 @@ public class StructureModule implements Listener {
         for (int i = 0; i < Math.min(loot.size(), slots.size()); i++) {
             inv.setItem(slots.get(i), loot.get(i));
         }
+    }
+
+    private ItemStack createModerateEnchantedBook() {
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+        if (book.getItemMeta() instanceof EnchantmentStorageMeta meta) {
+            int roll = random.nextInt(6);
+            switch (roll) {
+                case 0 -> meta.addStoredEnchant(Enchantment.UNBREAKING, 2, true);
+                case 1 -> meta.addStoredEnchant(Enchantment.EFFICIENCY, 3, true);
+                case 2 -> meta.addStoredEnchant(Enchantment.PROTECTION, 2 + random.nextInt(2), true);
+                case 3 -> meta.addStoredEnchant(Enchantment.SHARPNESS, 2 + random.nextInt(2), true);
+                case 4 -> meta.addStoredEnchant(Enchantment.FORTUNE, 2, true);
+                default -> meta.addStoredEnchant(Enchantment.LOOTING, 2, true);
+            }
+            book.setItemMeta(meta);
+        }
+        return book;
     }
 
     private ItemStack createHighTierEnchantedBook() {
@@ -1490,7 +1553,7 @@ public class StructureModule implements Listener {
     }
 
     private ItemStack createEnchantedForgeGear() {
-        boolean diamond = random.nextInt(100) < 55;
+        boolean diamond = random.nextInt(100) < 20;
         int type = random.nextInt(3);
         Material mat = switch (type) {
             case 0 -> diamond ? Material.DIAMOND_SWORD : Material.IRON_SWORD;
@@ -1501,14 +1564,14 @@ public class StructureModule implements Listener {
         ItemMeta meta = gear.getItemMeta();
         if (meta != null) {
             if (type == 0) {
-                meta.addEnchant(Enchantment.SHARPNESS, diamond ? 3 : 4, true);
-                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                meta.addEnchant(Enchantment.SHARPNESS, diamond ? 2 : 3, true);
+                meta.addEnchant(Enchantment.UNBREAKING, 2 + random.nextInt(2), true);
             } else if (type == 1) {
-                meta.addEnchant(Enchantment.EFFICIENCY, 4, true);
-                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                meta.addEnchant(Enchantment.EFFICIENCY, 3 + random.nextInt(2), true);
+                meta.addEnchant(Enchantment.UNBREAKING, 2 + random.nextInt(2), true);
             } else {
-                meta.addEnchant(Enchantment.PROTECTION, diamond ? 3 : 4, true);
-                meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                meta.addEnchant(Enchantment.PROTECTION, diamond ? 2 : 3, true);
+                meta.addEnchant(Enchantment.UNBREAKING, 2 + random.nextInt(2), true);
             }
             gear.setItemMeta(meta);
         }
