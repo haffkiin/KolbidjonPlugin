@@ -1104,6 +1104,10 @@ public class StructureModule implements Listener {
             stand.getEquipment().setChestplate(new ItemStack(Material.IRON_CHESTPLATE));
             stand.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
         }
+        for (org.bukkit.inventory.EquipmentSlot slot : org.bukkit.inventory.EquipmentSlot.values()) {
+            stand.addEquipmentLock(slot, ArmorStand.LockType.REMOVING_OR_CHANGING);
+            stand.addEquipmentLock(slot, ArmorStand.LockType.ADDING_OR_CHANGING);
+        }
 
         forgeLocations.add(new WorldPoint(w.getName(), x, y, z));
         saveLocations("forges", forgeLocations);

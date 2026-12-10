@@ -162,6 +162,9 @@ public class SmartMobAiModule implements Listener {
 
         Block feet = target.getLocation().getBlock();
         if (feet.getType() != Material.AIR) return;
+        if (plugin.getSultanateModule() != null && plugin.getSultanateModule().findCityAtChunk(feet.getChunk()) != null) {
+            return;
+        }
 
         Location webLoc = feet.getLocation();
         feet.setType(Material.COBWEB, false);

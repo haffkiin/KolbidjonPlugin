@@ -163,6 +163,19 @@ public class ClimateArmorModule implements Listener {
         return false;
     }
 
+    public static int capColdForShelter(int cold, boolean sheltered) {
+        int clamped = Math.max(0, Math.min(100, cold));
+        return sheltered ? Math.min(40, clamped) : clamped;
+    }
+
+    public static boolean isWarmFoodTag(String specialTag) {
+        if (specialTag == null) return false;
+        return switch (specialTag) {
+            case "sacred_plov", "halal_shawarma", "easter_kulich" -> true;
+            default -> false;
+        };
+    }
+
     private void startTickTask() {
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : Bukkit.getOnlinePlayers()) {
@@ -180,7 +193,8 @@ public class ClimateArmorModule implements Listener {
                         Vector vel = player.getVelocity();
                         player.setVelocity(vel.setY(Math.min(vel.getY(), -0.08)));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 0, true, false));
-                        player.sendActionBar("§9⚓ Тяжёлая броня («Джаггернаут») тянет ко дну! Сними броню или надень кольчугу/плавки.");
+                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
+                                "§9⚓ Тяжёлая броня («Джаггернаут») тянет ко дну! Сними броню или надень кольчугу/плавки.");
                     } else if (hasSwimTrunks && weight <= 1) {
                         player.addPotionEffect(new PotionEffect(PotionEffectType.DOLPHINS_GRACE, 45, 0, true, false));
                     }
@@ -225,7 +239,8 @@ public class ClimateArmorModule implements Listener {
                     if (heat >= 60) {
                         player.addPotionEffect(new PotionEffect(PotionEffectType.MINING_FATIGUE, 50, 0, true, false));
                         player.setExhaustion(player.getExhaustion() + 0.35f);
-                        player.sendActionBar("§6☀ Перегрев в тяжёлой броне (" + heat + "%)! Надень кольчугу, зайди в тень или выпей воды!");
+                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
+                                "§6☀ Перегрев в тяжёлой броне (" + heat + "%)! Надень кольчугу, зайди в тень или выпей воды!");
                     }
                     if (heat >= 100) {
                         player.damage(1.0);
@@ -247,12 +262,13 @@ public class ClimateArmorModule implements Listener {
                     if (sheltered) {
                         coldGain = Math.max(1, (int) Math.round(coldGain * shelterFactor));
                     }
-                    cold = Math.min(100, cold + coldGain);
+                    cold = capColdForShelter(cold + coldGain, sheltered);
                     coldLevel.put(player.getUniqueId(), cold);
                     if (cold >= 55) {
                         player.setFreezeTicks(Math.min(140, player.getFreezeTicks() + 25));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 45, 0, true, false));
-                        player.sendActionBar("§b❄ Холод (" + cold + "%)! Надень кожаную броню, зайди в дом или погрейся у костра/факела!");
+                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
+                                "§b❄ Холод (" + cold + "%)! Надень кожаную броню, зайди в дом или погрейся у костра/факела!");
                     }
                     if (cold >= 100 && player.getHealth() > 2.0) {
                         player.damage(1.0);
@@ -267,18 +283,20 @@ public class ClimateArmorModule implements Listener {
     @EventHandler
     public void onDrinkOrEatWarm(PlayerItemConsumeEvent event) {
         Player p = event.getPlayer();
-        if (event.getItem().getType() == Material.POTION && !"abyss_elixir".equals(plugin.getSpecialTag(event.getItem()))) {
+        String tag = plugin.getSpecialTag(event.getItem());
+        if (event.getItem().getType() == Material.POTION && !"abyss_elixir".equals(tag)) {
             int heat = heatLevel.getOrDefault(p.getUniqueId(), 0);
             if (heat > 0) {
                 heatLevel.put(p.getUniqueId(), Math.max(0, heat - 45));
-                p.sendActionBar("§b❄ Вода охладила тебя!");
+                ActionBarManager.send(p, ActionBarManager.PRIORITY_EVENT, 2500L, "§b❄ Вода охладила тебя!");
             }
         }
-        if (event.getItem().getType() == Material.RABBIT_STEW || event.getItem().getType() == Material.COOKED_BEEF) {
+        Material mat = event.getItem().getType();
+        if (mat == Material.RABBIT_STEW || mat == Material.COOKED_BEEF || mat == Material.COOKED_MUTTON || isWarmFoodTag(tag)) {
             int cold = coldLevel.getOrDefault(p.getUniqueId(), 0);
             if (cold > 0) {
                 coldLevel.put(p.getUniqueId(), Math.max(0, cold - 40));
-                p.sendActionBar("§6🔥 Горячая еда согрела тебя!");
+                ActionBarManager.send(p, ActionBarManager.PRIORITY_EVENT, 2500L, "§6🔥 Горячая еда согрела тебя!");
             }
         }
     }
@@ -288,5 +306,6 @@ public class ClimateArmorModule implements Listener {
         UUID id = event.getPlayer().getUniqueId();
         heatLevel.remove(id);
         coldLevel.remove(id);
+        ActionBarManager.clear(id);
     }
 }

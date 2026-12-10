@@ -1079,13 +1079,13 @@ public class ReligionModule implements Listener {
                 "§7Ранг: §f" + rankSummary,
                 "§eНажми для подробного списка рангов (/religion status)"));
 
-        inv.setItem(11, plugin.menuIcon(Material.EMERALD, "§2§lИслам (Путь Мира и Молитвы)" + (cur == Faith.ISLAM ? " §a[АКТИВНО]" : ""),
+        inv.setItem(10, plugin.menuIcon(Material.EMERALD, "§2§lИслам (Путь Мира и Молитвы)" + (cur == Faith.ISLAM ? " §a[АКТИВНО]" : ""),
                 "§7- Намаз, Мечети, Рамадан, Коран, Тасбих",
                 "§7- Спокойное соблюдение традиций без жёстких кар",
                 "§7- Ветка Света (+100 Алим) и Тьмы Шайтана (-100)",
                 "§eПодношение: §f2 изумруда",
                 "§eНажми, чтобы принять Ислам"));
-        inv.setItem(13, plugin.menuIcon(Material.GOLD_INGOT, "§e§lПравославие (Путь Милосердия)" + (cur == Faith.CHRISTIANITY ? " §a[АКТИВНО]" : ""),
+        inv.setItem(12, plugin.menuIcon(Material.GOLD_INGOT, "§e§lПравославие (Путь Милосердия)" + (cur == Faith.CHRISTIANITY ? " §a[АКТИВНО]" : ""),
                 "§7- Свинина разрешена, в Постный день — без мяса",
                 "§7- Молитвы, бесы ночью, ранги до +90",
                 "§7- Крестик/Кулич/Стяг покупаются у Отца Серафима",
@@ -1097,15 +1097,22 @@ public class ReligionModule implements Listener {
                 "§7- С ростом Кармы — защита от монстров и внутренний покой",
                 "§eПодношение: §f2 изумруда, 1 кувшинка",
                 "§eНажми, чтобы принять Буддизм"));
-        inv.setItem(15, plugin.menuIcon(Material.IRON_PICKAXE, "§f§lСветский путь (Воля и Меч)" + (cur == Faith.SECULAR ? " §a[АКТИВНО]" : ""),
-                "§7- Без чудес и молитв; рост Доблести боем, рудой и Султанатом",
+        inv.setItem(16, plugin.menuIcon(Material.IRON_PICKAXE, "§f§lСветский путь (Воля и Меч)" + (cur == Faith.SECULAR ? " §a[АКТИВНО]" : ""),
+                "§7- Без чудес и молитв; рост Доблести боем, рудой и городом",
                 "§7- Свободный выбор без религиозных ограничений",
                 "§aВход свободный (бесплатно)",
                 "§eНажми, чтобы принять Светский путь"));
-        inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§e§lЕвангелие и Поиск Отца Серафима",
-                "§7Для Христианства: выдаёт/обновляет §eЕвангелие§7 (откат 5 мин).",
-                "§7Крестик (6 изум.), Кулич (4 изум.) и Стяг (12 изум.)",
-                "§cНЕ выдаются бесплатно — покупай у Отца Серафима (§f/religion priest§c)!"));
+        if (cur == Faith.CHRISTIANITY) {
+            inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§e§lПолучить Евангелие",
+                    "§7Выдаёт/обновляет §eЕвангелие§7 (откат 5 мин).",
+                    "§7Крестик, Кулич и Стяг — у Отца Серафима (§f/religion priest§7)."));
+        } else if (cur == Faith.ISLAM) {
+            inv.setItem(22, plugin.menuIcon(Material.WRITTEN_BOOK, "§2§lПолучить Коран и Учебник",
+                    "§7Выдаёт священные книги, если их нет в инвентаре."));
+        } else {
+            inv.setItem(22, plugin.menuIcon(Material.ARROW, "§7← Вернуться в Главное меню (/guide)",
+                    "§8Открыть общий хаб сервера"));
+        }
 
         player.openInventory(inv);
     }
@@ -1412,13 +1419,13 @@ public class ReligionModule implements Listener {
         if (slot == 4) {
             player.closeInventory();
             sendPathStatus(player);
-        } else if (slot == 11) {
+        } else if (slot == 10) {
             if (!canSwitchFaith(player, Faith.ISLAM)) return;
             setFaith(player, Faith.ISLAM);
             plugin.giveIslamicStarterBooksIfMissing(player);
             player.closeInventory();
-            player.sendMessage("§2[Религия] §aТы прошёл испытание и принял строгий Ислам!");
-        } else if (slot == 13) {
+            player.sendMessage("§2[Религия] §aТы выбрал путь Ислама! (§f/namaz, /quran, /halal§a)");
+        } else if (slot == 12) {
             if (!canSwitchFaith(player, Faith.CHRISTIANITY)) return;
             setFaith(player, Faith.CHRISTIANITY);
             boolean hasBible = false;
@@ -1431,25 +1438,32 @@ public class ReligionModule implements Listener {
             if (!hasBible) player.getInventory().addItem(createBibleBook());
             player.closeInventory();
             player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 0.9f, 1.1f);
-            player.sendMessage("§e[Религия] §aТы прошёл испытание крещения и вступил на Православный путь! (§f/prayer, /religion priest§a)");
+            player.sendMessage("§e[Религия] §aТы выбрал Православный путь! (§f/prayer, /religion priest§a)");
         } else if (slot == 14) {
             if (!canSwitchFaith(player, Faith.BUDDHISM)) return;
             setFaith(player, Faith.BUDDHISM);
             player.closeInventory();
             player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 0.7f);
-            player.sendMessage("§6[Религия] §aТы принял Буддизм — Срединный путь. Созерцай: §f/meditate§a, смотри статус: §f/religion status§a.");
-        } else if (slot == 15) {
+            player.sendMessage("§6[Религия] §aТы выбрал Буддизм — Срединный путь. Созерцай: §f/meditate§a, статус: §f/religion status§a.");
+        } else if (slot == 16) {
             if (!canSwitchFaith(player, Faith.SECULAR)) return;
             setFaith(player, Faith.SECULAR);
             player.closeInventory();
-            player.sendMessage("§7[Религия] §fТы выдержал испытание зрелости и принял Светский путь — путь воли и меча! (§f/religion status§f)");
+            player.sendMessage("§7[Религия] §fТы выбрал Светский путь — путь воли и меча! (§f/religion status§f)");
         } else if (slot == 22) {
-            if (getFaith(player) != Faith.CHRISTIANITY) {
-                player.sendMessage("§cСначала прими Православие!");
-                return;
+            Faith cur = getFaith(player);
+            if (cur == Faith.CHRISTIANITY) {
+                player.closeInventory();
+                issueBibleOnly(player);
+            } else if (cur == Faith.ISLAM) {
+                player.closeInventory();
+                plugin.giveIslamicStarterBooksIfMissing(player);
+                player.sendMessage("§2[Религия] §aСвященные книги выданы!");
+            } else if (plugin.getMysteryModule() != null) {
+                plugin.getMysteryModule().openGuideMenu(player);
+            } else {
+                player.closeInventory();
             }
-            player.closeInventory();
-            issueBibleOnly(player);
         }
     }
 

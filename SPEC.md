@@ -59,9 +59,9 @@
 
 ---
 
-## 6. Карта исходников (29 классов) и тестов (16 проверок)
+## 6. Карта исходников (30 классов) и тестов (17 проверок)
 
-- **Ядро:** `KolbidjonPlugin.java`, `WorldPoint.java` (`WorldPointCheck.java`)
+- **Ядро и UX:** `KolbidjonPlugin.java`, `ActionBarManager.java` (`Wave12UxAndFixesCheck.java`), `WorldPoint.java` (`WorldPointCheck.java`)
 - **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
 - **Предметы и ресурспак:** `KolbidjonItemsModule.java` (`KolbidjonItemsCheck.java`)
 - **Религии и баланс путей:** `ReligionModule.java`, `PathBalance.java` (`PathBalanceCheck.java`), `PathAid.java`, `ChapelTemptation.java` (`ChapelTemptationCheck.java`)

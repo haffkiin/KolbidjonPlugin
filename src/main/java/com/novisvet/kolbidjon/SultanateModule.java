@@ -651,9 +651,10 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public boolean isInCityTerritory(String cityId, Location loc) {
         if (cityId == null || loc == null || loc.getWorld() == null) return false;
-        String key = chunkKey(loc);
-        if (key != null && plugin.getConfig().getStringList("cities." + cityId + ".chunks").contains(key)) {
-            return true;
+        List<String> chunks = plugin.getConfig().getStringList("cities." + cityId + ".chunks");
+        if (!chunks.isEmpty()) {
+            String key = chunkKey(loc);
+            return key != null && chunks.contains(key);
         }
         Location center = getCityLocation(cityId, "center");
         return isWithin(center, loc, getCityRadius(), getCityHeight());
@@ -758,7 +759,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return total;
     }
 
-    private void spawnChunkBorderParticles(Player player, World world, int chunkX, int chunkZ) {
+    public void spawnChunkBorderParticles(Player player, World world, int chunkX, int chunkZ) {
         int minX = chunkX << 4;
         int minZ = chunkZ << 4;
         double y = player.getLocation().getY() + 0.6;
@@ -778,7 +779,16 @@ public class SultanateModule implements Listener, TabCompleter {
     public String findCityNear(Location loc) {
         String byChunk = findCityAtChunk(loc);
         if (byChunk != null) return byChunk;
-        return findCityWithin(loc, getCityRadius());
+        // Fallback only for legacy cities that somehow have no chunk list.
+        if (loc == null || loc.getWorld() == null) return null;
+        ConfigurationSection sec = plugin.getConfig().getConfigurationSection("cities");
+        if (sec == null) return null;
+        for (String cityId : sec.getKeys(false)) {
+            if (!plugin.getConfig().getStringList("cities." + cityId + ".chunks").isEmpty()) continue;
+            Location center = getCityLocation(cityId, "center");
+            if (isWithin(center, loc, getCityRadius(), getCityHeight())) return cityId;
+        }
+        return null;
     }
 
     private String findCityWithin(Location loc, double radius) {
@@ -853,14 +863,49 @@ public class SultanateModule implements Listener, TabCompleter {
         updateVillagerLabel(v);
     }
 
+    public static String russianProfessionName(String profKey) {
+        if (profKey == null) return "Житель";
+        return switch (profKey.trim().toUpperCase(Locale.ROOT)) {
+            case "FARMER" -> "Фермер";
+            case "LIBRARIAN" -> "Библиотекарь";
+            case "ARMORER" -> "Бронник";
+            case "TOOLSMITH" -> "Инструментальщик";
+            case "WEAPONSMITH" -> "Оружейник";
+            case "CLERIC" -> "Священник";
+            case "MASON" -> "Каменщик";
+            case "SHEPHERD" -> "Пастух";
+            case "BUTCHER" -> "Мясник";
+            case "CARTOGRAPHER" -> "Картограф";
+            case "FLETCHER" -> "Лучник";
+            case "FISHERMAN" -> "Рыбак";
+            case "LEATHERWORKER" -> "Кожевник";
+            default -> "Житель";
+        };
+    }
+
+    public static boolean hasExplicitGroupAddress(String lower) {
+        if (lower == null) return false;
+        return lower.contains("стража") || lower.contains("янычар")
+                || lower.contains("рабочи") || lower.contains("жители");
+    }
+
+    public static boolean shouldApplyStarvationPenalty(boolean hasBarn, boolean fed) {
+        return hasBarn && !fed;
+    }
+
     private void updateVillagerLabel(Villager v) {
         String name = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
         CitizenJob job = CitizenJob.fromString(v.getPersistentDataContainer().get(npcJobKey, PersistentDataType.STRING));
         String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
         if (name != null) {
-            String jobLabel = (job == CitizenJob.JANISSARY && cityId != null)
-                    ? getCityType(cityId).getGuardLabel()
-                    : job.getLabel();
+            String jobLabel;
+            if (job == CitizenJob.JANISSARY && cityId != null) {
+                jobLabel = getCityType(cityId).getGuardLabel();
+            } else if (job == CitizenJob.CITIZEN && v.getProfession() != Villager.Profession.NONE) {
+                jobLabel = russianProfessionName(v.getProfession().getKey().getKey());
+            } else {
+                jobLabel = job.getLabel();
+            }
             String color = cityId != null ? getCityColor(cityId) : "§6";
             v.setCustomName(color + name + " §7[" + jobLabel + "]");
             v.setCustomNameVisible(true);
@@ -991,16 +1036,23 @@ public class SultanateModule implements Listener, TabCompleter {
                 barn.getInventory().addItem(new ItemStack(Material.BREAD, farmers * 2));
             }
 
-            // Food consumption: 1 per citizen, 2 per janissary (scaled gently so it's not grindy)
+            // Food consumption: only enforced if the city has a legacy Barn chest set.
+            boolean hasBarn = barn != null;
             int neededFood = Math.max(1, (total + janissaries) / 2);
-            boolean fed = consumeFood(barn, neededFood);
+            boolean fed = hasBarn ? consumeFood(barn, neededFood) : true;
             int prevTrust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
             int trust = prevTrust;
+            String cityTag = getCityColor(cityId) + "[" + getCityTypeLabel(cityId) + "]";
 
-            if (fed) {
+            if (!shouldApplyStarvationPenalty(hasBarn, fed)) {
                 trust = Math.min(100, trust + 2);
-                if (treasury != null && traders > 0 && trust >= 20) {
-                    treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(traders, maxTraderIncome())));
+                if (traders > 0 && trust >= 20) {
+                    int traderIncome = Math.min(traders, maxTraderIncome());
+                    if (treasury != null) {
+                        treasury.getInventory().addItem(new ItemStack(Material.EMERALD, traderIncome));
+                    } else {
+                        addCityTreasury(cityId, traderIncome);
+                    }
                 }
                 if (prosperityMeritEnabled() && trust >= 50 && total >= 3 && plugin.getReligionModule() != null) {
                     long nowSec = System.currentTimeMillis();
@@ -1013,7 +1065,8 @@ public class SultanateModule implements Listener, TabCompleter {
                             plugin.getReligionModule().addSecularMerit(online, 1);
                             plugin.getReligionModule().markPathAction(online);
                             plugin.updatePlayerRankDisplay(online);
-                            online.sendActionBar("§b✦ Процветание Султаната! +1 Доблесть (Всего: " + plugin.getReligionModule().getSecularMerit(online) + ")");
+                            ActionBarManager.send(online, ActionBarManager.PRIORITY_EVENT, 3000L,
+                                    "§b✦ Процветание города! +1 Доблесть (Всего: " + plugin.getReligionModule().getSecularMerit(online) + ")");
                         }
                     }
                 }
@@ -1022,11 +1075,11 @@ public class SultanateModule implements Listener, TabCompleter {
                     Location spawn = findSafeSpawnNear(center);
                     Villager newborn = (Villager) center.getWorld().spawnEntity(spawn, EntityType.VILLAGER);
                     ensureCitizenIdentity(newborn, cityId);
-                    notifyCity(cityId, "§a[Султанат] §fВ вашем городе родился новый подданный!");
+                    notifyCity(cityId, cityTag + " §fВ вашем городе родился новый житель!");
                 }
             } else {
                 trust = Math.max(-100, trust - 6);
-                notifyCity(cityId, "§c[Султанат] §eПодданные голодают! Пополните Амбар едой или назначьте Крестьян (Доверие: " + trust + ").");
+                notifyCity(cityId, cityTag + " §eЖители голодают! Пополните Амбар едой или назначьте Крестьян (Доверие: " + trust + ").");
             }
             if (trust != prevTrust) {
                 plugin.getConfig().set("cities." + cityId + ".trust", trust);
@@ -1035,8 +1088,13 @@ public class SultanateModule implements Listener, TabCompleter {
 
             // Periodic Raid threat check for wealthy/large cities
             int tributes = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
-            if (treasury != null && tributes > 0) {
-                treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(tributes, maxVassals(cityId)) * 2));
+            if (tributes > 0) {
+                int tributeAmt = Math.min(tributes, maxVassals(cityId)) * 2;
+                if (treasury != null) {
+                    treasury.getInventory().addItem(new ItemStack(Material.EMERALD, tributeAmt));
+                } else {
+                    addCityTreasury(cityId, tributeAmt);
+                }
             }
             if (total >= 5 && random.nextInt(14) == 0) {
                 triggerRaid(cityId, center);
@@ -1150,7 +1208,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public void triggerRaid(String cityId, Location center) {
         if (center.getWorld() == null) return;
-        notifyCity(cityId, "§4§l[НАБЕГ!] §cНа Султанат идут налётчики! Янычары выходят на защиту!");
+        notifyCity(cityId, "§4§l[НАБЕГ!] §cНа " + getCityTypeLabel(cityId) + " идут налётчики! " + getCityType(cityId).getGuardLabel() + " выходит на защиту!");
         for (Player p : center.getWorld().getPlayers()) {
             if (isWithin(center, p.getLocation(), getCityRadius(), getCityHeight())) {
                 p.playSound(p.getLocation(), Sound.EVENT_RAID_HORN, 1.0f, 1.0f);
@@ -1415,6 +1473,7 @@ public class SultanateModule implements Listener, TabCompleter {
                     : fallbackProfs[i];
             citizen.setProfession(prof);
             citizen.setVillagerExperience(1);
+            updateVillagerLabel(citizen);
             String cName = getCitizenName(citizen);
             if (cName != null) starterNames.add(cName);
         }
@@ -1738,9 +1797,11 @@ public class SultanateModule implements Listener, TabCompleter {
                         : Villager.Profession.FARMER;
                 citizen.setProfession(prof);
                 citizen.setVillagerExperience(1);
+                updateVillagerLabel(citizen);
                 String vName = getCitizenName(citizen);
+                String profRu = russianProfessionName(prof.getKey().getKey());
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_YES, 1.0f, 1.0f);
-                player.sendMessage("§a[Город] §fВ ваш город прибыл новый житель: §e" + vName + "§f (§7" + prof.name().toLowerCase(Locale.ROOT) + "§f)! (Жителей: §e" + (current + 1) + "/" + cap + "§f)");
+                player.sendMessage("§a[Город] §fВ ваш город прибыл новый житель: §e" + vName + "§f (§7" + profRu + "§f)! (Жителей: §e" + (current + 1) + "/" + cap + "§f)");
                 return true;
             }
             case "buychunk", "купитьчанк", "expand", "чанк" -> {
@@ -1901,12 +1962,12 @@ public class SultanateModule implements Listener, TabCompleter {
             }
             case "rank", "должность" -> {
                 String cityId = getPlayerCity(player);
-                if (cityId == null || !"SULTAN".equals(getPlayerRole(player, cityId))) {
-                    player.sendMessage("§cТолько Султан может назначать должности!");
+                if (cityId == null || !isCityOwner(cityId, player.getUniqueId())) {
+                    player.sendMessage("§cТолько правитель города может назначать должности!");
                     return true;
                 }
                 if (args.length < 3) {
-                    player.sendMessage("§eИспользование: §f/sultan rank <ник> <vizier|aga|citizen>");
+                    player.sendMessage("§eИспользование: §f/city role <ник> <deputy|builder|citizen>");
                     return true;
                 }
                 Player target = Bukkit.getPlayerExact(args[1]);
@@ -1916,14 +1977,15 @@ public class SultanateModule implements Listener, TabCompleter {
                 }
                 String r = args[2].toUpperCase();
                 if (!r.equals("VIZIER") && !r.equals("AGA") && !r.equals("CITIZEN")) {
-                    player.sendMessage("§cРоли: VIZIER (Визирь), AGA (Ага Янычар), CITIZEN.");
+                    player.sendMessage("§cРоли: VIZIER (Заместитель), AGA (Командир стражи), CITIZEN.");
                     return true;
                 }
                 plugin.getConfig().set("cities." + cityId + ".roles." + target.getUniqueId(), r);
                 plugin.getConfig().set("player_cities." + target.getUniqueId(), cityId);
                 plugin.saveConfig();
-                player.sendMessage("§aНазначена роль §e" + r + " §aигроку §f" + target.getName());
-                target.sendMessage("§6[Султанат] §aСултан назначил тебя на должность: §e" + r);
+                String roleLabel = getCityType(cityId).formatRole(r);
+                player.sendMessage("§aНазначена роль §e" + roleLabel + " §aигроку §f" + target.getName());
+                target.sendMessage(getCityColor(cityId) + "[" + getCityTypeLabel(cityId) + "] §aПравитель назначил тебя на должность: §e" + roleLabel);
                 return true;
             }
             case "hire", "нанять" -> {
@@ -1961,8 +2023,8 @@ public class SultanateModule implements Listener, TabCompleter {
             }
             case "religion", "религия" -> {
                 String cityId = getPlayerCity(player);
-                if (cityId == null || !"SULTAN".equals(getPlayerRole(player, cityId))) {
-                    player.sendMessage("§cТолько Султан может сменить государственную религию города!");
+                if (cityId == null || !isCityOwner(cityId, player.getUniqueId())) {
+                    player.sendMessage("§cТолько правитель может сменить государственную религию города!");
                     return true;
                 }
                 if (args.length < 2) {
@@ -2316,8 +2378,8 @@ public class SultanateModule implements Listener, TabCompleter {
 
         if (!matched.isEmpty()) {
             executeOrder(player, cityId, matched, detectedTask, player.getLocation());
-        } else {
-            // Start 2-step order: ask who should perform it!
+        } else if (hasExplicitGroupAddress(lower)) {
+            // Only ask for a name when the player explicitly addressed guards/workers/citizens.
             pendingTaskType.put(player.getUniqueId(), detectedTask);
             pendingTaskLoc.put(player.getUniqueId(), player.getLocation());
             pendingTaskUntil.put(player.getUniqueId(), now + 15_000L);
@@ -2325,7 +2387,7 @@ public class SultanateModule implements Listener, TabCompleter {
             for (Villager v : nearby) {
                 names.add(v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING));
             }
-            player.sendMessage("§6[Султанат] §fКого отправить на задачу? Напиши имя в чат: §e" + String.join(", ", names));
+            player.sendMessage(getCityColor(cityId) + "[" + getCityTypeLabel(cityId) + "] §fКого отправить на задачу? Напиши имя в чат: §e" + String.join(", ", names));
         }
     }
 

@@ -373,8 +373,9 @@ public class CityDistrictModule implements Listener {
         player.sendMessage("§e■§7 Жилой  §a■§7 Ферма  §6■§7 Базар  §b■§7 Мастерская  §9■§7 Крепость  §2■§7 Парк");
         if (myCity != null) {
             int nextPrice = sultanate.getNextChunkPrice(myCity);
-            player.sendMessage("§7Следующий чанк: §a" + nextPrice + " изумр. §8(/sultan buychunk)");
+            player.sendMessage("§7Следующий чанк: §a" + nextPrice + " изумр. §8(/city buychunk)");
         }
+        sultanate.spawnChunkBorderParticles(player, world, centerX, centerZ);
         return true;
     }
 
@@ -557,6 +558,7 @@ public class CityDistrictModule implements Listener {
                 int happiness = happinessCache.computeIfAbsent(cityId, this::getCityHappiness);
                 switch (district) {
                     case DISTRICT_WORKSHOP -> applySoftEffect(player, PotionEffectType.HASTE, 100, 0);
+                    case DISTRICT_FORT -> applySoftEffect(player, PotionEffectType.RESISTANCE, 100, 0);
                     case DISTRICT_PARK -> {
                         applySoftEffect(player, PotionEffectType.SPEED, 100, 0);
                         applySoftEffect(player, PotionEffectType.REGENERATION, 100, 0);
@@ -691,8 +693,8 @@ public class CityDistrictModule implements Listener {
         int incomeBonus = getDistrictIncomeBonus(cityId);
         int villagerBonus = getBonusVillagerCap(cityId);
         int fortChunks = counts.getOrDefault(DISTRICT_FORT, 0);
-        int guardCap = calculateGuardCap(fortChunks);
-        int cost = Math.max(0, plugin.getConfig().getInt("sultanate.district-cost", DEFAULT_DISTRICT_COST));
+        int guardCap = getCityGuardCap(cityId);
+        int cost = getDistrictCost(cityId, DISTRICT_RESIDENTIAL);
 
         player.sendMessage("§6§l═══ Районы города §e" + sultanate.getCityDisplayName(cityId) + " §6§l═══");
         player.sendMessage("§7Счастье: §a" + happiness + "% §7• Разнообразие: §f" + counts.size() + "/6 §7• Бонус дохода: §a+" + incomeBonus + " изумр.");
@@ -709,7 +711,7 @@ public class CityDistrictModule implements Listener {
             String cur = getChunkDistrict(cityId, sultanate.getChunkKey(chunk));
             player.sendMessage("§7Текущий чанк: " + getDistrictColor(cur) + getDistrictDisplayName(cur));
         }
-        player.sendMessage("§7Назначить (§a" + cost + " изумр.§7): §e/sultan district <тип|сброс>");
+        player.sendMessage("§7Назначить (§aот " + cost + " изумр.§7): §e/city district <тип|сброс> §8или через меню §f/city");
     }
 
     private String getDistrictColor(String districtType) {

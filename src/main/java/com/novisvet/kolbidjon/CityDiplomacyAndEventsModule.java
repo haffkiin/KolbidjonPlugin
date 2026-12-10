@@ -879,17 +879,18 @@ public class CityDiplomacyAndEventsModule implements Listener {
                         10, 55, 15
                 );
                 if (!motto.isEmpty()) {
-                    player.sendActionBar(color + "«" + motto + "»");
+                    ActionBarManager.send(player, ActionBarManager.PRIORITY_EVENT, 3500L, color + "«" + motto + "»");
                 }
             }
         } else if (toCity != null && toCity.equals(fromCity) && districts != null) {
             String fromDist = districts.getChunkDistrict(toCity, sultanate.getChunkKey(fromChunk));
             String toDist = districts.getChunkDistrict(toCity, sultanate.getChunkKey(toChunk));
             if (!Objects.equals(fromDist, toDist)) {
-                player.sendActionBar("§bРайон: §f" + districts.getDistrictDisplayName(toDist));
+                ActionBarManager.send(player, ActionBarManager.PRIORITY_EVENT, 3000L,
+                        "§bРайон: §f" + districts.getDistrictDisplayName(toDist));
             }
         } else if (fromCity != null && toCity == null) {
-            player.sendActionBar("§7Дикие земли");
+            ActionBarManager.send(player, ActionBarManager.PRIORITY_EVENT, 2500L, "§7Дикие земли");
         }
     }
 

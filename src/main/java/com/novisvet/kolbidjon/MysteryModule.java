@@ -61,7 +61,7 @@ public class MysteryModule implements Listener {
     private long nextStarfallAt = 0L;
     private final Random random = new Random();
 
-    private static final String GUIDE_MENU_TITLE = "§6§lГид по Султанату и Миру";
+    private static final String GUIDE_MENU_TITLE = "§6§lМеню сервера — Гид";
 
     public MysteryModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
@@ -443,38 +443,50 @@ public class MysteryModule implements Listener {
 
     public void openGuideMenu(Player player) {
         Inventory inv = Bukkit.createInventory(null, 27, GUIDE_MENU_TITLE);
-        ItemStack glass = plugin.menuIcon(Material.BLUE_STAINED_GLASS_PANE, " ");
+        ItemStack glass = plugin.menuIcon(Material.GRAY_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < 27; i++) inv.setItem(i, glass);
 
-        inv.setItem(10, plugin.menuIcon(Material.BOOK, "§6§l1. Основы и Религия",
-                "§f/religion §7— выбор пути (каждый путь требует испытания!)",
-                "§f/religion status §7или §f/halal §7— твой ранг и прогресс",
-                "§f/namaz §7или §f/prayer §7— молитва, §f/tawba §7— покаяние",
-                "§aЖивые ИИ-НПС (Shift+ПКМ или имя в чат): §fКолбиджон, Серафим, Тарик, Отступник"));
-        inv.setItem(11, plugin.menuIcon(Material.GOLDEN_HELMET, "§e§l2. Султанат и Подданные",
-                "§f/sultan create <Имя> §7— основать город (+Советник Тарик)",
-                "§f/sultan setbarn §7и §f/sultan settreasury §7— сундуки города",
-                "§f/sultan hire <Имя> <farmer|worker|trader|janissary>",
-                "§aПиши жителям в чат: §f«Юсуф, за мной / охраняй / почини / дорожка»"));
-        inv.setItem(12, plugin.menuIcon(Material.CHAINMAIL_CHESTPLATE, "§b§l3. Климат и Броня («Джаггернаут»)",
-                "§7Железо/Алмаз/Незерит топят в воде и греют в пустыне!",
-                "§aКольчуга §7крафтится из железных слитков и самородков — лучшая в жару.",
-                "§bПлавки §7(кожа + нитки) ускоряют плавание.",
-                "§fВ снежных горах/зиме грейтесь у костра, дома или в коже."));
-        inv.setItem(13, plugin.menuIcon(Material.VILLAGER_SPAWN_EGG, "§6§l4. Налёты и Захват",
-                "§7Богатый город периодически атакуют налётчики.",
-                "§7Ваши Янычары сами отбивают врагов!",
-                "§f/sultan claim §7в чужой деревне — бой со стражей за дань.",
-                "§f/sultan religion <...> §7меняет веру всего города."));
-        inv.setItem(15, plugin.menuIcon(Material.PAPER, "§5§l5. Тайны, Загадки и Чудеса",
-                "§7Не всё на этом сервере написано в гиде...",
-                "§7В мире спрятаны Монолиты, Святилища, ритуалы и чудеса.",
-                "§eНажми сюда, чтобы получить §5Свиток с загадкой§e!",
-                "§bЛетопись открытий: §f/discoveries",
-                "§bЛичный журнал тайн: §f/discoveries me",
-                "§6Дорога старого обоза: §f/guide road"));
-        inv.setItem(22, plugin.menuIcon(Material.EMERALD, "§a§lПолучить Свиток Загадки",
-                "§7Выдаёт случайную таинственную подсказку без прямых ответов."));
+        inv.setItem(10, plugin.menuIcon(Material.GOLDEN_HELMET, "§6§lГорода и Государства",
+                "§7Основать своё государство (6 типов):",
+                "§6Султанат§7, §bКоролевство§7, §aРеспублика§7,",
+                "§eВольный город§7, §9Цитадель§7, §5Империя§7.",
+                "§7Чанки, районы, жители, казна и союзы.",
+                "",
+                "§e▶ Клик — открыть меню городов (/city)"));
+
+        inv.setItem(11, plugin.menuIcon(Material.NETHER_STAR, "§e§lРелигии и Пути",
+                "§7Ислам, Православие, Буддизм или Светский путь.",
+                "§7Мягкие традиции без молний и штрафов.",
+                "",
+                "§e▶ Клик — открыть выбор пути (/religion)"));
+
+        inv.setItem(12, plugin.menuIcon(Material.CHAINMAIL_CHESTPLATE, "§b§lКлимат и Выживание",
+                "§7• В жару тяжёлая броня греет — бери §aкольчугу§7 или §eтюбетейку§7.",
+                "§7• В холод согреет §fдом под крышей§7, костёр, кожа или §6горячая еда§7.",
+                "§7• §bПлавки§7 ускоряют плавание, а тяжёлая броня тянет на дно.",
+                "§7• Ночью мобы умнее (криперы и двери не тронуты)."));
+
+        inv.setItem(14, plugin.menuIcon(Material.SPYGLASS, "§b§lОткрытия и Чудеса Мира",
+                "§7Ищи в мире 6 уникальных построек:",
+                "§7Караван-сарай, Храм, Святилище, Оазисы,",
+                "§7Обсерваторию и Кузницу Мастера.",
+                "",
+                "§e▶ Клик — открыть журнал открытий (/discoveries me)"));
+
+        inv.setItem(15, plugin.menuIcon(Material.PAPER, "§5§lПолучить Свиток Загадки",
+                "§7В мире спрятаны Монолиты, Звездопады и тайны.",
+                "§7Выдаёт случайную подсказку без спойлеров.",
+                "",
+                "§e▶ Клик — взять Свиток Загадки"));
+
+        inv.setItem(16, plugin.menuIcon(Material.FILLED_MAP, "§a§lДорога Старого Обоза",
+                "§7Необязательное приключение по следам",
+                "§7древних построек с наградой за прохождение.",
+                "",
+                "§e▶ Клик — посмотреть прогресс (/guide road)"));
+
+        inv.setItem(22, plugin.menuIcon(Material.BOOK, "§f§lШпаргалка по командам",
+                "§7Вывести короткий список главных команд в чат."));
 
         player.openInventory(inv);
     }
@@ -485,20 +497,65 @@ public class MysteryModule implements Listener {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         int slot = event.getRawSlot();
-        if (slot == 15 || slot == 22) {
-            long now = System.currentTimeMillis();
-            long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
-            long scrollCd = plugin.getItemCooldownMs("riddle_scroll", 60.0);
-            if (now - last < scrollCd) {
-                player.sendMessage("§5[Загадка] §eНовый свиток можно взять через §f" + Math.max(1L, (scrollCd - (now - last)) / 1000L) + " сек.");
-                return;
+        switch (slot) {
+            case 10 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+                if (plugin.getCityMenuModule() != null) {
+                    plugin.getCityMenuModule().openSmartMenu(player);
+                } else {
+                    player.closeInventory();
+                    player.performCommand("city");
+                }
             }
-            scrollCooldown.put(player.getUniqueId(), now);
-            int idx = 1 + random.nextInt(4);
-            player.getInventory().addItem(createRiddleScroll(idx));
-            player.closeInventory();
-            player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
-            player.sendMessage("§5[Загадка] §fТы получил древний свиток. Разгадай тайну первым!");
+            case 11 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+                if (plugin.getReligionModule() != null) {
+                    plugin.getReligionModule().openReligionMenu(player);
+                } else {
+                    player.closeInventory();
+                    player.performCommand("religion");
+                }
+            }
+            case 12 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
+                player.closeInventory();
+                player.sendMessage("§b[Климат] §fВ жару спасает вода/кольчуга/тюбетейка; в холод — крыша над головой, костёр, кожа и горячая еда (плов, шаурма, говядина).");
+            }
+            case 14 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+                player.closeInventory();
+                player.performCommand("discoveries me");
+            }
+            case 15 -> {
+                long now = System.currentTimeMillis();
+                long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
+                long scrollCd = plugin.getItemCooldownMs("riddle_scroll", 60.0);
+                if (now - last < scrollCd) {
+                    player.sendMessage("§5[Загадка] §eНовый свиток можно взять через §f" + Math.max(1L, (scrollCd - (now - last)) / 1000L) + " сек.");
+                    return;
+                }
+                scrollCooldown.put(player.getUniqueId(), now);
+                int idx = 1 + random.nextInt(4);
+                player.getInventory().addItem(createRiddleScroll(idx));
+                player.closeInventory();
+                player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
+                player.sendMessage("§5[Загадка] §fТы получил древний свиток. Разгадай тайну первым!");
+            }
+            case 16 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+                player.closeInventory();
+                player.performCommand("guide road");
+            }
+            case 22 -> {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.1f);
+                player.closeInventory();
+                player.sendMessage("§8§m----------------------------------------");
+                player.sendMessage("§6§lГлавные команды сервера:");
+                player.sendMessage("§e/guide §7— это меню-хаб | §e/city §7— меню вашего города");
+                player.sendMessage("§e/religion §7— выбор пути/религии | §e/discoveries me §7— ваши открытия");
+                player.sendMessage("§e/city list §7— все города мира | §e/city map §7— карта чанков");
+                player.sendMessage("§8§m----------------------------------------");
+            }
         }
     }
 

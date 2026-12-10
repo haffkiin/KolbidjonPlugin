@@ -161,6 +161,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public SultanateModule getSultanateModule() { return sultanateModule; }
     public CityDistrictModule getCityDistrictModule() { return cityDistrictModule; }
     public CityDiplomacyAndEventsModule getCityDiplomacyModule() { return cityDiplomacyModule; }
+    public CityMenuModule getCityMenuModule() { return cityMenuModule; }
     public StructureModule getStructureModule() { return structureModule; }
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
@@ -811,7 +812,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (religionModule != null) {
             ReligionModule.Faith faith = religionModule.getFaith(player);
             if (faith == ReligionModule.Faith.NONE) {
-                return "§7[Путь не выбран] §f";
+                return "§7[Путник] §f";
             }
             if (faith == ReligionModule.Faith.CHRISTIANITY) {
                 return religionModule.getChristianRankPrefix(religionModule.getPiety(player));
@@ -2450,11 +2451,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (!player.getPersistentDataContainer().has(receivedQuranKey, PersistentDataType.BYTE)) {
             player.getPersistentDataContainer().set(receivedQuranKey, PersistentDataType.BYTE, (byte) 1);
-            player.getInventory().addItem(createQuranBook());
-            player.getInventory().addItem(createArabicGuideBook());
-            player.sendMessage("§6§l[Салам Алейкум!] §fДобро пожаловать! Открой гид: §e/guide§f, выбери веру: §e/religion§f, и исследуй мир — тебя ждут тайны (§b/discoveries§f)!");
+            player.sendTitle("§6§lДобро пожаловать!", "§7Меню сервера: §e/guide §8• §7Города: §e/city", 10, 70, 20);
+            player.sendMessage("§6§l[Добро пожаловать!] §fГлавное меню: §e/guide §8| §fГорода: §e/city §8| §fПуть: §e/religion");
             if (religionModule != null && religionModule.getFaith(player) == ReligionModule.Faith.NONE) {
-                player.sendMessage("§7Первые §e3 игровых дня§7 — время подумать. Азан, угасание и харам пока не действуют: выбери путь через §e/religion§7.");
+                player.sendMessage("§7Религия добровольна — можно выбрать любой путь в §e/religion §7или оставаться вольным путником.");
             }
         }
     }
