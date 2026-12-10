@@ -311,6 +311,10 @@ public class KolbidjonItemsModule implements Listener {
         // prayer_mat: Red Carpet + Gold Nugget + Cyan Dye -> Prayer Mat
         registerShapeless("recipe_prayer_mat", plugin.createPrayerMat(),
                 Material.RED_CARPET, Material.GOLD_NUGGET, Material.CYAN_DYE);
+
+        // tubeteika: Leather Helmet + White Wool + Gold Nugget -> Tubeteika (heat protection)
+        registerShapeless("recipe_tubeteika", plugin.createTubeteika(),
+                Material.LEATHER_HELMET, Material.WHITE_WOOL, Material.GOLD_NUGGET);
     }
 
     private void registerShapeless(String keyName, ItemStack result, Material... ingredients) {

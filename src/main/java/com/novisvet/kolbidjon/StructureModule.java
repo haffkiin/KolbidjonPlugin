@@ -1794,4 +1794,108 @@ public class StructureModule implements Listener {
             player.sendMessage("§4[Отступник Иблиса] §cМоя Тёмная Лавка открыта лишь §4Посланникам Шайтана §c(Иман ≤ -20)! §7(Shift + ПКМ или «Отступник, ...» — заговорить)");
         }
     }
+
+    // --- Wave 4: Observatory Star Altar & Forge Master Anvil ---
+
+    private final Map<java.util.UUID, Long> observatoryAltarCooldown = new HashMap<>();
+    private final Map<java.util.UUID, Long> forgeTemperCooldown = new HashMap<>();
+
+    public static int calculateTemperedDamage(int currentDamage, int maxDurability) {
+        if (maxDurability <= 0) return 0;
+        int repair = Math.max(1, maxDurability / 2);
+        return Math.max(0, currentDamage - repair);
+    }
+
+    private boolean isNearAnyPoint(Location loc, List<WorldPoint> points, double radius) {
+        if (loc == null || loc.getWorld() == null || points == null) return false;
+        String w = loc.getWorld().getName();
+        double radSq = radius * radius;
+        for (WorldPoint pt : points) {
+            if (!w.equals(pt.world())) continue;
+            double dx = pt.x() - loc.getX();
+            double dz = pt.z() - loc.getZ();
+            if (dx * dx + dz * dz <= radSq && Math.abs(pt.y() - loc.getY()) <= 16.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.NORMAL, ignoreCancelled = true)
+    public void onObservatoryOrForgeInteract(org.bukkit.event.player.PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        Player player = event.getPlayer();
+        Block block = event.getClickedBlock();
+        Material bType = block.getType();
+
+        // 1. Observatory Star Altar: Right-click Enchanting Table / Amethyst / Beacon with Amethyst Shard at night
+        if ((bType == Material.ENCHANTING_TABLE || bType == Material.AMETHYST_BLOCK || bType == Material.BEACON)
+                && player.getInventory().getItemInMainHand().getType() == Material.AMETHYST_SHARD
+                && isNearAnyPoint(block.getLocation(), observatoryLocations, 12.0)) {
+            event.setCancelled(true);
+            long time = block.getWorld().getTime();
+            if (time < 12500L || time > 23500L) {
+                player.sendMessage("§5[Обсерватория] §7Звёздный алтарь откликается только ночью — приди после заката с осколком аметиста.");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long last = observatoryAltarCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 600_000L) {
+                long sec = Math.max(1L, (600_000L - (now - last)) / 1000L);
+                player.sendMessage("§5[Обсерватория] §7Звёзды отдыхают. Повторить ритуал можно через §f" + sec + " сек.");
+                return;
+            }
+            observatoryAltarCooldown.put(player.getUniqueId(), now);
+            ItemStack hand = player.getInventory().getItemInMainHand();
+            hand.setAmount(hand.getAmount() - 1);
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION, 20 * 180, 0, true, false));
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.LUCK, 20 * 180, 0, true, false));
+            player.getInventory().addItem(new ItemStack(Material.EMERALD, 3));
+            player.giveExp(35);
+            block.getWorld().spawnParticle(Particle.END_ROD, block.getLocation().add(0.5, 1.3, 0.5), 25, 0.5, 0.6, 0.5, 0.06);
+            player.playSound(block.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.35f);
+            player.sendMessage("§5§l[Звёздный алтарь] §fЗвёзды одарили тебя Ночным зрением, Удачей (3 мин) и §a+3 изумр.§f!");
+            return;
+        }
+
+        // 2. Forge Master Anvil: Shift + Right-click Anvil in Forge with damageable gear + 4 emeralds
+        if ((bType == Material.ANVIL || bType == Material.CHIPPED_ANVIL || bType == Material.DAMAGED_ANVIL)
+                && player.isSneaking()
+                && isNearAnyPoint(block.getLocation(), forgeLocations, 12.0)) {
+            ItemStack hand = player.getInventory().getItemInMainHand();
+            if (hand == null || hand.getType() == Material.AIR || !(hand.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable dmgMeta)) {
+                return;
+            }
+            int maxDur = hand.getType().getMaxDurability();
+            if (maxDur <= 0) return;
+
+            event.setCancelled(true);
+            long now = System.currentTimeMillis();
+            long last = forgeTemperCooldown.getOrDefault(player.getUniqueId(), 0L);
+            if (now - last < 300_000L) {
+                long sec = Math.max(1L, (300_000L - (now - last)) / 1000L);
+                player.sendMessage("§6[Кузница Мастера] §7Горн остывает. Следующая закалка через §f" + sec + " сек.");
+                return;
+            }
+            if (!player.getInventory().contains(Material.EMERALD, 4)) {
+                player.sendMessage("§6[Кузница Мастера] §7Для закалки предмета на наковальне нужно §e4 изумруда §7в инвентаре.");
+                return;
+            }
+            player.getInventory().removeItem(new ItemStack(Material.EMERALD, 4));
+            forgeTemperCooldown.put(player.getUniqueId(), now);
+
+            dmgMeta.setDamage(calculateTemperedDamage(dmgMeta.getDamage(), maxDur));
+            boolean addedUnbreaking = false;
+            if (!hand.containsEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING)) {
+                dmgMeta.addEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 1, false);
+                addedUnbreaking = true;
+            }
+            hand.setItemMeta(dmgMeta);
+            block.getWorld().spawnParticle(Particle.LAVA, block.getLocation().add(0.5, 1.0, 0.5), 14, 0.35, 0.25, 0.35, 0.05);
+            player.playSound(block.getLocation(), Sound.BLOCK_ANVIL_USE, 0.9f, 1.15f);
+            player.sendMessage("§6§l[Закалка Мастера] §fПредмет восстановлен на 50% прочности"
+                    + (addedUnbreaking ? " и получил чары §bПрочность I§f!" : "!"));
+        }
+    }
 }

@@ -676,6 +676,13 @@ public class CityDistrictModule implements Listener {
                 if (happiness >= 75) {
                     applySoftEffect(player, PotionEffectType.SPEED, 100, 0);
                 }
+                CityDiplomacyAndEventsModule dip = plugin.getCityDiplomacyModule();
+                if (dip != null) {
+                    int lvl = dip.getCityLevel(cityId);
+                    if (lvl >= 3) applySoftEffect(player, PotionEffectType.HERO_OF_THE_VILLAGE, 120, 0);
+                    if (lvl >= 4) applySoftEffect(player, PotionEffectType.SPEED, 100, 0);
+                    if (lvl >= 5) applySoftEffect(player, PotionEffectType.HASTE, 100, 0);
+                }
             } else if (DISTRICT_FORT.equals(district) && isIntruder(player, cityId)) {
                 applySoftEffect(player, PotionEffectType.GLOWING, 100, 0);
             }

@@ -36,7 +36,8 @@ public class CityMenuModule implements Listener {
         MAIN,
         DISTRICTS,
         CITIES,
-        STYLE
+        STYLE,
+        DIPLOMACY
     }
 
     public static final class CityMenuHolder implements InventoryHolder {
@@ -203,6 +204,13 @@ public class CityMenuModule implements Listener {
         passportLore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers + "/" + villagerCap);
         passportLore.add("");
         passportLore.add("§aБонус типа: §f" + type.getBonusDescription());
+        passportLore.add("§6Перк уровня: §f" + CityDiplomacyAndEventsModule.levelPerkDescription(level));
+        if (diplomacy != null) {
+            passportLore.add("§7" + diplomacy.getCityLevelProgressLine(cityId));
+        }
+        if (level >= 2) {
+            passportLore.add("§e▶ Клик — получить Знамя города");
+        }
         inv.setItem(4, makeItem(type.getIcon(), color + "§l" + cityName, passportLore.toArray(new String[0])));
 
         // Slot 19: Map
@@ -308,6 +316,16 @@ public class CityMenuModule implements Listener {
                     ready ? "§a▶ Клик — сдать заказ!" : "§7Соберите ресурсы и нажмите сюда"
             ));
         }
+
+        // Slot 31: Members & Diplomacy submenu
+        inv.setItem(31, makeItem(
+                Material.PLAYER_HEAD,
+                "§d§lУчастники и Союзы",
+                "§7Посмотреть состав города и управлять",
+                "§7союзами с другими государствами в 1 клик.",
+                "",
+                "§e▶ Клик — открыть дипломатию"
+        ));
 
         // Bottom row actions
         inv.setItem(38, makeItem(
@@ -503,6 +521,69 @@ public class CityMenuModule implements Listener {
         player.openInventory(inv);
     }
 
+    public void openDiplomacyMenu(Player player, String cityId) {
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.DIPLOMACY, cityId, null);
+        Inventory inv = Bukkit.createInventory(holder, 27, "§d§lУчастники и Союзы");
+        holder.setInventory(inv);
+        fillBorder(inv, Material.MAGENTA_STAINED_GLASS_PANE);
+
+        List<String> memberLore = new ArrayList<>();
+        org.bukkit.configuration.ConfigurationSection roles = plugin.getConfig().getConfigurationSection("cities." + cityId + ".roles");
+        CityGovernance.CityType myType = sultanate.getCityType(cityId);
+        if (roles != null) {
+            for (String uidStr : roles.getKeys(false)) {
+                try {
+                    UUID uid = UUID.fromString(uidStr);
+                    String pName = Bukkit.getOfflinePlayer(uid).getName();
+                    if (pName == null) pName = uidStr.substring(0, 8);
+                    String rLabel = myType.formatRole(roles.getString(uidStr, "CITIZEN"));
+                    boolean online = Bukkit.getPlayer(uid) != null;
+                    memberLore.add((online ? "§a● " : "§7○ ") + "§f" + pName + " §8— §e" + rLabel);
+                } catch (IllegalArgumentException ignored) {}
+            }
+        }
+        memberLore.add("");
+        memberLore.add("§7Пригласить друга: §f/city invite <ник>");
+        memberLore.add("§7Назначить роль: §f/city role <ник> deputy");
+        inv.setItem(10, makeItem(Material.PLAYER_HEAD, "§e§lЖители города", memberLore.toArray(new String[0])));
+
+        int slot = 12;
+        boolean isManager = sultanate.isCityManager(cityId, player.getUniqueId());
+        for (String otherId : sultanate.getAllCityIds()) {
+            if (otherId.equals(cityId) || slot > 16) continue;
+            boolean allied = diplomacy != null && diplomacy.areAllies(cityId, otherId);
+            String otherName = sultanate.getCityDisplayName(otherId);
+            String otherColor = sultanate.getCityColor(otherId);
+            holder.getSlotData().put(slot, (allied ? "neutral:" : "ally:") + otherName);
+            inv.setItem(slot, makeItem(
+                    allied ? Material.LIME_BANNER : Material.WHITE_BANNER,
+                    otherColor + "§l" + otherName + (allied ? " §a[СОЮЗ]" : " §7[Нейтрал]"),
+                    allied ? "§a+15% к доходу казны, без PvP, бесплатные визиты" : "§7Заключите союз для +15% дохода и бесплатных визитов",
+                    "",
+                    isManager ? (allied ? "§c▶ Клик — разорвать союз" : "§a▶ Клик — предложить/принять союз") : "§8Только руководство города"
+            ));
+            slot++;
+        }
+
+        inv.setItem(22, makeItem(Material.ARROW, "§7← Назад в меню города", "§8Вернуться"));
+        player.openInventory(inv);
+    }
+
+    private Material bannerForColor(String code) {
+        if (code == null) return Material.ORANGE_BANNER;
+        return switch (code) {
+            case "§b" -> Material.LIGHT_BLUE_BANNER;
+            case "§a" -> Material.LIME_BANNER;
+            case "§e" -> Material.YELLOW_BANNER;
+            case "§9" -> Material.BLUE_BANNER;
+            case "§5" -> Material.PURPLE_BANNER;
+            case "§c" -> Material.RED_BANNER;
+            case "§d" -> Material.PINK_BANNER;
+            case "§f" -> Material.WHITE_BANNER;
+            default -> Material.ORANGE_BANNER;
+        };
+    }
+
     // --- Event Handling ---
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -531,6 +612,7 @@ public class CityMenuModule implements Listener {
             case DISTRICTS -> handleDistrictClick(player, holder, slot);
             case CITIES -> handleCitiesClick(player, holder, slot);
             case STYLE -> handleStyleClick(player, holder, slot);
+            case DIPLOMACY -> handleDiplomacyClick(player, holder, slot);
         }
     }
 
@@ -580,6 +662,21 @@ public class CityMenuModule implements Listener {
             return;
         }
         switch (slot) {
+            case 4 -> {
+                int level = diplomacy != null ? diplomacy.getCityLevel(cityId) : 1;
+                if (level >= 2) {
+                    String color = sultanate.getCityColor(cityId);
+                    ItemStack banner = makeItem(
+                            bannerForColor(color),
+                            color + "§lЗнамя «" + sultanate.getCityDisplayName(cityId) + "»",
+                            "§7Государство: " + color + sultanate.getCityTypeLabel(cityId),
+                            "§7Символ города уровня " + level + "+"
+                    );
+                    player.getInventory().addItem(banner);
+                    player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.8f, 1.1f);
+                    player.sendMessage("§a[Город] §fВы получили " + color + "Знамя города§f!");
+                }
+            }
             case 19 -> {
                 player.closeInventory();
                 sultanate.handleCommand(player, new String[]{"map"});
@@ -616,6 +713,7 @@ public class CityMenuModule implements Listener {
                 sultanate.handleCommand(player, new String[]{"quest", "turnin"});
                 openMainMenu(player, cityId);
             }
+            case 31 -> openDiplomacyMenu(player, cityId);
             case 38 -> {
                 player.closeInventory();
                 sultanate.handleCommand(player, new String[]{"home"});
@@ -679,6 +777,23 @@ public class CityMenuModule implements Listener {
                 sultanate.changeCityColor(player, cityId, opt);
                 openStyleMenu(player, cityId);
             }
+        }
+    }
+
+    private void handleDiplomacyClick(Player player, CityMenuHolder holder, int slot) {
+        String cityId = holder.getCityId();
+        if (slot == 22) {
+            openMainMenu(player, cityId);
+            return;
+        }
+        String action = holder.getSlotData().get(slot);
+        if (action == null) return;
+        if (action.startsWith("ally:")) {
+            sultanate.handleCommand(player, new String[]{"ally", action.substring(5)});
+            openDiplomacyMenu(player, cityId);
+        } else if (action.startsWith("neutral:")) {
+            sultanate.handleCommand(player, new String[]{"neutral", action.substring(8)});
+            openDiplomacyMenu(player, cityId);
         }
     }
 

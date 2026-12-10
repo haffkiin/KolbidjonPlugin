@@ -150,6 +150,37 @@ public class CityDiplomacyAndEventsModule implements Listener {
         };
     }
 
+    public static String formatNextLevelProgress(int level, int chunks, int villagers, int distinctDistricts, int questsDone) {
+        return switch (level) {
+            case 1 -> "До Ур.2: чанки " + chunks + "/10, жит. " + villagers + "/4, районы " + distinctDistricts + "/1, заказы " + questsDone + "/1";
+            case 2 -> "До Ур.3: чанки " + chunks + "/13, жит. " + villagers + "/7, районы " + distinctDistricts + "/2, заказы " + questsDone + "/2";
+            case 3 -> "До Ур.4: чанки " + chunks + "/18, жит. " + villagers + "/10, районы " + distinctDistricts + "/4, заказы " + questsDone + "/4";
+            case 4 -> "До Ур.5: чанки " + chunks + "/25, жит. " + villagers + "/14, районы " + distinctDistricts + "/5, заказы " + questsDone + "/8";
+            default -> "Максимальный уровень достигнут!";
+        };
+    }
+
+    public static String levelPerkDescription(int level) {
+        return switch (level) {
+            case 2 -> "Доступно городское знамя (клик по Паспорту)";
+            case 3 -> "Герой деревни I по всему городу (скидки у жителей)";
+            case 4 -> "Постоянная Скорость I + Герой деревни I в городе";
+            case 5 -> "Постоянная Спешка I + Скорость I + Герой деревни I";
+            default -> "Базовый доход казны и приват территории";
+        };
+    }
+
+    public String getCityLevelProgressLine(String cityId) {
+        if (cityId == null) return "";
+        YamlConfiguration cfg = sultanate.getCitiesConfig();
+        int chunks = sultanate.getCityChunkCount(cityId);
+        int villagers = sultanate.getCityVillagerCount(cityId);
+        int distinct = districts != null ? districts.getDistinctDistrictCount(cityId) : 0;
+        int questsDone = cfg != null ? cfg.getInt("cities." + cityId + ".quests_done", 0) : 0;
+        int level = calculateCityLevel(chunks, villagers, distinct, questsDone);
+        return formatNextLevelProgress(level, chunks, villagers, distinct, questsDone);
+    }
+
     public static int baseIncomeForLevel(int level) {
         return switch (level) {
             case 2 -> 4;

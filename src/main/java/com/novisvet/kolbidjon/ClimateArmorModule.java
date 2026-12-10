@@ -62,12 +62,6 @@ public class ClimateArmorModule implements Listener {
         registerArmorRecipe("chain_chest", new ItemStack(Material.CHAINMAIL_CHESTPLATE), "I I", "NIN", "INI");
         registerArmorRecipe("chain_legs", new ItemStack(Material.CHAINMAIL_LEGGINGS), "NIN", "I I", "N N");
         registerArmorRecipe("chain_boots", new ItemStack(Material.CHAINMAIL_BOOTS), "N N", "I I");
-
-        ShapedRecipe swim = new ShapedRecipe(new NamespacedKey(plugin, "swim_trunks_recipe"), createSwimTrunks());
-        swim.shape("SLS", "L L");
-        swim.setIngredient('S', Material.STRING);
-        swim.setIngredient('L', Material.LEATHER);
-        safeAddRecipe(swim);
     }
 
     private void registerArmorRecipe(String key, ItemStack result, String... rows) {
@@ -163,6 +157,11 @@ public class ClimateArmorModule implements Listener {
         return false;
     }
 
+    public static boolean isCityDistrictSheltered(String district) {
+        return CityDistrictModule.DISTRICT_PARK.equals(district)
+                || CityDistrictModule.DISTRICT_RESIDENTIAL.equals(district);
+    }
+
     public static int capColdForShelter(int cold, boolean sheltered) {
         int clamped = Math.max(0, Math.min(100, cold));
         return sheltered ? Math.min(40, clamped) : clamped;
@@ -214,7 +213,16 @@ public class ClimateArmorModule implements Listener {
                 double temp = b.getTemperature();
                 boolean daytime = w.getEnvironment() == World.Environment.NORMAL && w.getTime() < 12000;
                 boolean inSky = b.getLightFromSky() >= 14;
-                boolean safeZone = plugin.isInMosque(player.getLocation()) || plugin.getReligionModule().isInChurch(player.getLocation());
+                boolean citySafe = false;
+                if (plugin.getSultanateModule() != null && plugin.getCityDistrictModule() != null) {
+                    String cid = plugin.getSultanateModule().findCityAtChunk(player.getLocation().getChunk());
+                    if (cid != null) {
+                        String dist = plugin.getCityDistrictModule().getChunkDistrict(cid,
+                                plugin.getSultanateModule().getChunkKey(player.getLocation().getChunk()));
+                        citySafe = isCityDistrictSheltered(dist);
+                    }
+                }
+                boolean safeZone = citySafe || plugin.isInMosque(player.getLocation()) || plugin.getReligionModule().isInChurch(player.getLocation());
                 boolean wearingTubeteika = "tubeteika".equals(plugin.getSpecialTag(player.getInventory().getHelmet()));
                 double heatTemperature = plugin.getConfig().getDouble("climate.heat-temperature", 1.5);
                 int heatMinWeight = Math.max(1, plugin.getConfig().getInt("climate.heat-min-weight", 6));
