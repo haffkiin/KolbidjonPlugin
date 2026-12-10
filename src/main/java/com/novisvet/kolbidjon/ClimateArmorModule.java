@@ -157,6 +157,33 @@ public class ClimateArmorModule implements Listener {
         return false;
     }
 
+    public static String formatArmorWeightBar(int weight, int heat, int cold, boolean sinking) {
+        int clampedWeight = Math.max(0, Math.min(16, weight));
+        StringBuilder sb = new StringBuilder();
+        if (clampedWeight > 0) {
+            if (clampedWeight >= 10) {
+                sb.append("§c⚖ Вес: ").append(clampedWeight).append("/16 §4(Тяжёлая)");
+            } else if (clampedWeight >= 5) {
+                sb.append("§e⚖ Вес: ").append(clampedWeight).append("/16 §7(Средняя)");
+            } else {
+                sb.append("§a⚖ Вес: ").append(clampedWeight).append("/16 §7(Лёгкая)");
+            }
+        }
+        String extra = null;
+        if (sinking) {
+            extra = "§9⚓ Тянет ко дну!";
+        } else if (heat >= 35) {
+            extra = (heat >= 60 ? "§6☀ Перегрев: " : "§e☀ Жара: ") + heat + "%";
+        } else if (cold >= 35) {
+            extra = (cold >= 55 ? "§b❄ Холод: " : "§3❄ Прохладно: ") + cold + "%";
+        }
+        if (extra != null) {
+            if (sb.length() > 0) sb.append(" §8| ");
+            sb.append(extra);
+        }
+        return sb.toString();
+    }
+
     public static boolean isCityDistrictSheltered(String district) {
         return CityDistrictModule.DISTRICT_PARK.equals(district)
                 || CityDistrictModule.DISTRICT_RESIDENTIAL.equals(district);
@@ -186,14 +213,14 @@ public class ClimateArmorModule implements Listener {
                 boolean hasSwimTrunks = "swim_trunks".equals(plugin.getSpecialTag(legs));
 
                 // 1. Water drag / swim trunks
+                boolean sinking = false;
                 if (player.isInWater()) {
                     heatLevel.put(player.getUniqueId(), 0);
                     if (weight >= 5) {
+                        sinking = true;
                         Vector vel = player.getVelocity();
                         player.setVelocity(vel.setY(Math.min(vel.getY(), -0.08)));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 0, true, false));
-                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
-                                "§9⚓ Тяжёлая броня («Джаггернаут») тянет ко дну! Сними броню или надень кольчугу/плавки.");
                     } else if (hasSwimTrunks && weight <= 1) {
                         player.addPotionEffect(new PotionEffect(PotionEffectType.DOLPHINS_GRACE, 45, 0, true, false));
                     }
@@ -247,17 +274,16 @@ public class ClimateArmorModule implements Listener {
                     if (heat >= 60) {
                         player.addPotionEffect(new PotionEffect(PotionEffectType.MINING_FATIGUE, 50, 0, true, false));
                         player.setExhaustion(player.getExhaustion() + 0.35f);
-                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
-                                "§6☀ Перегрев в тяжёлой броне (" + heat + "%)! Надень кольчугу, зайди в тень или выпей воды!");
                     }
                     if (heat >= 100) {
                         player.damage(1.0);
                     }
                 } else if (heat > 0) {
-                    heatLevel.put(player.getUniqueId(), Math.max(0, heat - 14));
+                    heat = Math.max(0, heat - 14);
+                    heatLevel.put(player.getUniqueId(), heat);
                 }
 
-                // 4. Winter / Cold Biomes & High Peaks (roof helps, but does not fully replace fire/leather)
+                // 4. Winter / Cold Biomes & High Peaks (roof caps cold safely below damage threshold)
                 int cold = coldLevel.getOrDefault(player.getUniqueId(), 0);
                 int warmth = getLeatherWarmthCount(player);
                 boolean freezingBiome = w.getEnvironment() == World.Environment.NORMAL
@@ -275,14 +301,19 @@ public class ClimateArmorModule implements Listener {
                     if (cold >= 55) {
                         player.setFreezeTicks(Math.min(140, player.getFreezeTicks() + 25));
                         player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 45, 0, true, false));
-                        ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1500L,
-                                "§b❄ Холод (" + cold + "%)! Надень кожаную броню, зайди в дом или погрейся у костра/факела!");
                     }
                     if (cold >= 100 && player.getHealth() > 2.0) {
                         player.damage(1.0);
                     }
                 } else if (cold > 0) {
-                    coldLevel.put(player.getUniqueId(), Math.max(0, cold - 16));
+                    cold = Math.max(0, cold - 16);
+                    coldLevel.put(player.getUniqueId(), cold);
+                }
+
+                // 5. Unified ActionBar HUD above hotbar/hunger (armor weight + climate)
+                String hudBar = formatArmorWeightBar(weight, heat, cold, sinking);
+                if (!hudBar.isEmpty()) {
+                    ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1600L, hudBar);
                 }
             }
         }, 30L, 30L);
