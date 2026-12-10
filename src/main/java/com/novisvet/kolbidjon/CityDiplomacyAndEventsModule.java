@@ -669,6 +669,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
         sultanate.saveCitiesConfig();
 
         String cityName = sultanate.getCityDisplayName(targetCityId);
+        plugin.updatePlayerRankDisplay(player);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
         notifyCityMembers(targetCityId, "§a[Город] §fИгрок §e" + player.getName() + " §fвступил в город «§e" + cityName + "§f»!");
         return true;
@@ -692,6 +693,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
         sultanate.saveCitiesConfig();
 
         player.sendMessage("§e[Город] §fВы покинули город «§e" + cityName + "§f».");
+        plugin.updatePlayerRankDisplay(player);
         notifyCityMembers(cityId, "§e[Город] §fИгрок §e" + player.getName() + " §fпокинул город.");
         return true;
     }
@@ -833,7 +835,13 @@ public class CityDiplomacyAndEventsModule implements Listener {
             }
         }
         if (newLevel > oldLevel) {
-            notifyCityMembers(cityId, "§6§l✦ ПОВЫШЕНИЕ УРОВНЯ ГОРОДА! ✦ §fТеперь город имеет уровень §e" + newLevel + " (" + getCityLevelTitle(cityId, newLevel) + ")§f!");
+            String lvlTitle = getCityLevelTitle(cityId, newLevel);
+            String cColor = sultanate.getCityColor(cityId);
+            notifyCityMembers(cityId, "§6§l✦ ПОВЫШЕНИЕ УРОВНЯ ГОРОДА! ✦ §fТеперь город имеет уровень §e" + newLevel + " (" + lvlTitle + ")§f!");
+            for (Player p : getOnlineCitizens(cityId)) {
+                p.sendTitle(cColor + "✦ Уровень " + newLevel + "! ✦", "§fТеперь ваш город — " + lvlTitle, 10, 65, 20);
+                p.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, p.getLocation().add(0, 1.2, 0), 24, 0.6, 0.6, 0.6, 0.12);
+            }
         }
         int nextReward = getEffectiveQuestReward(cityId, nextQuest.rewardEmeralds());
         player.sendMessage("§7Следующий заказ: §e" + nextQuest.russianLabel() + " ×" + nextQuest.amount() + " §7(награда: §a" + nextReward + " изумр.§7)");

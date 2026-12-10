@@ -8,6 +8,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
@@ -107,6 +110,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private final NamespacedKey npcJobKey;
     private final NamespacedKey npcCityKey;
     private final NamespacedKey raiderMobKey;
+    private final NamespacedKey raidCityKey;
     private final NamespacedKey villageDefenderKey;
     private final NamespacedKey captureOwnerKey;
     private final NamespacedKey captureSessionKey;
@@ -123,6 +127,9 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<UUID, Long> captureStartedAt = new HashMap<>();
     private final Map<UUID, String> captureSessionIds = new HashMap<>();
     private final Map<UUID, Long> secularCityMeritCooldown = new HashMap<>();
+    private final Map<String, BossBar> activeRaidBars = new HashMap<>();
+    private final Map<String, Integer> activeRaidRemaining = new HashMap<>();
+    private final Map<String, Integer> activeRaidTotal = new HashMap<>();
     private final Random random = new Random();
     private CityDistrictModule districtModule;
     private CityDiplomacyAndEventsModule diplomacyModule;
@@ -143,6 +150,7 @@ public class SultanateModule implements Listener, TabCompleter {
         this.npcJobKey = new NamespacedKey(plugin, "sultanate_npc_job");
         this.npcCityKey = new NamespacedKey(plugin, "sultanate_npc_city");
         this.raiderMobKey = new NamespacedKey(plugin, "sultanate_raider");
+        this.raidCityKey = new NamespacedKey(plugin, "sultanate_raid_city");
         this.villageDefenderKey = new NamespacedKey(plugin, "village_defender");
         this.captureOwnerKey = new NamespacedKey(plugin, "capture_owner");
         this.captureSessionKey = new NamespacedKey(plugin, "capture_session");
@@ -245,6 +253,36 @@ public class SultanateModule implements Listener, TabCompleter {
         return plugin.getConfig().getString("cities." + cityId + ".name", cityId);
     }
 
+    public static String formatCityChatTag(String color, String cityName, boolean isOwner) {
+        if (cityName == null || cityName.isBlank()) return "";
+        String clean = CityGovernance.sanitizeCustomText(cityName, 12);
+        if (clean.isEmpty()) return "";
+        String c = (color != null && !color.isBlank()) ? color : "§6";
+        String crown = isOwner ? "♛" : "";
+        return c + "[" + crown + clean + "] §f";
+    }
+
+    public static int calculateRaidReward(int level, int raidersCount) {
+        int clampedLevel = Math.max(1, Math.min(5, level));
+        return 8 + clampedLevel * 4;
+    }
+
+    public String getPlayerCityTag(Player player) {
+        if (player == null) return "";
+        String cityId = getPlayerCityId(player.getUniqueId());
+        if (cityId == null) return "";
+        return formatCityChatTag(getCityColor(cityId), getCityDisplayName(cityId), isCityOwner(cityId, player.getUniqueId()));
+    }
+
+    public void refreshCityMembersDisplay(String cityId) {
+        if (cityId == null) return;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (isCityMember(cityId, p.getUniqueId())) {
+                plugin.updatePlayerRankDisplay(p);
+            }
+        }
+    }
+
     public CityGovernance.CityType getCityType(String cityId) {
         if (cityId == null) return CityGovernance.CityType.SULTANATE;
         return CityGovernance.fromStored(plugin.getConfig().getString("cities." + cityId + ".type"));
@@ -325,6 +363,7 @@ public class SultanateModule implements Listener, TabCompleter {
         plugin.getConfig().set("cities." + cityId + ".color", color.code());
         plugin.getConfig().set("cities." + cityId + ".color_custom", true);
         plugin.saveConfig();
+        refreshCityMembersDisplay(cityId);
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.2f);
         player.sendMessage("§a[Город] §fЦвет города изменён на " + color.code() + "§l" + color.russianName() + "§a!");
         return true;
@@ -1208,15 +1247,26 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public void triggerRaid(String cityId, Location center) {
         if (center.getWorld() == null) return;
+        String cityName = getCityDisplayName(cityId);
         notifyCity(cityId, "§4§l[НАБЕГ!] §cНа " + getCityTypeLabel(cityId) + " идут налётчики! " + getCityType(cityId).getGuardLabel() + " выходит на защиту!");
+
+        clearRaidBar(cityId);
+        int raidSize = 4;
+        BossBar bar = Bukkit.createBossBar("§4⚔ Набег на «" + cityName + "» — осталось: " + raidSize, BarColor.RED, BarStyle.SEGMENTED_10);
+        bar.setProgress(1.0);
+        activeRaidBars.put(cityId, bar);
+        activeRaidRemaining.put(cityId, raidSize);
+        activeRaidTotal.put(cityId, raidSize);
+
         for (Player p : center.getWorld().getPlayers()) {
-            if (isWithin(center, p.getLocation(), getCityRadius(), getCityHeight())) {
+            if (isWithin(center, p.getLocation(), getCityRadius(), getCityHeight()) || isCityMember(cityId, p.getUniqueId())) {
                 p.playSound(p.getLocation(), Sound.EVENT_RAID_HORN, 1.0f, 1.0f);
+                bar.addPlayer(p);
             }
         }
         double raidDistance = Math.max(26.0, getCityRadius() * 0.4);
-        for (int i = 0; i < 4; i++) {
-            double ang = (Math.PI * 2 * i) / 4.0;
+        for (int i = 0; i < raidSize; i++) {
+            double ang = (Math.PI * 2 * i) / (double) raidSize;
             Location spawn = center.clone().add(Math.cos(ang) * raidDistance, 0, Math.sin(ang) * raidDistance);
             int gy = StructureModule.findNaturalGroundY(center.getWorld(), spawn.getBlockX(), spawn.getBlockZ());
             spawn.setY(gy > 0 ? gy + 1 : center.getWorld().getHighestBlockYAt(spawn) + 1);
@@ -1224,7 +1274,20 @@ public class SultanateModule implements Listener, TabCompleter {
             mob.setCustomName("§cНалётчик");
             mob.setCustomNameVisible(true);
             mob.getPersistentDataContainer().set(raiderMobKey, PersistentDataType.BYTE, (byte) 1);
+            mob.getPersistentDataContainer().set(raidCityKey, PersistentDataType.STRING, cityId);
         }
+
+        // Auto-expire raid bossbar after 3 minutes so it never gets stuck
+        Bukkit.getScheduler().runTaskLater(plugin, () -> clearRaidBar(cityId), 20L * 180L);
+    }
+
+    private void clearRaidBar(String cityId) {
+        BossBar old = activeRaidBars.remove(cityId);
+        if (old != null) {
+            old.removeAll();
+        }
+        activeRaidRemaining.remove(cityId);
+        activeRaidTotal.remove(cityId);
     }
 
     private void runCouncil(Player player, String[] args) {
@@ -1350,7 +1413,7 @@ public class SultanateModule implements Listener, TabCompleter {
         if (args.length == 1) {
             List<String> subs = Arrays.asList(
                     "menu", "info", "help", "create", "type", "title", "color", "motto", "rename",
-                    "recruit", "buychunk", "chunks",
+                    "recruit", "buychunk", "chunks", "borders",
                     "map", "district", "guard", "home", "visit",
                     "treasury", "deposit", "withdraw", "role", "ally", "neutral",
                     "invite", "join", "leave", "kick", "list", "quest",
@@ -1482,7 +1545,10 @@ public class SultanateModule implements Listener, TabCompleter {
             plugin.getNpcAiModule().spawnAdvisorAt(player.getLocation());
         }
         String color = getCityColor(cityId);
+        plugin.updatePlayerRankDisplay(player);
         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
+        player.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, player.getLocation().add(0, 1.2, 0), 30, 0.7, 0.7, 0.7, 0.15);
+        player.sendTitle(color + "✦ " + cityName + " ✦", "§f" + chosenType.getDisplayName() + " основано!", 10, 65, 20);
         Bukkit.broadcastMessage(color + "§l[" + chosenType.getDisplayName().toUpperCase(Locale.ROOT) + "] §f"
                 + player.getName() + " основал «" + color + cityName + "§f» (" + chosenType.getDisplayName() + ")!");
         player.sendMessage("§a[Город] §fВыделено §e" + starterChunks.size() + " стартовых чанков (3×3)§f. Жители: §e" + String.join(", ", starterNames) + "§f.");
@@ -1761,6 +1827,7 @@ public class SultanateModule implements Listener, TabCompleter {
                 }
                 plugin.getConfig().set("cities." + cityId + ".name", newName);
                 plugin.saveConfig();
+                refreshCityMembersDisplay(cityId);
                 player.sendMessage("§a[Город] §fГород переименован в «" + getCityColor(cityId) + newName + "§f»!");
                 return true;
             }
@@ -1844,7 +1911,12 @@ public class SultanateModule implements Listener, TabCompleter {
                 player.sendMessage("§a[Город] §fЧанк (§e" + cx + ", " + cz + "§f) куплен за §e" + cost + " изумрудов§f! Всего чанков: §e" + chunks.size() + "§f. Следующий чанк: §e" + getNextChunkPrice(cityId) + " изумр.");
                 return true;
             }
-            case "chunks", "чанки", "границы", "borders" -> {
+            case "borders", "границы" -> {
+                if (districtModule != null) return districtModule.toggleBordersCommand(player);
+                player.sendMessage("§cМодуль границ недоступен.");
+                return true;
+            }
+            case "chunks", "чанки" -> {
                 World world = player.getWorld();
                 int cx = player.getLocation().getBlockX() >> 4;
                 int cz = player.getLocation().getBlockZ() >> 4;
@@ -2255,6 +2327,35 @@ public class SultanateModule implements Listener, TabCompleter {
     @EventHandler
     public void onDefenderDeath(EntityDeathEvent event) {
         PersistentDataContainer pdc = event.getEntity().getPersistentDataContainer();
+        if (pdc.has(raiderMobKey, PersistentDataType.BYTE)) {
+            String raidCity = pdc.get(raidCityKey, PersistentDataType.STRING);
+            if (raidCity != null && activeRaidRemaining.containsKey(raidCity)) {
+                int rem = Math.max(0, activeRaidRemaining.get(raidCity) - 1);
+                int total = Math.max(1, activeRaidTotal.getOrDefault(raidCity, 4));
+                BossBar bar = activeRaidBars.get(raidCity);
+                if (rem <= 0) {
+                    clearRaidBar(raidCity);
+                    int level = diplomacyModule != null ? diplomacyModule.getCityLevel(raidCity) : 1;
+                    int reward = calculateRaidReward(level, total);
+                    addCityTreasury(raidCity, reward);
+                    String cityName = getCityDisplayName(raidCity);
+                    for (Player p : Bukkit.getOnlinePlayers()) {
+                        if (isCityMember(raidCity, p.getUniqueId())) {
+                            p.sendTitle("§a✦ Набег отбит! ✦", "§e+" + reward + " изумр. в казну «" + cityName + "»", 10, 60, 20);
+                            p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.1f);
+                            p.sendMessage("§a§l[ПОБЕДА] §fНабег на «" + getCityColor(raidCity) + cityName + "§f» отбит! Награда: §e+" + reward + " изумр. §fв казну.");
+                        }
+                    }
+                } else {
+                    activeRaidRemaining.put(raidCity, rem);
+                    if (bar != null) {
+                        bar.setTitle("§4⚔ Набег на «" + getCityDisplayName(raidCity) + "» — осталось: " + rem);
+                        bar.setProgress((double) rem / (double) total);
+                    }
+                }
+            }
+            return;
+        }
         if (!pdc.has(villageDefenderKey, PersistentDataType.BYTE)) return;
         String ownerRaw = pdc.get(captureOwnerKey, PersistentDataType.STRING);
         UUID ownerId = null;

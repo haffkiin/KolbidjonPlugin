@@ -442,17 +442,17 @@ public class KolbidjonItemsModule implements Listener {
         String modelId = detectModelId(event.getItem());
         if (modelId == null || !CUSTOM_FOOD_MODELS.contains(modelId)) return;
         Player player = event.getPlayer();
-        Particle particle = ("zamzam".equals(modelId) || "traveler_water".equals(modelId))
-                ? Particle.ENCHANT
-                : Particle.HAPPY_VILLAGER;
-        player.getWorld().spawnParticle(
-                particle,
-                player.getLocation().add(0, 1.2, 0),
-                6,
-                0.35,
-                0.35,
-                0.35,
-                0.02
-        );
+        if ("zamzam".equals(modelId) || "traveler_water".equals(modelId)) {
+            player.getWorld().spawnParticle(Particle.SPLASH, player.getLocation().add(0, 1.2, 0), 12, 0.35, 0.3, 0.35, 0.05);
+            player.getWorld().spawnParticle(Particle.ENCHANT, player.getLocation().add(0, 1.2, 0), 8, 0.35, 0.35, 0.35, 0.03);
+            player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.6f, 1.3f);
+        } else if ("sacred_plov".equals(modelId) || "halal_shawarma".equals(modelId)) {
+            player.getWorld().spawnParticle(Particle.CAMPFIRE_COSY_SMOKE, player.getLocation().add(0, 1.4, 0), 5, 0.25, 0.2, 0.25, 0.01);
+            player.getWorld().spawnParticle(Particle.HEART, player.getLocation().add(0, 1.5, 0), 4, 0.35, 0.25, 0.35, 0.02);
+            player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_BURP, 0.5f, 1.2f);
+        } else {
+            player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, player.getLocation().add(0, 1.2, 0), 8, 0.35, 0.35, 0.35, 0.02);
+            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.5f, 1.25f);
+        }
     }
 }

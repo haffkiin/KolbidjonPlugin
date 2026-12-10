@@ -1424,6 +1424,7 @@ public class ReligionModule implements Listener {
             setFaith(player, Faith.ISLAM);
             plugin.giveIslamicStarterBooksIfMissing(player);
             player.closeInventory();
+            player.sendTitle("§2✦ Ислам ✦", "§7Путь Мира и Молитвы выбран", 10, 55, 15);
             player.sendMessage("§2[Религия] §aТы выбрал путь Ислама! (§f/namaz, /quran, /halal§a)");
         } else if (slot == 12) {
             if (!canSwitchFaith(player, Faith.CHRISTIANITY)) return;
@@ -1438,17 +1439,20 @@ public class ReligionModule implements Listener {
             if (!hasBible) player.getInventory().addItem(createBibleBook());
             player.closeInventory();
             player.playSound(player.getLocation(), Sound.BLOCK_BELL_USE, 0.9f, 1.1f);
+            player.sendTitle("§e✦ Православие ✦", "§7Путь Милосердия выбран", 10, 55, 15);
             player.sendMessage("§e[Религия] §aТы выбрал Православный путь! (§f/prayer, /religion priest§a)");
         } else if (slot == 14) {
             if (!canSwitchFaith(player, Faith.BUDDHISM)) return;
             setFaith(player, Faith.BUDDHISM);
             player.closeInventory();
             player.playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 0.7f);
+            player.sendTitle("§6✦ Буддизм ✦", "§7Срединный путь выбран", 10, 55, 15);
             player.sendMessage("§6[Религия] §aТы выбрал Буддизм — Срединный путь. Созерцай: §f/meditate§a, статус: §f/religion status§a.");
         } else if (slot == 16) {
             if (!canSwitchFaith(player, Faith.SECULAR)) return;
             setFaith(player, Faith.SECULAR);
             player.closeInventory();
+            player.sendTitle("§f✦ Светский путь ✦", "§7Путь воли и меча выбран", 10, 55, 15);
             player.sendMessage("§7[Религия] §fТы выбрал Светский путь — путь воли и меча! (§f/religion status§f)");
         } else if (slot == 22) {
             Faith cur = getFaith(player);

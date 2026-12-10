@@ -809,22 +809,23 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private String getDisplayPrefix(Player player, int iman) {
+        String cityTag = sultanateModule != null ? sultanateModule.getPlayerCityTag(player) : "";
         if (religionModule != null) {
             ReligionModule.Faith faith = religionModule.getFaith(player);
             if (faith == ReligionModule.Faith.NONE) {
-                return "§7[Путник] §f";
+                return cityTag + "§7[Путник] §f";
             }
             if (faith == ReligionModule.Faith.CHRISTIANITY) {
-                return religionModule.getChristianRankPrefix(religionModule.getPiety(player));
+                return cityTag + religionModule.getChristianRankPrefix(religionModule.getPiety(player));
             }
             if (faith == ReligionModule.Faith.BUDDHISM) {
-                return religionModule.getBuddhismRankPrefix(religionModule.getKarma(player));
+                return cityTag + religionModule.getBuddhismRankPrefix(religionModule.getKarma(player));
             }
             if (faith == ReligionModule.Faith.SECULAR) {
-                return religionModule.getSecularRankPrefix(religionModule.getSecularMerit(player));
+                return cityTag + religionModule.getSecularRankPrefix(religionModule.getSecularMerit(player));
             }
         }
-        return getRankPrefix(iman);
+        return cityTag + getRankPrefix(iman);
     }
 
     private void loadMosques() {

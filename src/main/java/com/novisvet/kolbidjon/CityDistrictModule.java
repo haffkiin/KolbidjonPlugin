@@ -2,6 +2,7 @@ package com.novisvet.kolbidjon;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -9,6 +10,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.Ageable;
@@ -72,9 +74,11 @@ public class CityDistrictModule implements Listener {
     private final NamespacedKey guardCityKey;
     private final Random random = new Random();
     private final Map<UUID, Long> fortAlertCooldown = new HashMap<>();
+    private final Set<UUID> borderViewers = new java.util.HashSet<>();
 
     private BukkitTask buffTask;
     private BukkitTask farmGrowthTask;
+    private BukkitTask borderRenderTask;
 
     public CityDistrictModule(KolbidjonPlugin plugin, SultanateModule sultanate) {
         this.plugin = plugin;
@@ -86,6 +90,7 @@ public class CityDistrictModule implements Listener {
         stopTasks();
         buffTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickPlayerDistrictEffects, 40L, 60L);
         farmGrowthTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickFarmGrowth, 100L, 200L);
+        borderRenderTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickCityBorderParticles, 20L, 20L);
     }
 
     public void stopTasks() {
@@ -97,7 +102,104 @@ public class CityDistrictModule implements Listener {
             farmGrowthTask.cancel();
             farmGrowthTask = null;
         }
+        if (borderRenderTask != null) {
+            borderRenderTask.cancel();
+            borderRenderTask = null;
+        }
         fortAlertCooldown.clear();
+        borderViewers.clear();
+    }
+
+    public static int[] rgbForColorCode(String code) {
+        if (code == null) return new int[]{255, 170, 0};
+        return switch (code) {
+            case "§b" -> new int[]{85, 255, 255};
+            case "§a" -> new int[]{85, 255, 85};
+            case "§e" -> new int[]{255, 255, 85};
+            case "§9" -> new int[]{85, 85, 255};
+            case "§5" -> new int[]{170, 0, 170};
+            case "§c" -> new int[]{255, 85, 85};
+            case "§d" -> new int[]{255, 85, 255};
+            case "§f" -> new int[]{255, 255, 255};
+            default -> new int[]{255, 170, 0};
+        };
+    }
+
+    public static boolean isOuterEdge(boolean neighborOwned) {
+        return !neighborOwned;
+    }
+
+    public boolean toggleBordersCommand(Player player) {
+        UUID id = player.getUniqueId();
+        if (borderViewers.remove(id)) {
+            player.sendMessage("§e[Границы] §fПостоянная подсветка границ города §cвыключена§f.");
+            return true;
+        }
+        String cityId = sultanate.getPlayerCityId(id);
+        if (cityId == null) {
+            cityId = sultanate.findCityAtChunk(player.getLocation().getChunk());
+        }
+        if (cityId == null) {
+            player.sendMessage("§c[Границы] §fВы не состоите в городе и не стоите на территории города.");
+            return true;
+        }
+        borderViewers.add(id);
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7f, 1.3f);
+        player.sendMessage("§a[Границы] §fПодсветка внешнего периметра города §aвключена§f! Введите §e/city borders §fещё раз, чтобы выключить.");
+        return true;
+    }
+
+    @EventHandler
+    public void onViewerQuit(PlayerQuitEvent event) {
+        borderViewers.remove(event.getPlayer().getUniqueId());
+    }
+
+    private void tickCityBorderParticles() {
+        if (borderViewers.isEmpty()) return;
+        for (UUID viewerId : new java.util.ArrayList<>(borderViewers)) {
+            Player player = Bukkit.getPlayer(viewerId);
+            if (player == null || !player.isOnline()) {
+                borderViewers.remove(viewerId);
+                continue;
+            }
+            String cityId = sultanate.getPlayerCityId(viewerId);
+            if (cityId == null) {
+                cityId = sultanate.findCityAtChunk(player.getLocation().getChunk());
+            }
+            if (cityId == null) continue;
+
+            World world = player.getWorld();
+            String wName = world.getName();
+            Set<String> chunks = sultanate.getCityChunks(cityId);
+            int pCx = player.getLocation().getBlockX() >> 4;
+            int pCz = player.getLocation().getBlockZ() >> 4;
+            double y = player.getLocation().getY() + 1.0;
+
+            int[] rgb = rgbForColorCode(sultanate.getCityColor(cityId));
+            Particle.DustOptions dust = new Particle.DustOptions(Color.fromRGB(rgb[0], rgb[1], rgb[2]), 1.35f);
+
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    int cx = pCx + dx;
+                    int cz = pCz + dz;
+                    if (!chunks.contains(sultanate.getChunkKey(wName, cx, cz))) continue;
+                    int minX = cx << 4;
+                    int minZ = cz << 4;
+                    if (isOuterEdge(chunks.contains(sultanate.getChunkKey(wName, cx, cz - 1)))) {
+                        for (int i = 0; i <= 16; i += 2) player.spawnParticle(Particle.DUST, minX + i, y, minZ, 1, 0, 0, 0, 0, dust);
+                    }
+                    if (isOuterEdge(chunks.contains(sultanate.getChunkKey(wName, cx, cz + 1)))) {
+                        for (int i = 0; i <= 16; i += 2) player.spawnParticle(Particle.DUST, minX + i, y, minZ + 16, 1, 0, 0, 0, 0, dust);
+                    }
+                    if (isOuterEdge(chunks.contains(sultanate.getChunkKey(wName, cx - 1, cz)))) {
+                        for (int i = 0; i <= 16; i += 2) player.spawnParticle(Particle.DUST, minX, y, minZ + i, 1, 0, 0, 0, 0, dust);
+                    }
+                    if (isOuterEdge(chunks.contains(sultanate.getChunkKey(wName, cx + 1, cz)))) {
+                        for (int i = 0; i <= 16; i += 2) player.spawnParticle(Particle.DUST, minX + 16, y, minZ + i, 1, 0, 0, 0, 0, dust);
+                    }
+                }
+            }
+        }
     }
 
     // --- Pure Static Helpers (unit-tested in CityDistrictCheck) ---

@@ -137,6 +137,7 @@ public class SmartMobAiModule implements Listener {
         if (dir.lengthSquared() < 0.01) return;
         dir.normalize().multiply(0.68).setY(0.32);
         zombie.setVelocity(dir);
+        zombie.getWorld().spawnParticle(Particle.CLOUD, zombie.getLocation().add(0, 0.3, 0), 8, 0.3, 0.1, 0.3, 0.04);
         zombie.getWorld().playSound(zombie.getLocation(), Sound.ENTITY_ZOMBIE_AMBIENT, 0.7f, 1.3f);
     }
 
@@ -151,6 +152,7 @@ public class SmartMobAiModule implements Listener {
         if (away.lengthSquared() < 0.01) return;
         away.normalize().multiply(0.62).setY(0.30);
         skeleton.setVelocity(away);
+        skeleton.getWorld().spawnParticle(Particle.CLOUD, skeleton.getLocation().add(0, 0.2, 0), 7, 0.25, 0.1, 0.25, 0.03);
         skeleton.getWorld().playSound(skeleton.getLocation(), Sound.ENTITY_SKELETON_STEP, 0.8f, 1.25f);
     }
 
@@ -192,10 +194,16 @@ public class SmartMobAiModule implements Listener {
         long now = System.currentTimeMillis();
         if (isOnCooldown(zombie.getUniqueId(), now, 7_000L)) return;
 
+        boolean called = false;
         for (Entity nearby : zombie.getNearbyEntities(14, 6, 14)) {
             if (nearby instanceof Zombie ally && !ally.isDead() && ally.getTarget() == null) {
                 ally.setTarget(attacker);
+                called = true;
             }
+        }
+        if (called) {
+            zombie.getWorld().spawnParticle(Particle.ANGRY_VILLAGER, zombie.getLocation().add(0, 1.8, 0), 5, 0.3, 0.2, 0.3, 0.02);
+            zombie.getWorld().playSound(zombie.getLocation(), Sound.ENTITY_ZOMBIE_AMBIENT, 0.85f, 0.7f);
         }
     }
 
@@ -203,11 +211,12 @@ public class SmartMobAiModule implements Listener {
     public void onSkeletonShoot(EntityShootBowEvent event) {
         if (!isEnabled()) return;
         if (!plugin.getConfig().getBoolean("smart-mobs.skeleton-slow-arrow", true)) return;
-        if (!(event.getEntity() instanceof Skeleton)) return;
+        if (!(event.getEntity() instanceof Skeleton skeleton)) return;
         if (!(event.getProjectile() instanceof Arrow arrow)) return;
         if (random.nextInt(100) >= 25) return;
 
         arrow.addCustomEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 3, 0), true);
+        skeleton.getWorld().spawnParticle(Particle.SNOWFLAKE, skeleton.getEyeLocation(), 6, 0.2, 0.2, 0.2, 0.03);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -263,6 +272,8 @@ public class SmartMobAiModule implements Listener {
             event.getDrops().add(new ItemStack(Material.GOLDEN_APPLE, 1));
         }
         event.setDroppedExp(event.getDroppedExp() + 25);
+        entity.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, entity.getLocation().add(0, 1.0, 0), 20, 0.5, 0.5, 0.5, 0.12);
+        entity.getWorld().playSound(entity.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.35f);
     }
 
     public static boolean isEligibleForElite(EntityType type) {
