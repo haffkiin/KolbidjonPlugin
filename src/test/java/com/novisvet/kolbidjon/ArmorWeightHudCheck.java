@@ -7,30 +7,32 @@ public final class ArmorWeightHudCheck {
     }
 
     public static void main(String[] args) {
-        // 1. Naked player without climate warning gets empty string (no HUD clutter)
-        check("".equals(ClimateArmorModule.formatArmorWeightBar(0, 0, 0, false)),
-                "zero weight and no climate should return empty bar");
+        // 1. Naked player gets empty glyph bar
+        check("".equals(ClimateArmorModule.buildWeightHudGlyphs(0)),
+                "zero weight should return empty glyph bar");
 
-        // 2. Light / Medium / Heavy categories
-        String light = ClimateArmorModule.formatArmorWeightBar(3, 0, 0, false);
-        check(light.contains("3/16") && light.contains("Лёгкая"), "light weight label, got: " + light);
+        // 2. Light / Medium / Heavy glyph bars start with +101px offset (\uE110) and contain 10 icons + 9 negative-space strides (\uE111)
+        String light = ClimateArmorModule.buildWeightHudGlyphs(3);
+        check(light.startsWith("\uE110"), "must start with right-side offset glyph");
+        check(light.length() == 1 + 10 + 9, "must be 1 offset + 10 icons + 9 strides, got " + light.length());
+        check(light.indexOf('\uE102') >= 0 || light.indexOf('\uE101') >= 0, "light tier uses light glyphs");
+        check(light.indexOf('\uE100') >= 0, "partial weight includes empty icons");
 
-        String medium = ClimateArmorModule.formatArmorWeightBar(8, 0, 0, false);
-        check(medium.contains("8/16") && medium.contains("Средняя"), "medium weight label, got: " + medium);
+        String med = ClimateArmorModule.buildWeightHudGlyphs(6);
+        check(med.length() == 20, "medium bar length 20");
+        check(med.indexOf('\uE104') >= 0 || med.indexOf('\uE103') >= 0, "medium tier uses medium glyphs");
 
-        String heavy = ClimateArmorModule.formatArmorWeightBar(12, 0, 0, false);
-        check(heavy.contains("12/16") && heavy.contains("Тяжёлая"), "heavy weight label, got: " + heavy);
+        String heavyFull = ClimateArmorModule.buildWeightHudGlyphs(16);
+        check(heavyFull.length() == 20, "max heavy bar length 20");
+        check(heavyFull.indexOf('\uE106') >= 0 && heavyFull.indexOf('\uE100') < 0,
+                "16/16 weight fills all 10 heavy icons with no empty icons");
 
-        // 3. Combined with sinking, heat, and cold without flickering
-        String sinking = ClimateArmorModule.formatArmorWeightBar(8, 0, 0, true);
-        check(sinking.contains("8/16") && sinking.contains("Тянет ко дну"), "sinking combined, got: " + sinking);
+        // 3. Climate text warning helper still works cleanly
+        check("".equals(ClimateArmorModule.formatClimateWarning(0, 0, false)), "no warning when mild");
+        check(ClimateArmorModule.formatClimateWarning(65, 0, false).contains("65%"), "heat warning");
+        check(ClimateArmorModule.formatClimateWarning(0, 60, false).contains("60%"), "cold warning");
+        check(ClimateArmorModule.formatClimateWarning(0, 0, true).contains("тянет ко дну"), "sinking warning");
 
-        String hot = ClimateArmorModule.formatArmorWeightBar(10, 65, 0, false);
-        check(hot.contains("10/16") && hot.contains("65%"), "heat combined, got: " + hot);
-
-        String coldOnly = ClimateArmorModule.formatArmorWeightBar(0, 0, 60, false);
-        check(!coldOnly.contains("/16") && coldOnly.contains("60%"), "cold without armor shows cold, got: " + coldOnly);
-
-        System.out.println("PASS: ArmorWeightHud light/medium/heavy categories and climate combination");
+        System.out.println("PASS: ArmorWeightHud 10-icon vanilla glyph bar & climate warnings");
     }
 }

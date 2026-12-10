@@ -1,5 +1,6 @@
 package com.novisvet.kolbidjon;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 
 import java.util.Map;
@@ -37,6 +38,13 @@ public final class ActionBarManager {
         if (player == null || message == null) return;
         if (shouldAllow(player.getUniqueId(), priority, System.currentTimeMillis(), ttlMs)) {
             player.sendActionBar(message);
+        }
+    }
+
+    public static void sendComponent(Player player, int priority, long ttlMs, Component component) {
+        if (player == null || component == null) return;
+        if (shouldAllow(player.getUniqueId(), priority, System.currentTimeMillis(), ttlMs)) {
+            player.sendActionBar(component);
         }
     }
 

@@ -1,5 +1,7 @@
 package com.novisvet.kolbidjon;
 
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Material;
@@ -157,31 +159,50 @@ public class ClimateArmorModule implements Listener {
         return false;
     }
 
-    public static String formatArmorWeightBar(int weight, int heat, int cold, boolean sinking) {
-        int clampedWeight = Math.max(0, Math.min(16, weight));
-        StringBuilder sb = new StringBuilder();
-        if (clampedWeight > 0) {
-            if (clampedWeight >= 10) {
-                sb.append("§c⚖ Вес: ").append(clampedWeight).append("/16 §4(Тяжёлая)");
-            } else if (clampedWeight >= 5) {
-                sb.append("§e⚖ Вес: ").append(clampedWeight).append("/16 §7(Средняя)");
+    private static final Key HUD_FONT_KEY = Key.key("kolbidjon", "hud");
+
+    public static String buildWeightHudGlyphs(int weight) {
+        int clamped = Math.max(0, Math.min(16, weight));
+        if (clamped == 0) return "";
+        int points = Math.max(1, Math.min(20, (int) Math.round(clamped * 20.0 / 16.0)));
+        char fullGlyph;
+        char halfGlyph;
+        if (clamped >= 10) {
+            fullGlyph = '\uE106';
+            halfGlyph = '\uE105';
+        } else if (clamped >= 5) {
+            fullGlyph = '\uE104';
+            halfGlyph = '\uE103';
+        } else {
+            fullGlyph = '\uE102';
+            halfGlyph = '\uE101';
+        }
+        char emptyGlyph = '\uE100';
+
+        // 10 icons aligned right-to-left above the hunger bar (+101px offset, -2px stride)
+        StringBuilder sb = new StringBuilder(20);
+        sb.append('\uE110');
+        for (int i = 9; i >= 0; i--) {
+            int slotMin = i * 2 + 1;
+            if (points >= slotMin + 1) {
+                sb.append(fullGlyph);
+            } else if (points == slotMin) {
+                sb.append(halfGlyph);
             } else {
-                sb.append("§a⚖ Вес: ").append(clampedWeight).append("/16 §7(Лёгкая)");
+                sb.append(emptyGlyph);
+            }
+            if (i > 0) {
+                sb.append('\uE111');
             }
         }
-        String extra = null;
-        if (sinking) {
-            extra = "§9⚓ Тянет ко дну!";
-        } else if (heat >= 35) {
-            extra = (heat >= 60 ? "§6☀ Перегрев: " : "§e☀ Жара: ") + heat + "%";
-        } else if (cold >= 35) {
-            extra = (cold >= 55 ? "§b❄ Холод: " : "§3❄ Прохладно: ") + cold + "%";
-        }
-        if (extra != null) {
-            if (sb.length() > 0) sb.append(" §8| ");
-            sb.append(extra);
-        }
         return sb.toString();
+    }
+
+    public static String formatClimateWarning(int heat, int cold, boolean sinking) {
+        if (sinking) return "§9⚓ Тяжёлая броня тянет ко дну!";
+        if (heat >= 60) return "§6☀ Перегрев (" + heat + "%)! Зайди в тень, воду или сними тяжёлую броню.";
+        if (cold >= 55) return "§b❄ Холод (" + cold + "%)! Надень кожу, зайди в дом или к костру.";
+        return "";
     }
 
     public static boolean isCityDistrictSheltered(String district) {
@@ -310,10 +331,16 @@ public class ClimateArmorModule implements Listener {
                     coldLevel.put(player.getUniqueId(), cold);
                 }
 
-                // 5. Unified ActionBar HUD above hotbar/hunger (armor weight + climate)
-                String hudBar = formatArmorWeightBar(weight, heat, cold, sinking);
-                if (!hudBar.isEmpty()) {
-                    ActionBarManager.send(player, ActionBarManager.PRIORITY_CLIMATE, 1600L, hudBar);
+                // 5. Vanilla-style 10-icon weight bar above hunger (or urgent climate warning)
+                String warning = formatClimateWarning(heat, cold, sinking);
+                if (!warning.isEmpty()) {
+                    ActionBarManager.send(player, ActionBarManager.PRIORITY_AMBIENT, 1600L, warning);
+                } else if (weight > 0 && player.getRemainingAir() >= player.getMaximumAir()) {
+                    String glyphs = buildWeightHudGlyphs(weight);
+                    if (!glyphs.isEmpty()) {
+                        ActionBarManager.sendComponent(player, ActionBarManager.PRIORITY_CLIMATE, 1600L,
+                                Component.text(glyphs).font(HUD_FONT_KEY));
+                    }
                 }
             }
         }, 30L, 30L);
