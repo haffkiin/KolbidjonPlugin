@@ -32,12 +32,30 @@
 ## 3. Сборка и запуск тестов (Windows PowerShell + JDK 21)
 
 - Целевая версия Java: **JDK 21** (`javac --release 21 -encoding UTF-8`).
-- При локальной компиляции и запуске `*Check.java` в `-cp` обязательно включать:
-  1. Paper/Bukkit API JAR (`lib\*`)
-  2. Зависимости сервера (`lib\serverlibs\*`, включая Guava `Preconditions`)
-  3. `gson-2.14.0.jar` (для `NpcDialogueTransport.java` и `Strictness`)
-- Итоговый артефакт: `KolbidjonPlugin.jar` в корне репозитория (содержит скомпилированные классы + `plugin.yml`, `config.yml` и ресурсы из `src/main/resources/`).
+- Локальные библиотеки для сборки (`Paper API`, `Guava`, `Gson 2.14.0`) лежат в:
+  - `$scratch = "C:\Users\haffkin\.gemini\antigravity\brain\c669d2fe-d9fc-460f-993d-9660a3bd4112\scratch"`
+  - `$cp = "$scratch\lib\*;$scratch\lib\serverlibs\*;$scratch\server_staging\libraries\com\google\code\gson\gson\2.14.0\gson-2.14.0.jar"`
+- **Готовая команда компиляции, прогона всех 16 тестов и сборки JAR** (из корня воркспейса):
+  ```powershell
+  $scratch = "C:\Users\haffkin\.gemini\antigravity\brain\c669d2fe-d9fc-460f-993d-9660a3bd4112\scratch"
+  $cp = "$scratch\lib\*;$scratch\lib\serverlibs\*;$scratch\server_staging\libraries\com\google\code\gson\gson\2.14.0\gson-2.14.0.jar"
+  $outMain = "KolbidjonPlugin\build\classes\main"
+  $outTest = "KolbidjonPlugin\build\classes\test"
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $outMain, $outTest
+  New-Item -ItemType Directory -Force $outMain, $outTest | Out-Null
+  javac --release 21 -encoding UTF-8 -cp $cp -d $outMain (Get-ChildItem -Recurse -Filter "*.java" "KolbidjonPlugin\src\main\java").FullName
+  javac --release 21 -encoding UTF-8 -cp "$outMain;$cp" -d $outTest (Get-ChildItem -Recurse -Filter "*.java" "KolbidjonPlugin\src\test\java").FullName
+  foreach ($f in Get-ChildItem -Recurse -Filter "*Check.java" "KolbidjonPlugin\src\test\java") { java -cp "$outTest;$outMain;$cp" ("com.novisvet.kolbidjon." + $f.BaseName); if ($LASTEXITCODE -ne 0) { exit 1 } }
+  Copy-Item -Force "KolbidjonPlugin\src\main\resources\*" $outMain
+  jar --create --file "KolbidjonPlugin\KolbidjonPlugin.jar" -C $outMain .
+  ```
 - В Windows PowerShell 5.1 не использовать `&&` — разделять команды через `;` или переносы строк.
+
+### Смежные пути воркспейса
+- **Ресурспак:** `..\KolbidjonResourcePack\` и `..\KolbidjonResourcePack.zip` (публикация через GitHub Release `haffkiin/kolbidjon-resource-pack`).
+- **Локальные бэкапы:** `..\backups\KolbidjonPlugin_backup_YYYY-MM-DD.zip`.
+- **Скриншоты игрока (Minecraft):** `C:\Users\haffkin\AppData\Roaming\ModrinthApp\profiles\Fabulously Optimized (1)\screenshots\`.
+- **Основной сервер (продакшн):** `hi4.qwertyx.host:27696` (Paper 26.2, 2 ГБ RAM). Тестовый сервер `x1.qwertyx.host:26923` отключён.
 
 ---
 

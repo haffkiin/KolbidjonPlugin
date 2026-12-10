@@ -56,3 +56,15 @@
 - **Мгновенное переключение:** `/kolbidjon mobai on|off|status` и секция `smart-mobs.*` в `config.yml`.
 - **Механики:** зов стаи и рывок у зомби, отскок и замедляющая стрела у скелетов, временная паутина у пауков, 5% шанс элитного ночного моба.
 - **Запрещено:** выламывание деревянных дверей и любые усиления криперов.
+
+---
+
+## 6. Карта исходников (29 классов) и тестов (16 проверок)
+
+- **Ядро:** `KolbidjonPlugin.java`, `WorldPoint.java` (`WorldPointCheck.java`)
+- **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
+- **Предметы и ресурспак:** `KolbidjonItemsModule.java` (`KolbidjonItemsCheck.java`)
+- **Религии и баланс путей:** `ReligionModule.java`, `PathBalance.java` (`PathBalanceCheck.java`), `PathAid.java`, `ChapelTemptation.java` (`ChapelTemptationCheck.java`)
+- **Постройки мира:** `StructureModule.java` (`LandmarkCheck.java`), `CaravanseraiLayout.java`, `CaravanseraiTrail.java` (`CaravanseraiCheck.java`), `ChapelLayout.java`, `ShrineLayout.java` (`ShrineLayoutLoreCheck.java`), `OasisTemplate.java`
+- **ИИ NPC и ИИ мобов:** `NpcAiModule.java`, `NpcDialogueText.java`, `NpcDialogueTransport.java` (`NpcDialogueCheck.java`), `SmartMobAiModule.java` (`SmartMobAiCheck.java`)
+- **Тайны, климат, зима:** `MysteryModule.java`, `DiscoveryJournal.java` (`DiscoveryJournalCheck.java`), `RoadChronicle.java` (`RoadChronicleCheck.java`), `ClimateArmorModule.java`, `WinterSnow.java`, `WinterCalendar.java` (`WinterCalendarCheck.java`)
