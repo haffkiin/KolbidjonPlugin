@@ -126,10 +126,15 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Random random = new Random();
     private CityDistrictModule districtModule;
     private CityDiplomacyAndEventsModule diplomacyModule;
+    private CityMenuModule menuModule;
 
     public void setExtensions(CityDistrictModule districts, CityDiplomacyAndEventsModule diplomacy) {
         this.districtModule = districts;
         this.diplomacyModule = diplomacy;
+    }
+
+    public void setMenuModule(CityMenuModule menuModule) {
+        this.menuModule = menuModule;
     }
 
     public SultanateModule(KolbidjonPlugin plugin) {
@@ -238,6 +243,91 @@ public class SultanateModule implements Listener, TabCompleter {
     public String getCityDisplayName(String cityId) {
         if (cityId == null) return "";
         return plugin.getConfig().getString("cities." + cityId + ".name", cityId);
+    }
+
+    public CityGovernance.CityType getCityType(String cityId) {
+        if (cityId == null) return CityGovernance.CityType.SULTANATE;
+        return CityGovernance.fromStored(plugin.getConfig().getString("cities." + cityId + ".type"));
+    }
+
+    public String getCityTypeLabel(String cityId) {
+        if (cityId == null) return CityGovernance.CityType.SULTANATE.getDisplayName();
+        String custom = plugin.getConfig().getString("cities." + cityId + ".custom_title", "");
+        if (custom != null && !custom.isBlank()) {
+            return custom;
+        }
+        return getCityType(cityId).getDisplayName();
+    }
+
+    public String getCityColor(String cityId) {
+        if (cityId == null) return CityGovernance.CityType.SULTANATE.getDefaultColor();
+        String stored = plugin.getConfig().getString("cities." + cityId + ".color", "");
+        if (stored != null && !stored.isBlank()) {
+            CityGovernance.ColorOption opt = CityGovernance.parseColor(stored);
+            if (opt != null) return opt.code();
+        }
+        return getCityType(cityId).getDefaultColor();
+    }
+
+    public String getCityMotto(String cityId) {
+        if (cityId == null) return "";
+        String raw = plugin.getConfig().getString("cities." + cityId + ".motto", "");
+        return raw == null ? "" : raw;
+    }
+
+    public String getPlayerRoleLabel(Player p, String cityId) {
+        if (p == null || cityId == null) return "Житель";
+        return getCityType(cityId).formatRole(getPlayerRole(p, cityId));
+    }
+
+    public int getTypeChangeCost(String cityId) {
+        if (cityId != null && plugin.getConfig().getBoolean("cities." + cityId + ".free_type_change", false)) {
+            return 0;
+        }
+        return Math.max(0, plugin.getConfig().getInt("sultanate.type-change-cost", 16));
+    }
+
+    public boolean changeCityType(Player player, String cityId, CityGovernance.CityType nextType) {
+        if (player == null || cityId == null || nextType == null) return false;
+        if (!isCityManager(cityId, player.getUniqueId())) {
+            player.sendMessage("§c[Город] §fМенять форму правления может только правитель или заместитель.");
+            return false;
+        }
+        CityGovernance.CityType current = getCityType(cityId);
+        if (current == nextType) {
+            player.sendMessage("§e[Город] §fВаш город уже имеет форму правления «" + nextType.getDefaultColor() + nextType.getDisplayName() + "§f».");
+            return false;
+        }
+        int cost = getTypeChangeCost(cityId);
+        if (cost > 0 && !spendFromTreasuryOrInventory(player, cityId, cost)) {
+            player.sendMessage("§c[Город] §fНедостаточно изумрудов для смены формы правления! Нужно §e" + cost + " изумр.");
+            return false;
+        }
+        plugin.getConfig().set("cities." + cityId + ".type", nextType.name());
+        plugin.getConfig().set("cities." + cityId + ".free_type_change", false);
+        if (!plugin.getConfig().contains("cities." + cityId + ".color_custom")) {
+            plugin.getConfig().set("cities." + cityId + ".color", nextType.getDefaultColor());
+        }
+        plugin.saveConfig();
+        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.15f);
+        String costNote = cost == 0 ? "§aбесплатно" : "§7-" + cost + " изумр.";
+        Bukkit.broadcastMessage(getCityColor(cityId) + "§l[" + getCityTypeLabel(cityId) + "] §fГород «" + getCityColor(cityId) + getCityDisplayName(cityId) + "§f» провозглашён как " + nextType.getDefaultColor() + nextType.getDisplayName() + "§f!");
+        player.sendMessage("§a[Город] §fФорма правления изменена (" + costNote + "§f). Бонус: §e" + nextType.getBonusDescription());
+        return true;
+    }
+
+    public boolean changeCityColor(Player player, String cityId, CityGovernance.ColorOption color) {
+        if (player == null || cityId == null || color == null) return false;
+        if (!isCityManager(cityId, player.getUniqueId())) {
+            player.sendMessage("§c[Город] §fМенять цвет города может только правитель или заместитель.");
+            return false;
+        }
+        plugin.getConfig().set("cities." + cityId + ".color", color.code());
+        plugin.getConfig().set("cities." + cityId + ".color_custom", true);
+        plugin.saveConfig();
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.2f);
+        player.sendMessage("§a[Город] §fЦвет города изменён на " + color.code() + "§l" + color.russianName() + "§a!");
+        return true;
     }
 
     public Location getCityCenter(String cityId) {
@@ -440,6 +530,10 @@ public class SultanateModule implements Listener, TabCompleter {
         return Math.max(0, plugin.getConfig().getInt("sultanate.max-vassals", 3));
     }
 
+    private int maxVassals(String cityId) {
+        return maxVassals() + CityGovernance.getBonusMaxVassals(getCityType(cityId));
+    }
+
     private int maxTraderIncome() {
         return Math.max(0, plugin.getConfig().getInt("sultanate.max-trader-income", 3));
     }
@@ -517,6 +611,11 @@ public class SultanateModule implements Listener, TabCompleter {
                     dirty = true;
                 }
             }
+            if (!plugin.getConfig().contains("cities." + cityId + ".type")) {
+                plugin.getConfig().set("cities." + cityId + ".type", CityGovernance.CityType.SULTANATE.name());
+                plugin.getConfig().set("cities." + cityId + ".free_type_change", true);
+                dirty = true;
+            }
         }
         if (dirty) {
             plugin.saveConfig();
@@ -560,7 +659,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return isWithin(center, loc, getCityRadius(), getCityHeight());
     }
 
-    private boolean isChunkAdjacentToCity(String cityId, World world, int chunkX, int chunkZ) {
+    public boolean isChunkAdjacentToCity(String cityId, World world, int chunkX, int chunkZ) {
         if (world == null) return false;
         List<String> owned = plugin.getConfig().getStringList("cities." + cityId + ".chunks");
         return owned.contains(chunkKey(world, chunkX + 1, chunkZ))
@@ -578,11 +677,16 @@ public class SultanateModule implements Listener, TabCompleter {
         int step = Math.max(0, plugin.getConfig().getInt("sultanate.chunk-price-step", 8));
         int owned = getCityChunks(cityId).size();
         int extra = Math.max(0, owned - STARTER_CHUNK_COUNT);
-        return base + step * extra;
+        int rawPrice = base + step * extra;
+        return CityGovernance.applyChunkDiscount(getCityType(cityId), rawPrice);
     }
 
     private int getVillagerRecruitCost() {
         return Math.max(1, plugin.getConfig().getInt("sultanate.villager-recruit-cost", 12));
+    }
+
+    public int getVillagerRecruitCost(String cityId) {
+        return CityGovernance.applyRecruitDiscount(getCityType(cityId), getVillagerRecruitCost());
     }
 
     public int getCityVillagerCount(String cityId) {
@@ -598,8 +702,9 @@ public class SultanateModule implements Listener, TabCompleter {
         int perChunk = Math.max(0, plugin.getConfig().getInt("sultanate.villager-per-chunk-cap", 2));
         int maxCap = Math.max(baseCap, plugin.getConfig().getInt("sultanate.villager-max-cap", 24));
         int chunks = Math.max(1, getCityChunks(cityId).size());
-        int bonus = districtModule != null ? districtModule.getBonusVillagerCap(cityId) : 0;
-        return Math.min(maxCap + 16, Math.min(maxCap, baseCap + perChunk * chunks) + bonus);
+        int bonus = (districtModule != null ? districtModule.getBonusVillagerCap(cityId) : 0)
+                + CityGovernance.getBonusVillagerCap(getCityType(cityId));
+        return Math.min(maxCap + 18, Math.min(maxCap, baseCap + perChunk * chunks) + bonus);
     }
 
     private int countCityVillagers(String cityId) {
@@ -737,7 +842,8 @@ public class SultanateModule implements Listener, TabCompleter {
         PersistentDataContainer pdc = v.getPersistentDataContainer();
         String existingName = pdc.get(npcNameKey, PersistentDataType.STRING);
         if (existingName == null || "Тарик".equals(existingName)) {
-            String name = EASTERN_NAMES.get(random.nextInt(EASTERN_NAMES.size()));
+            CityGovernance.CityType type = getCityType(cityId);
+            String name = type.pickRandomCitizenName(random);
             pdc.set(npcNameKey, PersistentDataType.STRING, name);
             if (!pdc.has(npcJobKey, PersistentDataType.STRING)) {
                 pdc.set(npcJobKey, PersistentDataType.STRING, CitizenJob.CITIZEN.name());
@@ -750,8 +856,13 @@ public class SultanateModule implements Listener, TabCompleter {
     private void updateVillagerLabel(Villager v) {
         String name = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
         CitizenJob job = CitizenJob.fromString(v.getPersistentDataContainer().get(npcJobKey, PersistentDataType.STRING));
+        String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
         if (name != null) {
-            v.setCustomName("§6" + name + " §7[" + job.getLabel() + "]");
+            String jobLabel = (job == CitizenJob.JANISSARY && cityId != null)
+                    ? getCityType(cityId).getGuardLabel()
+                    : job.getLabel();
+            String color = cityId != null ? getCityColor(cityId) : "§6";
+            v.setCustomName(color + name + " §7[" + jobLabel + "]");
             v.setCustomNameVisible(true);
         }
     }
@@ -784,13 +895,15 @@ public class SultanateModule implements Listener, TabCompleter {
                         }
                     }
 
-                    // Janissaries fight nearby monsters/raiders!
+                    // Guards fight nearby monsters/raiders!
                     if (getJob(v) == CitizenJob.JANISSARY) {
+                        String guardCity = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+                        double guardDmg = CityGovernance.getGuardDamage(getCityType(guardCity));
                         for (Entity e : v.getNearbyEntities(12, 5, 12)) {
                             if (e instanceof Monster m && m.isValid()) {
                                 v.getPathfinder().moveTo(m.getLocation(), 1.2);
                                 if (v.getLocation().distanceSquared(m.getLocation()) <= 6.25) {
-                                    m.damage(4.5, v);
+                                    m.damage(guardDmg, v);
                                     v.getWorld().spawnParticle(Particle.CRIT, m.getLocation().add(0, 1, 0), 8);
                                 }
                                 break;
@@ -923,7 +1036,7 @@ public class SultanateModule implements Listener, TabCompleter {
             // Periodic Raid threat check for wealthy/large cities
             int tributes = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
             if (treasury != null && tributes > 0) {
-                treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(tributes, maxVassals()) * 2));
+                treasury.getInventory().addItem(new ItemStack(Material.EMERALD, Math.min(tributes, maxVassals(cityId)) * 2));
             }
             if (total >= 5 && random.nextInt(14) == 0) {
                 triggerRaid(cityId, center);
@@ -1164,8 +1277,9 @@ public class SultanateModule implements Listener, TabCompleter {
 
     private void sendHelp(Player player) {
         player.sendMessage("§8§m----------------------------------------");
-        player.sendMessage("§6§lКоманды города (/sultan):");
-        player.sendMessage("§6• Основы: §ecreate <имя>§7, §einfo§7, §elist§7, §ehome§7, §evisit <город>");
+        player.sendMessage("§6§lКоманды города (/city, /город, /sultan):");
+        player.sendMessage("§6• Меню и основы: §emenu§7, §ecreate <имя> [тип]§7, §einfo§7, §elist§7, §ehome§7, §evisit <город>");
+        player.sendMessage("§d• Стиль и тип: §etype <тип>§7, §etitle <титул>§7, §ecolor <цвет>§7, §emotto <девиз>§7, §erename <имя>");
         player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §edistrict <тип>§7, §eguard");
         player.sendMessage("§a• Жители и казна: §erecruit§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
         player.sendMessage("§e• Участники и союзы: §einvite <ник>§7, §ejoin <город>§7, §eleave§7, §ekick <ник>§7, §erole§7, §eally§7, §eneutral");
@@ -1177,7 +1291,8 @@ public class SultanateModule implements Listener, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             List<String> subs = Arrays.asList(
-                    "info", "help", "create", "recruit", "buychunk", "chunks",
+                    "menu", "info", "help", "create", "type", "title", "color", "motto", "rename",
+                    "recruit", "buychunk", "chunks",
                     "map", "district", "guard", "home", "visit",
                     "treasury", "deposit", "withdraw", "role", "ally", "neutral",
                     "invite", "join", "leave", "kick", "list", "quest",
@@ -1194,6 +1309,9 @@ public class SultanateModule implements Listener, TabCompleter {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
             List<String> candidates = switch (sub) {
+                case "type", "тип" -> Arrays.asList("sultanate", "kingdom", "republic", "free_city", "citadel", "empire");
+                case "color", "цвет" -> Arrays.asList("gold", "aqua", "green", "yellow", "blue", "purple", "red", "pink", "white");
+                case "title", "титул" -> Arrays.asList("reset");
                 case "district", "район" -> Arrays.asList("residential", "farm", "market", "workshop", "fort", "park", "list", "clear");
                 case "quest", "заказ" -> Arrays.asList("turnin");
                 case "council", "совет" -> Arrays.asList("build", "claim");
@@ -1220,6 +1338,7 @@ public class SultanateModule implements Listener, TabCompleter {
         }
         if (args.length == 3) {
             List<String> candidates = switch (sub) {
+                case "create", "создать" -> Arrays.asList("sultanate", "kingdom", "republic", "free_city", "citadel", "empire");
                 case "role", "роль" -> Arrays.asList("deputy", "builder", "citizen");
                 case "hire", "нанять" -> Arrays.asList("farmer", "worker", "trader", "janissary");
                 case "rank" -> Arrays.asList("vizier", "aga", "citizen");
@@ -1234,19 +1353,109 @@ public class SultanateModule implements Listener, TabCompleter {
         return Collections.emptyList();
     }
 
+    public boolean createCity(Player player, String rawCityName, CityGovernance.CityType type) {
+        if (player == null) return false;
+        String cityName = CityGovernance.sanitizeCustomText(rawCityName, 32);
+        if (cityName.isEmpty()) {
+            player.sendMessage("§cУкажите корректное название города.");
+            return false;
+        }
+        CityGovernance.CityType chosenType = type != null ? type : CityGovernance.CityType.SULTANATE;
+        if (getPlayerCity(player) != null) {
+            player.sendMessage("§cВы уже состоите в городе! Нельзя перезаписать существующий город.");
+            return false;
+        }
+        double minDistance = getMinCityDistance();
+        if (findCityWithinHorizontal(player.getLocation(), minDistance) != null) {
+            player.sendMessage("§cСлишком близко к чужому городу! Отойдите минимум на " + Math.round(minDistance) + " блоков.");
+            return false;
+        }
+        List<String> starterChunks = buildStarterChunks(player.getLocation());
+        int centerCx = player.getLocation().getBlockX() >> 4;
+        int centerCz = player.getLocation().getBlockZ() >> 4;
+        for (int dx = -STARTER_CHUNK_RADIUS; dx <= STARTER_CHUNK_RADIUS; dx++) {
+            for (int dz = -STARTER_CHUNK_RADIUS; dz <= STARTER_CHUNK_RADIUS; dz++) {
+                if (findCityAtChunk(player.getWorld(), centerCx + dx, centerCz + dz) != null) {
+                    player.sendMessage("§cОдин из стартовых чанков уже принадлежит другому городу! Отойдите подальше.");
+                    return false;
+                }
+            }
+        }
+        String cityId = "city_" + player.getUniqueId().toString().substring(0, 8);
+        setCityLocation(cityId, "center", player.getLocation());
+        plugin.getConfig().set("cities." + cityId + ".name", cityName);
+        plugin.getConfig().set("cities." + cityId + ".type", chosenType.name());
+        plugin.getConfig().set("cities." + cityId + ".color", chosenType.getDefaultColor());
+        plugin.getConfig().set("cities." + cityId + ".free_type_change", false);
+        plugin.getConfig().set("cities." + cityId + ".owner", player.getUniqueId().toString());
+        plugin.getConfig().set("cities." + cityId + ".trust", 50);
+        plugin.getConfig().set("cities." + cityId + ".treasury", 0);
+        String faithName = plugin.getReligionModule() != null
+                ? plugin.getReligionModule().getFaith(player).name()
+                : "ISLAM";
+        plugin.getConfig().set("cities." + cityId + ".faith", faithName);
+        plugin.getConfig().set("cities." + cityId + ".roles." + player.getUniqueId(), "SULTAN");
+        plugin.getConfig().set("cities." + cityId + ".chunks", starterChunks);
+        plugin.getConfig().set("player_cities." + player.getUniqueId(), cityId);
+        plugin.saveConfig();
+
+        Villager.Profession[] fallbackProfs = {
+                Villager.Profession.FARMER,
+                Villager.Profession.LIBRARIAN,
+                Villager.Profession.ARMORER
+        };
+        List<String> starterNames = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Location spawnLoc = findSafeSpawnNear(player.getLocation());
+            Villager citizen = (Villager) player.getWorld().spawnEntity(spawnLoc, EntityType.VILLAGER);
+            citizen.setRemoveWhenFarAway(false);
+            ensureCitizenIdentity(citizen, cityId);
+            Villager.Profession prof = diplomacyModule != null
+                    ? diplomacyModule.pickNextVillagerProfession(cityId)
+                    : fallbackProfs[i];
+            citizen.setProfession(prof);
+            citizen.setVillagerExperience(1);
+            String cName = getCitizenName(citizen);
+            if (cName != null) starterNames.add(cName);
+        }
+
+        if (plugin.getNpcAiModule() != null) {
+            plugin.getNpcAiModule().spawnAdvisorAt(player.getLocation());
+        }
+        String color = getCityColor(cityId);
+        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
+        Bukkit.broadcastMessage(color + "§l[" + chosenType.getDisplayName().toUpperCase(Locale.ROOT) + "] §f"
+                + player.getName() + " основал «" + color + cityName + "§f» (" + chosenType.getDisplayName() + ")!");
+        player.sendMessage("§a[Город] §fВыделено §e" + starterChunks.size() + " стартовых чанков (3×3)§f. Жители: §e" + String.join(", ", starterNames) + "§f.");
+        player.sendMessage("§a[Бонус] §f" + chosenType.getBonusDescription());
+        player.sendMessage("§7Откройте меню города: §e/city §8| Карта: §f/city map §8| Девиз: §f/city motto <текст>");
+        player.sendMessage("§b[Советник] §fК вам приставлен §b§lМагистр Тарик§f! (Shift+ПКМ или «Тарик, ...» в чат)");
+        return true;
+    }
+
     public boolean handleCommand(CommandSender sender, String[] args) {
         if (!(sender instanceof Player player)) return true;
+        if (args.length == 0 || args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("меню")) {
+            if (menuModule != null) {
+                menuModule.openSmartMenu(player);
+                return true;
+            }
+        }
         if (args.length == 0 || args[0].equalsIgnoreCase("info") || args[0].equalsIgnoreCase("инфо")) {
             String cityId = getPlayerCity(player);
             if (cityId == null) cityId = findCityNear(player.getLocation());
             if (cityId == null) {
-                player.sendMessage("§eУ вас нет города. Основать: §a/sultan create <название>");
-                player.sendMessage("§7Подсказка: §f/sultan help §7| §f/sultan list §7| §f/sultan map");
+                player.sendMessage("§eУ вас нет города. Откройте меню: §a/city §7или создайте: §a/city create <название> [тип]");
+                player.sendMessage("§7Подсказка: §f/city help §7| §f/city list §7| §f/city map");
                 return true;
             }
             int trust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
             int vassals = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
             String name = getCityDisplayName(cityId);
+            String color = getCityColor(cityId);
+            CityGovernance.CityType type = getCityType(cityId);
+            String typeLabel = getCityTypeLabel(cityId);
+            String motto = getCityMotto(cityId);
             String faith = plugin.getConfig().getString("cities." + cityId + ".faith", "ISLAM");
             int chunkCount = getCityChunkCount(cityId);
             int villagersCount = getCityVillagerCount(cityId);
@@ -1254,7 +1463,7 @@ public class SultanateModule implements Listener, TabCompleter {
             int nextChunkPrice = getNextChunkPrice(cityId);
             int treasury = getCityTreasury(cityId);
             int level = diplomacyModule != null ? diplomacyModule.getCityLevel(cityId) : 1;
-            String levelTitle = diplomacyModule != null ? diplomacyModule.getCityLevelTitle(level) : "Посёлок";
+            String levelTitle = diplomacyModule != null ? diplomacyModule.getCityLevelTitle(cityId, level) : type.getLevelTitle(level);
             int happiness = districtModule != null ? districtModule.getCityHappiness(cityId) : 50;
             int distinctDistricts = districtModule != null ? districtModule.getDistinctDistrictCount(cityId) : 0;
             List<String> allies = new ArrayList<>();
@@ -1266,12 +1475,16 @@ public class SultanateModule implements Listener, TabCompleter {
                 }
             }
             player.sendMessage("§8§m----------------------------------------");
-            player.sendMessage("§6§lГород: §f" + name + " §7[" + levelTitle + " • Ур. " + level + "] §7(Роль: §e" + getPlayerRole(player, cityId) + "§7)");
+            player.sendMessage(color + "§l" + typeLabel + " «" + name + "» §7[" + levelTitle + " • Ур. " + level + "] §7(Роль: §e" + getPlayerRoleLabel(player, cityId) + "§7)");
+            if (!motto.isEmpty()) {
+                player.sendMessage("§7Девиз: §f«" + motto + "»");
+            }
+            player.sendMessage("§aБонус типа: §f" + type.getBonusDescription());
             player.sendMessage("§aСчастье: §f" + happiness + "% §7| §2Казна: §a" + treasury + " изумр. §7| §bРайонов: §f" + distinctDistricts);
             player.sendMessage("§bЧанки: §f" + chunkCount + " §7(след.: §a" + nextChunkPrice + " изумр.§7) §7| §eЖители: §f" + villagersCount + "/" + villagerCap);
-            player.sendMessage("§eВера: §f" + ReligionModule.Faith.fromString(faith).getDisplay() + " §7| §aДоверие: §f" + trust + " §7| §eДанники: §f" + vassals);
+            player.sendMessage("§eВера: §f" + ReligionModule.Faith.fromString(faith).getDisplay() + " §7| §aДоверие: §f" + trust + " §7| §eДанники: §f" + vassals + "/" + maxVassals(cityId));
             player.sendMessage("§dСоюзники: §f" + (allies.isEmpty() ? "нет" : String.join(", ", allies)));
-            player.sendMessage("§7Быстрые команды: §f/sultan map §7| §f/sultan buychunk §7| §f/sultan district §7| §f/sultan recruit §7| §f/sultan help");
+            player.sendMessage("§7Меню: §e/city §7| Карта: §f/city map §7| Чанк: §f/city buychunk §7| Стиль: §f/city type");
             player.sendMessage("§8§m----------------------------------------");
             return true;
         }
@@ -1354,79 +1567,148 @@ public class SultanateModule implements Listener, TabCompleter {
             }
             case "create", "создать" -> {
                 if (args.length < 2) {
-                    player.sendMessage("§eИспользование: §f/sultan create <Название>");
+                    if (menuModule != null) {
+                        menuModule.openCreateTypeMenu(player, null);
+                    } else {
+                        player.sendMessage("§eИспользование: §f/city create <Название> [sultanate|kingdom|republic|free_city|citadel|empire]");
+                    }
                     return true;
                 }
-                if (getPlayerCity(player) != null) {
-                    player.sendMessage("§cВы уже состоите в городе! Нельзя перезаписать существующий город.");
-                    return true;
-                }
-                double minDistance = getMinCityDistance();
-                if (findCityWithinHorizontal(player.getLocation(), minDistance) != null) {
-                    player.sendMessage("§cСлишком близко к чужому городу! Отойдите минимум на " + Math.round(minDistance) + " блоков.");
-                    return true;
-                }
-                List<String> starterChunks = buildStarterChunks(player.getLocation());
-                int centerCx = player.getLocation().getBlockX() >> 4;
-                int centerCz = player.getLocation().getBlockZ() >> 4;
-                for (int dx = -STARTER_CHUNK_RADIUS; dx <= STARTER_CHUNK_RADIUS; dx++) {
-                    for (int dz = -STARTER_CHUNK_RADIUS; dz <= STARTER_CHUNK_RADIUS; dz++) {
-                        if (findCityAtChunk(player.getWorld(), centerCx + dx, centerCz + dz) != null) {
-                            player.sendMessage("§cОдин из стартовых чанков уже принадлежит другому городу! Отойдите подальше.");
-                            return true;
-                        }
+                CityGovernance.CityType explicitType = null;
+                int nameEnd = args.length;
+                if (args.length >= 3) {
+                    CityGovernance.CityType maybeType = CityGovernance.parseType(args[args.length - 1]);
+                    if (maybeType != null) {
+                        explicitType = maybeType;
+                        nameEnd = args.length - 1;
                     }
                 }
-                String cityName = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
-                String cityId = "city_" + player.getUniqueId().toString().substring(0, 8);
-                setCityLocation(cityId, "center", player.getLocation());
-                plugin.getConfig().set("cities." + cityId + ".name", cityName);
-                plugin.getConfig().set("cities." + cityId + ".owner", player.getUniqueId().toString());
-                plugin.getConfig().set("cities." + cityId + ".trust", 50);
-                plugin.getConfig().set("cities." + cityId + ".treasury", 0);
-                String faithName = plugin.getReligionModule() != null
-                        ? plugin.getReligionModule().getFaith(player).name()
-                        : "ISLAM";
-                plugin.getConfig().set("cities." + cityId + ".faith", faithName);
-                plugin.getConfig().set("cities." + cityId + ".roles." + player.getUniqueId(), "SULTAN");
-                plugin.getConfig().set("cities." + cityId + ".chunks", starterChunks);
-                plugin.getConfig().set("player_cities." + player.getUniqueId(), cityId);
+                String cityName = String.join(" ", Arrays.copyOfRange(args, 1, nameEnd)).trim();
+                if (cityName.isEmpty()) {
+                    player.sendMessage("§eИспользование: §f/city create <Название> [тип]");
+                    return true;
+                }
+                if (explicitType == null && menuModule != null) {
+                    menuModule.openCreateTypeMenu(player, cityName);
+                    return true;
+                }
+                createCity(player, cityName, explicitType != null ? explicitType : CityGovernance.CityType.SULTANATE);
+                return true;
+            }
+            case "type", "тип" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null) {
+                    player.sendMessage("§cВы не состоите в городе.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    if (menuModule != null && isCityManager(cityId, player.getUniqueId())) {
+                        menuModule.openStyleMenu(player, cityId);
+                    } else {
+                        player.sendMessage("§eТипы государств: §fsultanate, kingdom, republic, free_city, citadel, empire");
+                    }
+                    return true;
+                }
+                CityGovernance.CityType nextType = CityGovernance.parseType(args[1]);
+                if (nextType == null) {
+                    player.sendMessage("§cНеизвестный тип! Доступно: §fsultanate, kingdom, republic, free_city, citadel, empire");
+                    return true;
+                }
+                changeCityType(player, cityId, nextType);
+                return true;
+            }
+            case "title", "титул" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null || !canCommandCity(player, cityId)) {
+                    player.sendMessage("§cМенять название формы правления может только руководство города.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    player.sendMessage("§eИспользование: §f/city title <Своё название типа|reset>");
+                    return true;
+                }
+                String rawTitle = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
+                if (rawTitle.equalsIgnoreCase("reset") || rawTitle.equalsIgnoreCase("сброс")) {
+                    plugin.getConfig().set("cities." + cityId + ".custom_title", null);
+                    plugin.saveConfig();
+                    player.sendMessage("§a[Город] §fСброшено на стандартное название: §e" + getCityType(cityId).getDisplayName());
+                    return true;
+                }
+                String cleaned = CityGovernance.sanitizeCustomText(rawTitle, 24);
+                if (cleaned.isEmpty()) {
+                    player.sendMessage("§cВведите корректное название (до 24 символов).");
+                    return true;
+                }
+                plugin.getConfig().set("cities." + cityId + ".custom_title", cleaned);
                 plugin.saveConfig();
-
-                Villager.Profession[] fallbackProfs = {
-                        Villager.Profession.FARMER,
-                        Villager.Profession.LIBRARIAN,
-                        Villager.Profession.ARMORER
-                };
-                List<String> starterNames = new ArrayList<>();
-                for (int i = 0; i < 3; i++) {
-                    Location spawnLoc = findSafeSpawnNear(player.getLocation());
-                    Villager citizen = (Villager) player.getWorld().spawnEntity(spawnLoc, EntityType.VILLAGER);
-                    citizen.setRemoveWhenFarAway(false);
-                    ensureCitizenIdentity(citizen, cityId);
-                    Villager.Profession prof = diplomacyModule != null
-                            ? diplomacyModule.pickNextVillagerProfession(cityId)
-                            : fallbackProfs[i];
-                    citizen.setProfession(prof);
-                    citizen.setVillagerExperience(1);
-                    String cName = getCitizenName(citizen);
-                    if (cName != null) starterNames.add(cName);
+                player.sendMessage("§a[Город] §fТеперь ваш город называется: " + getCityColor(cityId) + cleaned + " «" + getCityDisplayName(cityId) + "»§a!");
+                return true;
+            }
+            case "color", "цвет" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null || !canCommandCity(player, cityId)) {
+                    player.sendMessage("§cМенять цвет может только руководство города.");
+                    return true;
                 }
-
-                if (plugin.getNpcAiModule() != null) {
-                    plugin.getNpcAiModule().spawnAdvisorAt(player.getLocation());
+                if (args.length < 2) {
+                    player.sendMessage("§eДоступные цвета: §6gold §baqua §agreen §eyellow §9blue §5purple §cred §dpink §fwhite");
+                    return true;
                 }
-                player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
-                Bukkit.broadcastMessage("§6§l[ГОРОД] §f" + player.getName() + " основал город «§e" + cityName + "§f»!");
-                player.sendMessage("§a[Город] §fВыделено §e" + starterChunks.size() + " стартовых чанков (3×3)§f. К вам прибыли жители: §e" + String.join(", ", starterNames) + "§f.");
-                player.sendMessage("§7Карта: §f/sultan map §7| Расширение: §f/sultan buychunk §7| Районы: §f/sultan district §7| Житель: §f/sultan recruit");
-                player.sendMessage("§b[Советник] §fК вам приставлен §b§lМагистр Тарик§f! (Shift+ПКМ или «Тарик, ...» в чат)");
+                CityGovernance.ColorOption opt = CityGovernance.parseColor(args[1]);
+                if (opt == null) {
+                    player.sendMessage("§cНеизвестный цвет. Доступно: gold, aqua, green, yellow, blue, purple, red, pink, white");
+                    return true;
+                }
+                changeCityColor(player, cityId, opt);
+                return true;
+            }
+            case "motto", "девиз" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null || !canCommandCity(player, cityId)) {
+                    player.sendMessage("§cМенять девиз может только руководство города.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    player.sendMessage("§eИспользование: §f/city motto <девиз|clear>");
+                    return true;
+                }
+                String rawMotto = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
+                if (rawMotto.equalsIgnoreCase("clear") || rawMotto.equalsIgnoreCase("сброс")) {
+                    plugin.getConfig().set("cities." + cityId + ".motto", null);
+                    plugin.saveConfig();
+                    player.sendMessage("§a[Город] §fДевиз города очищен.");
+                    return true;
+                }
+                String cleaned = CityGovernance.sanitizeCustomText(rawMotto, 48);
+                plugin.getConfig().set("cities." + cityId + ".motto", cleaned);
+                plugin.saveConfig();
+                player.sendMessage("§a[Город] §fУстановлен девиз: §f«" + cleaned + "»");
+                return true;
+            }
+            case "rename", "название" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null || !isCityOwner(cityId, player.getUniqueId())) {
+                    player.sendMessage("§cПереименовать город может только его основатель.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    player.sendMessage("§eИспользование: §f/city rename <Новое название>");
+                    return true;
+                }
+                String newName = CityGovernance.sanitizeCustomText(String.join(" ", Arrays.copyOfRange(args, 1, args.length)), 32);
+                if (newName.isEmpty()) {
+                    player.sendMessage("§cВведите корректное название (до 32 символов).");
+                    return true;
+                }
+                plugin.getConfig().set("cities." + cityId + ".name", newName);
+                plugin.saveConfig();
+                player.sendMessage("§a[Город] §fГород переименован в «" + getCityColor(cityId) + newName + "§f»!");
                 return true;
             }
             case "recruit", "житель", "пригласить", "villager" -> {
                 String cityId = getPlayerCity(player);
                 if (cityId == null) {
-                    player.sendMessage("§cСначала вступите в город или основайте свой: §f/sultan create <название>");
+                    player.sendMessage("§cСначала вступите в город или основайте свой: §f/city create <название>");
                     return true;
                 }
                 if (!isInCityTerritory(cityId, player.getLocation())) {
@@ -1436,10 +1718,10 @@ public class SultanateModule implements Listener, TabCompleter {
                 int current = getCityVillagerCount(cityId);
                 int cap = getCityVillagerCap(cityId);
                 if (current >= cap) {
-                    player.sendMessage("§cДостигнут лимит жителей города: §e" + current + "/" + cap + "§c! Купите больше чанков (§f/sultan buychunk§c) или жилой район (§f/sultan district residential§c).");
+                    player.sendMessage("§cДостигнут лимит жителей города: §e" + current + "/" + cap + "§c! Купите больше чанков (§f/city buychunk§c) или жилой район (§f/city district residential§c).");
                     return true;
                 }
-                int cost = getVillagerRecruitCost();
+                int cost = getVillagerRecruitCost(cityId);
                 if (!spendFromTreasuryOrInventory(player, cityId, cost)) {
                     int invHave = countItem(player.getInventory(), Material.EMERALD);
                     int treasHave = isCityManager(cityId, player.getUniqueId()) ? getCityTreasury(cityId) : 0;
@@ -1747,8 +2029,9 @@ public class SultanateModule implements Listener, TabCompleter {
                     return true;
                 }
                 int currentVassals = plugin.getConfig().getInt("cities." + cityId + ".vassals", 0);
-                if (currentVassals >= maxVassals()) {
-                    player.sendMessage("§cДостигнут лимит данников: " + maxVassals() + ". Больше деревень этот Султанат не удержит.");
+                int limit = maxVassals(cityId);
+                if (currentVassals >= limit) {
+                    player.sendMessage("§cДостигнут лимит данников: " + limit + ". Больше деревень этот город не удержит.");
                     return true;
                 }
                 if (findCityNear(player.getLocation()) != null) {

@@ -80,9 +80,13 @@ commands:
     description: Молитва, покаяние и благословение для христианского пути
     usage: /prayer [penance|status|bless <ник>|trial [accept|resist]]
     aliases: [молитва]
+  city:
+    description: Управление городом (GUI-меню, типы государств, чанки, районы, жители, казна, заказы и союзы)
+    usage: /city [menu|create|type|title|color|motto|rename|info|help|list|map|district|guard|buychunk|chunks|recruit|home|visit|treasury|deposit|withdraw|role|ally|neutral|invite|join|leave|kick|quest|hire|setbarn|settreasury|council|advisor|religion|claim]
+    aliases: [город, города, держава]
   sultan:
-    description: Управление городом (Султанатом), чанками, районами, жителями, казной, заказами и союзами
-    usage: /sultan [create|info|help|list|map|district|guard|buychunk|chunks|recruit|home|visit|treasury|deposit|withdraw|role|ally|neutral|invite|join|leave|kick|quest|hire|setbarn|settreasury|council|advisor|religion|claim]
+    description: Управление городом (алиас для /city)
+    usage: /sultan [menu|create|type|info|help|list|map|district|guard|buychunk|chunks|recruit|home|visit|treasury|deposit|withdraw|role|ally|neutral|invite|join|leave|kick|quest|hire|setbarn|settreasury|council|advisor|religion|claim]
     aliases: [султанат, султан]
   guide:
     description: Понятный гид-туториал по серверу (и загадки тайн)

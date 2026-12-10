@@ -190,7 +190,25 @@ public class CityDistrictModule implements Listener {
         int villagers = sultanate.getCityVillagerCount(cityId);
         int villagerCap = sultanate.getCityVillagerCap(cityId);
         int treasury = sultanate.getCityTreasury(cityId);
-        return calculateHappiness(distinct, parks, villagers, villagerCap, treasury);
+        int base = calculateHappiness(distinct, parks, villagers, villagerCap, treasury);
+        int bonus = CityGovernance.getBonusHappiness(sultanate.getCityType(cityId));
+        return Math.max(0, Math.min(100, base + bonus));
+    }
+
+    public int getDistrictCost(String cityId, String districtType) {
+        int base = Math.max(0, plugin.getConfig().getInt("sultanate.district-cost", DEFAULT_DISTRICT_COST));
+        return CityGovernance.applyDistrictDiscount(sultanate.getCityType(cityId), districtType, base);
+    }
+
+    public int getGuardCost() {
+        return Math.max(0, plugin.getConfig().getInt("sultanate.guard-cost", DEFAULT_GUARD_COST));
+    }
+
+    public int getCityGuardCap(String cityId) {
+        if (cityId == null) return 1;
+        int fortChunks = getDistrictCounts(cityId).getOrDefault(DISTRICT_FORT, 0);
+        int bonus = CityGovernance.getBonusGuardCap(sultanate.getCityType(cityId));
+        return Math.min(MAX_GUARDS_PER_CITY + bonus, calculateGuardCap(fortChunks) + bonus);
     }
 
     public int getBonusVillagerCap(String cityId) {
@@ -269,7 +287,7 @@ public class CityDistrictModule implements Listener {
             return true;
         }
 
-        int cost = Math.max(0, plugin.getConfig().getInt("sultanate.district-cost", DEFAULT_DISTRICT_COST));
+        int cost = getDistrictCost(cityId, targetDistrict);
         if (cost > 0 && !sultanate.spendFromTreasuryOrInventory(player, cityId, cost)) {
             player.sendMessage("§c[Районы] §fНедостаточно изумрудов! Нужно §e" + cost + " изумр. §f(из казны города или инвентаря).");
             return true;
@@ -378,40 +396,38 @@ public class CityDistrictModule implements Listener {
             return true;
         }
 
-        Map<String, Integer> counts = getDistrictCounts(cityId);
-        int fortChunks = counts.getOrDefault(DISTRICT_FORT, 0);
-        int cap = calculateGuardCap(fortChunks);
+        int cap = getCityGuardCap(cityId);
         int currentGuards = countCityGuards(cityId);
         if (currentGuards >= cap) {
             player.sendMessage("§c[Стража] §fДостигнут лимит стражей: §e" + currentGuards + "/" + cap + "§c.");
-            if (cap < MAX_GUARDS_PER_CITY) {
-                player.sendMessage("§7Назначьте больше чанков крепостью (§e/sultan district fort§7), чтобы увеличить лимит (макс. " + MAX_GUARDS_PER_CITY + ").");
-            }
+            player.sendMessage("§7Назначьте больше чанков крепостью (§e/city district fort§7), чтобы увеличить лимит.");
             return true;
         }
 
-        int cost = Math.max(0, plugin.getConfig().getInt("sultanate.guard-cost", DEFAULT_GUARD_COST));
+        int cost = getGuardCost();
         if (cost > 0 && !sultanate.spendFromTreasuryOrInventory(player, cityId, cost)) {
             player.sendMessage("§c[Стража] §fНедостаточно изумрудов! Найм стража стоит §e" + cost + " изумр.");
             return true;
         }
 
+        CityGovernance.CityType type = sultanate.getCityType(cityId);
+        String cityColor = sultanate.getCityColor(cityId);
         Location spawnLoc = player.getLocation();
         IronGolem golem = (IronGolem) player.getWorld().spawnEntity(spawnLoc, EntityType.IRON_GOLEM);
         golem.setPlayerCreated(true);
         golem.setPersistent(true);
         golem.setRemoveWhenFarAway(false);
-        golem.setCustomName("§9⚔ Страж §f" + sultanate.getCityDisplayName(cityId));
+        golem.setCustomName(cityColor + "⚔ " + type.getGuardLabel() + " §f" + sultanate.getCityDisplayName(cityId));
         golem.setCustomNameVisible(true);
         golem.getPersistentDataContainer().set(guardCityKey, PersistentDataType.STRING, cityId);
 
         player.playSound(spawnLoc, Sound.BLOCK_ANVIL_USE, 0.7f, 1.15f);
         player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, spawnLoc.clone().add(0, 1.4, 0), 18, 0.6, 0.6, 0.6, 0.05);
-        player.sendMessage("§a[Стража] §fЖелезный страж призван на защиту города! (§e" + (currentGuards + 1) + "/" + cap + "§f, §7-" + cost + " изумр.§f)");
+        player.sendMessage("§a[Стража] §f" + type.getGuardLabel() + " призван на защиту города! (§e" + (currentGuards + 1) + "/" + cap + "§f, §7-" + cost + " изумр.§f)");
 
         String district = getChunkDistrict(cityId, sultanate.getChunkKey(chunk));
         if (!DISTRICT_FORT.equals(district)) {
-            player.sendMessage("§7Совет: в районе «Крепость» (§e/sultan district fort§7) не спавнятся монстры и растёт лимит стражей.");
+            player.sendMessage("§7Совет: в районе «Крепость» (§e/city district fort§7) не спавнятся монстры и растёт лимит стражей.");
         }
         return true;
     }

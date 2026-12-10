@@ -194,6 +194,28 @@ public class CityDiplomacyAndEventsModule implements Listener {
         return levelTitle(level);
     }
 
+    public String getCityLevelTitle(String cityId, int level) {
+        if (cityId == null) return levelTitle(level);
+        return sultanate.getCityType(cityId).getLevelTitle(level);
+    }
+
+    public QuestSpec getActiveQuestSummary(String cityId) {
+        if (cityId == null) return CITY_QUESTS.get(0);
+        return ensureActiveQuest(cityId);
+    }
+
+    public int getEffectiveQuestReward(String cityId, int baseReward) {
+        if (cityId == null) return Math.max(1, baseReward);
+        return CityGovernance.applyQuestRewardBonus(sultanate.getCityType(cityId), baseReward);
+    }
+
+    public int getVisitFee(String ownCityId, String targetCityId) {
+        if (targetCityId == null || targetCityId.equals(ownCityId)) return 0;
+        if (ownCityId != null && areAllies(ownCityId, targetCityId)) return 0;
+        if (ownCityId != null && CityGovernance.hasFreeVisits(sultanate.getCityType(ownCityId))) return 0;
+        return Math.max(0, plugin.getConfig().getInt("sultanate.visit-fee", 4));
+    }
+
     public boolean areAllies(String cityA, String cityB) {
         if (cityA == null || cityB == null || cityA.equals(cityB)) return false;
         YamlConfiguration cfg = sultanate.getCitiesConfig();
@@ -300,7 +322,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
         }
 
         boolean allied = ownCityId != null && areAllies(ownCityId, targetCityId);
-        int fee = allied ? 0 : Math.max(0, plugin.getConfig().getInt("sultanate.visit-fee", 4));
+        int fee = getVisitFee(ownCityId, targetCityId);
         if (fee > 0 && !player.hasPermission("kolbidjon.admin")) {
             int have = countMaterial(player.getInventory(), Material.EMERALD);
             if (have < fee) {
@@ -730,20 +752,23 @@ public class CityDiplomacyAndEventsModule implements Listener {
                 .thenComparingInt(sultanate::getCityChunkCount).reversed());
 
         player.sendMessage("§8§m----------------------------------------");
-        player.sendMessage("§6§lСписок городов §7(" + sorted.size() + "):");
+        player.sendMessage("§6§lГорода мира §7(" + sorted.size() + "):");
         for (String cid : sorted) {
             String name = sultanate.getCityDisplayName(cid);
+            String color = sultanate.getCityColor(cid);
+            String typeLabel = sultanate.getCityTypeLabel(cid);
             int level = getCityLevel(cid);
-            String title = getCityLevelTitle(level);
+            String title = getCityLevelTitle(cid, level);
             int chunks = sultanate.getCityChunkCount(cid);
             int villagers = sultanate.getCityVillagerCount(cid);
             int happiness = districts != null ? districts.getCityHappiness(cid) : 50;
             String mayor = findMayorName(cid);
+            String rulerTitle = sultanate.getCityType(cid).getRulerTitle();
             List<String> allies = getAllies(cid);
             String allyInfo = allies.isEmpty() ? "§7нет" : "§a" + allies.size();
-            player.sendMessage("§e• §f" + name + " §7[Ур." + level + " " + title + "] §8| §b" + chunks + " ч. §8| §a" + villagers + " жит. §8| §e☺" + happiness + "% §8| §7Мэр: §f" + mayor + " §8| §7Союзы: " + allyInfo);
+            player.sendMessage(color + "• " + name + " §7[" + typeLabel + " • Ур." + level + " " + title + "] §8| §b" + chunks + " ч. §8| §a" + villagers + " жит. §8| §e☺" + happiness + "% §8| §7" + rulerTitle + ": §f" + mayor + " §8| §7Союзы: " + allyInfo);
         }
-        player.sendMessage("§7Визит: §f/sultan visit <город>");
+        player.sendMessage("§7Визит: §f/city visit <город> §8| Меню: §f/city");
         player.sendMessage("§8§m----------------------------------------");
         return true;
     }
@@ -767,12 +792,13 @@ public class CityDiplomacyAndEventsModule implements Listener {
         );
 
         if (!turnIn) {
+            int reward = getEffectiveQuestReward(cityId, quest.rewardEmeralds());
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§6§lГородской заказ «§e" + sultanate.getCityDisplayName(cityId) + "§6§l»");
             player.sendMessage("§7Нужно доставить: §e" + quest.russianLabel() + " ×" + quest.amount() + " §7(у вас: §f" + have + "§7)");
-            player.sendMessage("§7Награда: §a+" + quest.rewardEmeralds() + " изумр. в казну §8+ §b25 опыта города");
+            player.sendMessage("§7Награда: §a+" + reward + " изумр. в казну §8+ §b25 опыта города");
             player.sendMessage("§7Всего выполнено заказов: §f" + questsDone);
-            player.sendMessage("§aСдать заказ: §f/sultan quest turnin §7(или §f/sultan заказ сдать§7)");
+            player.sendMessage("§aСдать заказ: §f/city quest turnin §7(или через меню §f/city§7)");
             player.sendMessage("§8§m----------------------------------------");
             return true;
         }
@@ -783,8 +809,9 @@ public class CityDiplomacyAndEventsModule implements Listener {
         }
 
         int oldLevel = getCityLevel(cityId);
+        int reward = getEffectiveQuestReward(cityId, quest.rewardEmeralds());
         removeMaterial(player.getInventory(), quest.material(), quest.amount());
-        sultanate.addCityTreasury(cityId, quest.rewardEmeralds());
+        sultanate.addCityTreasury(cityId, reward);
 
         YamlConfiguration cfg = sultanate.getCitiesConfig();
         int nextDone = questsDone + 1;
@@ -799,16 +826,17 @@ public class CityDiplomacyAndEventsModule implements Listener {
 
         int newLevel = getCityLevel(cityId);
         notifyCityMembers(cityId, "§a§l[ЗАКАЗ ВЫПОЛНЕН] §f" + player.getName() + " сдал §e" + quest.russianLabel() + " ×" + quest.amount()
-                + "§f! В казну зачислено §a+" + quest.rewardEmeralds() + " изумр.§f (+25 опыта города).");
+                + "§f! В казну зачислено §a+" + reward + " изумр.§f (+25 опыта города).");
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (sultanate.isCityMember(cityId, p.getUniqueId())) {
                 p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.7f, 1.15f);
             }
         }
         if (newLevel > oldLevel) {
-            notifyCityMembers(cityId, "§6§l✦ ПОВЫШЕНИЕ УРОВНЯ ГОРОДА! ✦ §fТеперь город имеет уровень §e" + newLevel + " (" + getCityLevelTitle(newLevel) + ")§f!");
+            notifyCityMembers(cityId, "§6§l✦ ПОВЫШЕНИЕ УРОВНЯ ГОРОДА! ✦ §fТеперь город имеет уровень §e" + newLevel + " (" + getCityLevelTitle(cityId, newLevel) + ")§f!");
         }
-        player.sendMessage("§7Следующий заказ: §e" + nextQuest.russianLabel() + " ×" + nextQuest.amount() + " §7(награда: §a" + nextQuest.rewardEmeralds() + " изумр.§7)");
+        int nextReward = getEffectiveQuestReward(cityId, nextQuest.rewardEmeralds());
+        player.sendMessage("§7Следующий заказ: §e" + nextQuest.russianLabel() + " ×" + nextQuest.amount() + " §7(награда: §a" + nextReward + " изумр.§7)");
         return true;
     }
 
@@ -838,14 +866,21 @@ public class CityDiplomacyAndEventsModule implements Listener {
             if (now - lastShown >= BANNER_COOLDOWN_MS) {
                 perCity.put(toCity, now);
                 String cityName = sultanate.getCityDisplayName(toCity);
-                String levelTitle = getCityLevelTitle(getCityLevel(toCity));
+                String color = sultanate.getCityColor(toCity);
+                String typeLabel = sultanate.getCityTypeLabel(toCity);
+                String levelTitle = getCityLevelTitle(toCity, getCityLevel(toCity));
                 String districtName = getDistrictLabelForChunk(toCity, toChunk);
+                String motto = sultanate.getCityMotto(toCity);
                 int happiness = districts != null ? districts.getCityHappiness(toCity) : 50;
+                String subtitle = "§f" + typeLabel + " §8• §7" + levelTitle + " §8• §b" + districtName + " §8• §a" + happiness + "%";
                 player.sendTitle(
-                        "§6✦ §e" + cityName + " §6✦",
-                        "§f" + levelTitle + " §8• §b" + districtName + " §8• §aСчастье " + happiness + "%",
-                        10, 50, 15
+                        color + "✦ " + cityName + " ✦",
+                        subtitle,
+                        10, 55, 15
                 );
+                if (!motto.isEmpty()) {
+                    player.sendActionBar(color + "«" + motto + "»");
+                }
             }
         } else if (toCity != null && toCity.equals(fromCity) && districts != null) {
             String fromDist = districts.getChunkDistrict(toCity, sultanate.getChunkKey(fromChunk));
@@ -910,12 +945,14 @@ public class CityDiplomacyAndEventsModule implements Listener {
             int districtBonus = districts != null ? districts.getDistrictIncomeBonus(cityId) : 0;
             int happiness = districts != null ? districts.getCityHappiness(cityId) : 50;
             boolean hasAlly = !getAllies(cityId).isEmpty();
-            int income = calculatePeriodicIncome(level, villagers, districtBonus, happiness, hasAlly);
+            int baseIncome = calculatePeriodicIncome(level, villagers, districtBonus, happiness, hasAlly);
+            int income = CityGovernance.applyIncomeBonus(sultanate.getCityType(cityId), baseIncome);
 
             sultanate.addCityTreasury(cityId, income);
             int newBalance = sultanate.getCityTreasury(cityId);
             String cityName = sultanate.getCityDisplayName(cityId);
-            String msg = "§a[Доход города] §f«§e" + cityName + "§f» получил §a+" + income + " изумр. §fв казну"
+            String color = sultanate.getCityColor(cityId);
+            String msg = "§a[Доход города] §f«" + color + cityName + "§f» получил §a+" + income + " изумр. §fв казну"
                     + (hasAlly ? " §7(+15% союз)" : "")
                     + " §8| §7Казна: §e" + newBalance;
             for (Player citizen : onlineCitizens) {
@@ -939,7 +976,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
                         lastVillagerGreeting.put(p.getUniqueId(), now);
                         String rawName = v.getCustomName();
                         String speaker = (rawName != null && !rawName.isBlank()) ? rawName : "§6Житель";
-                        String line = MAYOR_GREETINGS.get(random.nextInt(MAYOR_GREETINGS.size()));
+                        String line = sultanate.getCityType(cityId).pickRandomGreeting(random);
                         p.sendMessage(speaker + "§f: §7«" + line + "»");
                     }
                     break;

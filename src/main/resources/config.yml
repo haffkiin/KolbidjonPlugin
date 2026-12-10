@@ -42,6 +42,7 @@ sultanate:
   guard-cost: 20
   visit-fee: 4
   income-interval-minutes: 15
+  type-change-cost: 16
 
 religion:
   chapel-temptation-enabled: true
@@ -133,3 +134,14 @@ structures:
   chance-oasis: 170
   # Множитель количества изумрудов и ресурсов в сундуках построек (0.25 .. 3.0).
   loot-multiplier: 1.0
+
+smart-mobs:
+  # Мгновенное включение/выключение умного ИИ мобов (также /kolbidjon mobai on|off).
+  enabled: true
+  zombie-pack-call: true
+  zombie-leap: true
+  skeleton-backstep: true
+  skeleton-slow-arrow: true
+  spider-temp-web: true
+  # Шанс спавна ночного элитного моба (0.05 = 5%, криперы не затрагиваются).
+  elite-spawn-chance: 0.05

@@ -1,0 +1,743 @@
+package com.novisvet.kolbidjon;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Interactive chest GUI for Cities 3.0 (/city, /город, /city menu).
+ */
+public class CityMenuModule implements Listener {
+
+    public enum MenuKind {
+        NO_CITY,
+        CREATE_TYPE,
+        MAIN,
+        DISTRICTS,
+        CITIES,
+        STYLE
+    }
+
+    public static final class CityMenuHolder implements InventoryHolder {
+        private final MenuKind kind;
+        private final String cityId;
+        private final String pendingCityName;
+        private final Map<Integer, String> slotData = new HashMap<>();
+        private Inventory inventory;
+
+        public CityMenuHolder(MenuKind kind, String cityId, String pendingCityName) {
+            this.kind = kind;
+            this.cityId = cityId;
+            this.pendingCityName = pendingCityName;
+        }
+
+        public MenuKind getKind() { return kind; }
+        public String getCityId() { return cityId; }
+        public String getPendingCityName() { return pendingCityName; }
+        public Map<Integer, String> getSlotData() { return slotData; }
+
+        void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private final KolbidjonPlugin plugin;
+    private final SultanateModule sultanate;
+    private final CityDistrictModule districts;
+    private final CityDiplomacyAndEventsModule diplomacy;
+
+    public CityMenuModule(KolbidjonPlugin plugin,
+                          SultanateModule sultanate,
+                          CityDistrictModule districts,
+                          CityDiplomacyAndEventsModule diplomacy) {
+        this.plugin = plugin;
+        this.sultanate = sultanate;
+        this.districts = districts;
+        this.diplomacy = diplomacy;
+    }
+
+    public void openSmartMenu(Player player) {
+        String cityId = sultanate.getPlayerCityId(player.getUniqueId());
+        if (cityId == null) {
+            openNoCityMenu(player);
+        } else {
+            openMainMenu(player, cityId);
+        }
+    }
+
+    public void openNoCityMenu(Player player) {
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.NO_CITY, null, null);
+        Inventory inv = Bukkit.createInventory(holder, 27, "§6§lГорода мира — Меню");
+        holder.setInventory(inv);
+        fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
+
+        inv.setItem(11, makeItem(
+                Material.BELL,
+                "§6§lОсновать свой город",
+                "§7Выберите один из §e6 типов государств§7:",
+                "§6• Султанат §7| §bКоролевство §7| §aРеспублика",
+                "§e• Вольный город §7| §9Цитадель §7| §5Империя",
+                "",
+                "§7Нажмите, чтобы посмотреть все типы!",
+                "§8Или сразу: §f/city create <Название> [тип]"
+        ));
+
+        int totalCities = sultanate.getAllCityIds().size();
+        inv.setItem(15, makeItem(
+                Material.COMPASS,
+                "§b§lГорода сервера §7(" + totalCities + ")",
+                "§7Посмотрите существующие города,",
+                "§7посетите их или вступите по приглашению.",
+                "",
+                "§aНажмите, чтобы открыть список!"
+        ));
+
+        inv.setItem(22, makeItem(
+                Material.BOOK,
+                "§e§lСправка по командам",
+                "§7Вывести краткий список команд в чат."
+        ));
+
+        player.openInventory(inv);
+    }
+
+    public void openCreateTypeMenu(Player player, String pendingName) {
+        String title = (pendingName != null && !pendingName.isBlank())
+                ? "§6§lТип для «" + truncate(pendingName, 16) + "»"
+                : "§6§lВыберите тип государства";
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.CREATE_TYPE, null, pendingName);
+        Inventory inv = Bukkit.createInventory(holder, 27, title);
+        holder.setInventory(inv);
+        fillBorder(inv, Material.BLACK_STAINED_GLASS_PANE);
+
+        int[] slots = {10, 11, 12, 14, 15, 16};
+        CityGovernance.CityType[] types = CityGovernance.CityType.values();
+        for (int i = 0; i < types.length && i < slots.length; i++) {
+            CityGovernance.CityType type = types[i];
+            holder.getSlotData().put(slots[i], type.getId());
+            List<String> lore = new ArrayList<>();
+            lore.add("§7Правитель: " + type.getDefaultColor() + type.getRulerTitle()
+                    + " §8| §7Зам: §f" + type.getDeputyTitle());
+            lore.add("§7Стража: §f" + type.getGuardLabel());
+            lore.add("§7Рост: §8" + type.getLevelTitle(1) + " → " + type.getLevelTitle(5));
+            lore.add("");
+            lore.add("§aБонус: §f" + type.getBonusDescription());
+            lore.add("");
+            if (pendingName != null && !pendingName.isBlank()) {
+                lore.add("§e▶ Клик — основать «" + pendingName + "»!");
+            } else {
+                lore.add("§e▶ Клик — получить команду создания");
+            }
+            inv.setItem(slots[i], makeItem(
+                    type.getIcon(),
+                    type.getDefaultColor() + "§l" + type.getDisplayName(),
+                    lore.toArray(new String[0])
+            ));
+        }
+
+        inv.setItem(22, makeItem(Material.ARROW, "§7← Назад", "§8Вернуться в меню"));
+        player.openInventory(inv);
+    }
+
+    public void openMainMenu(Player player, String cityId) {
+        CityGovernance.CityType type = sultanate.getCityType(cityId);
+        String color = sultanate.getCityColor(cityId);
+        String cityName = sultanate.getCityDisplayName(cityId);
+        String typeLabel = sultanate.getCityTypeLabel(cityId);
+        String motto = sultanate.getCityMotto(cityId);
+        int level = diplomacy != null ? diplomacy.getCityLevel(cityId) : 1;
+        String levelTitle = diplomacy != null ? diplomacy.getCityLevelTitle(cityId, level) : type.getLevelTitle(level);
+        int happiness = districts != null ? districts.getCityHappiness(cityId) : 50;
+        int treasury = sultanate.getCityTreasury(cityId);
+        int chunks = sultanate.getCityChunkCount(cityId);
+        int nextChunkPrice = sultanate.getNextChunkPrice(cityId);
+        int villagers = sultanate.getCityVillagerCount(cityId);
+        int villagerCap = sultanate.getCityVillagerCap(cityId);
+        int recruitCost = sultanate.getVillagerRecruitCost(cityId);
+        int distinctDistricts = districts != null ? districts.getDistinctDistrictCount(cityId) : 0;
+        int trust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
+        boolean isManager = sultanate.isCityManager(cityId, player.getUniqueId());
+
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.MAIN, cityId, null);
+        Inventory inv = Bukkit.createInventory(holder, 54, color + "§l" + truncate(cityName, 22) + " §8• Меню");
+        holder.setInventory(inv);
+        fillBorder(inv, glassForColor(color));
+
+        // Slot 4: City Passport
+        List<String> passportLore = new ArrayList<>();
+        passportLore.add("§7Форма правления: " + color + typeLabel + " §8(" + type.getDisplayName() + ")");
+        passportLore.add("§7Уровень: §e" + level + " §7(" + levelTitle + ")");
+        passportLore.add("§7Ваша роль: §e" + sultanate.getPlayerRoleLabel(player, cityId));
+        if (!motto.isEmpty()) {
+            passportLore.add("§7Девиз: §f«" + motto + "»");
+        }
+        passportLore.add("");
+        passportLore.add("§aСчастье: §f" + happiness + "% §8| §eДоверие: §f" + trust);
+        passportLore.add("§2Казна: §a" + treasury + " изумр. §8| §bРайонов: §f" + distinctDistricts);
+        passportLore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers + "/" + villagerCap);
+        passportLore.add("");
+        passportLore.add("§aБонус типа: §f" + type.getBonusDescription());
+        inv.setItem(4, makeItem(type.getIcon(), color + "§l" + cityName, passportLore.toArray(new String[0])));
+
+        // Slot 19: Map
+        inv.setItem(19, makeItem(
+                Material.FILLED_MAP,
+                "§b§lКарта чанков (9×7)",
+                "§7Показать цветную карту территории",
+                "§7и подсветить границы текущего чанка.",
+                "",
+                "§e▶ Клик — показать карту в чат"
+        ));
+
+        // Slot 20: Buy current chunk
+        Chunk here = player.getLocation().getChunk();
+        String hereOwner = sultanate.findCityAtChunk(here);
+        boolean adjacent = hereOwner == null && sultanate.isChunkAdjacentToCity(cityId, here.getWorld(), here.getX(), here.getZ());
+        String chunkStatus;
+        if (cityId.equals(hereOwner)) {
+            chunkStatus = "§aЭтот чанк уже ваш";
+        } else if (hereOwner != null) {
+            chunkStatus = "§cЗанят городом «" + sultanate.getCityDisplayName(hereOwner) + "»";
+        } else if (adjacent) {
+            chunkStatus = "§aСвободен и примыкает к городу!";
+        } else {
+            chunkStatus = "§7Не примыкает к границе города";
+        }
+        inv.setItem(20, makeItem(
+                Material.GRASS_BLOCK,
+                "§a§lКупить текущий чанк",
+                "§7Статус: " + chunkStatus,
+                "§7Цена: §e" + nextChunkPrice + " изумр. §8(казна + инвентарь)",
+                "§7Всего чанков: §f" + chunks,
+                "",
+                isManager ? "§e▶ Клик — купить этот чанк" : "§8Только руководство города"
+        ));
+
+        // Slot 21: Districts submenu
+        String currentDist = districts != null
+                ? districts.getDistrictDisplayName(districts.getChunkDistrict(cityId, sultanate.getChunkKey(here)))
+                : "Обычный чанк";
+        inv.setItem(21, makeItem(
+                Material.BRICKS,
+                "§6§lРайоны города",
+                "§7Текущий чанк: §f" + currentDist,
+                "§7Уникальных районов: §b" + distinctDistricts + "/6",
+                "",
+                "§7Назначайте специализацию чанков:",
+                "§7Жилой, Ферма, Базар, Мастерская, Крепость, Парк.",
+                "",
+                "§e▶ Клик — открыть выбор района"
+        ));
+
+        // Slot 22: Treasury
+        inv.setItem(22, makeItem(
+                Material.EMERALD_BLOCK,
+                "§2§lКазна города: §a" + treasury + " изумр.",
+                "§7Из казны автоматически оплачиваются",
+                "§7чанки, районы, жители и стража.",
+                "",
+                "§aЛКМ §7— вложить §e10 изумр.",
+                "§aПКМ §7— вложить §eвсе изумруды",
+                isManager ? "§cShift+ПКМ §7— снять §e10 изумр." : "§8Снимать может только руководство"
+        ));
+
+        // Slot 23: Villagers
+        inv.setItem(23, makeItem(
+                Material.VILLAGER_SPAWN_EGG,
+                "§e§lНанять жителя §7(" + villagers + "/" + villagerCap + ")",
+                "§7Призовёт нового жителя с именем",
+                "§7культуры §f" + type.getDisplayName() + " §7и редкой профессией.",
+                "§7Цена: §e" + recruitCost + " изумр.",
+                "",
+                "§e▶ Клик — нанять жителя рядом"
+        ));
+
+        // Slot 24: Guard Golem
+        int guardCap = districts != null ? districts.getCityGuardCap(cityId) : 1;
+        int guardCost = districts != null ? districts.getGuardCost() : 20;
+        inv.setItem(24, makeItem(
+                Material.IRON_CHESTPLATE,
+                "§9§lСтража города (" + type.getGuardLabel() + ")",
+                "§7Призвать Железного Стража для защиты",
+                "§7территории от монстров и набегов.",
+                "§7Лимит големов: §f" + guardCap + " §8(увеличивается «Крепостью»)",
+                "§7Цена: §e" + guardCost + " изумр.",
+                "",
+                isManager ? "§e▶ Клик — призвать стража" : "§8Только руководство города"
+        ));
+
+        // Slot 25: Quest
+        CityDiplomacyAndEventsModule.QuestSpec quest = diplomacy != null ? diplomacy.getActiveQuestSummary(cityId) : null;
+        if (quest != null) {
+            int have = countMaterial(player, quest.material());
+            int reward = diplomacy.getEffectiveQuestReward(cityId, quest.rewardEmeralds());
+            boolean ready = have >= quest.amount();
+            inv.setItem(25, makeItem(
+                    quest.material(),
+                    "§d§lГородской заказ",
+                    "§7Нужно: §e" + quest.russianLabel() + " ×" + quest.amount(),
+                    "§7У вас в инвентаре: " + (ready ? "§a" : "§c") + have + "/" + quest.amount(),
+                    "§7Награда: §a+" + reward + " изумр. в казну §8+ 25 опыта",
+                    "",
+                    ready ? "§a▶ Клик — сдать заказ!" : "§7Соберите ресурсы и нажмите сюда"
+            ));
+        }
+
+        // Bottom row actions
+        inv.setItem(38, makeItem(
+                Material.ENDER_PEARL,
+                "§a§lТелепорт домой",
+                "§7Мгновенно вернуться в центр города.",
+                "§8Команда: /city home",
+                "",
+                "§e▶ Клик — телепортироваться"
+        ));
+
+        inv.setItem(40, makeItem(
+                Material.COMPASS,
+                "§b§lГорода мира и визиты",
+                "§7Список всех государств на сервере,",
+                "§7союзы и быстрый визит в 1 клик.",
+                "",
+                "§e▶ Клик — открыть список городов"
+        ));
+
+        inv.setItem(42, makeItem(
+                Material.LOOM,
+                color + "§lСтиль и форма правления",
+                "§7Сменить тип государства, цвет города,",
+                "§7настроить титул и девиз.",
+                "§7Смена типа: §e" + (sultanate.getTypeChangeCost(cityId) == 0 ? "Бесплатно (1 раз)" : sultanate.getTypeChangeCost(cityId) + " изумр."),
+                "",
+                isManager ? "§e▶ Клик — открыть настройки стиля" : "§8Только правитель города"
+        ));
+
+        inv.setItem(49, makeItem(
+                Material.BOOK,
+                "§7§lВсе команды (/city help)",
+                "§7Вывести подробный список команд в чат."
+        ));
+
+        player.openInventory(inv);
+    }
+
+    public void openDistrictsMenu(Player player, String cityId) {
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.DISTRICTS, cityId, null);
+        Inventory inv = Bukkit.createInventory(holder, 27, "§6§lРайоны города — Выбор");
+        holder.setInventory(inv);
+        fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
+
+        Chunk here = player.getLocation().getChunk();
+        String current = districts.getChunkDistrict(cityId, sultanate.getChunkKey(here));
+
+        addDistrictButton(inv, holder, 10, cityId, CityDistrictModule.DISTRICT_RESIDENTIAL, Material.RED_BED,
+                "§e§lЖилой квартал", "+2 к лимиту жителей и +1 к доходу", current);
+        addDistrictButton(inv, holder, 11, cityId, CityDistrictModule.DISTRICT_FARM, Material.WHEAT,
+                "§a§lФерма", "Ускоренный рост культур и +2 к доходу", current);
+        addDistrictButton(inv, holder, 12, cityId, CityDistrictModule.DISTRICT_MARKET, Material.EMERALD,
+                "§6§lБазар", "+3 к доходу казны и удача торговцев", current);
+        addDistrictButton(inv, holder, 13, cityId, CityDistrictModule.DISTRICT_WORKSHOP, Material.ANVIL,
+                "§b§lМастерская", "Спешка I (ускорение копки и стройки)", current);
+        addDistrictButton(inv, holder, 14, cityId, CityDistrictModule.DISTRICT_FORT, Material.SHIELD,
+                "§9§lКрепость", "+1 к лимиту стражей, анти-спавн мобов, Сопротивление I", current);
+        addDistrictButton(inv, holder, 15, cityId, CityDistrictModule.DISTRICT_PARK, Material.OAK_SAPLING,
+                "§2§lПарк", "+5% к счастью города и Регенерация I", current);
+
+        holder.getSlotData().put(16, CityDistrictModule.DISTRICT_NONE);
+        inv.setItem(16, makeItem(
+                Material.BARRIER,
+                "§c§lСбросить район",
+                "§7Вернуть чанк в статус «Обычный чанк».",
+                "§7Цена: §aбесплатно",
+                "",
+                "§e▶ Клик — сбросить"
+        ));
+
+        inv.setItem(22, makeItem(Material.ARROW, "§7← Назад в меню города", "§8Вернуться"));
+        player.openInventory(inv);
+    }
+
+    private void addDistrictButton(Inventory inv, CityMenuHolder holder, int slot, String cityId,
+                                   String districtId, Material icon, String title, String effect, String current) {
+        holder.getSlotData().put(slot, districtId);
+        int cost = districts.getDistrictCost(cityId, districtId);
+        boolean active = districtId.equals(current);
+        inv.setItem(slot, makeItem(
+                icon,
+                title + (active ? " §a✔" : ""),
+                "§7Эффект: §f" + effect,
+                "§7Цена: §e" + cost + " изумр.",
+                "",
+                active ? "§aУже установлен в этом чанке" : "§e▶ Клик — назначить текущему чанку"
+        ));
+    }
+
+    public void openCitiesListMenu(Player player) {
+        String ownCity = sultanate.getPlayerCityId(player.getUniqueId());
+        Set<String> allIds = sultanate.getAllCityIds();
+        int size = allIds.size() <= 7 ? 27 : 54;
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.CITIES, ownCity, null);
+        Inventory inv = Bukkit.createInventory(holder, size, "§b§lГорода мира §7(" + allIds.size() + ")");
+        holder.setInventory(inv);
+        fillBorder(inv, Material.LIGHT_BLUE_STAINED_GLASS_PANE);
+
+        int slot = 10;
+        for (String cid : allIds) {
+            if (slot % 9 == 0) slot++;
+            if (slot % 9 == 8) slot += 2;
+            if (slot >= size - 9) break;
+
+            CityGovernance.CityType type = sultanate.getCityType(cid);
+            String color = sultanate.getCityColor(cid);
+            String name = sultanate.getCityDisplayName(cid);
+            String typeLabel = sultanate.getCityTypeLabel(cid);
+            String motto = sultanate.getCityMotto(cid);
+            int level = diplomacy != null ? diplomacy.getCityLevel(cid) : 1;
+            String levelTitle = diplomacy != null ? diplomacy.getCityLevelTitle(cid, level) : type.getLevelTitle(level);
+            int chunks = sultanate.getCityChunkCount(cid);
+            int villagers = sultanate.getCityVillagerCount(cid);
+            boolean isMine = cid.equals(ownCity);
+            boolean allied = ownCity != null && diplomacy != null && diplomacy.areAllies(ownCity, cid);
+            int fee = diplomacy != null ? diplomacy.getVisitFee(ownCity, cid) : 4;
+
+            List<String> lore = new ArrayList<>();
+            lore.add("§7Государство: " + color + typeLabel + " §8• " + levelTitle + " (Ур. " + level + ")");
+            if (!motto.isEmpty()) {
+                lore.add("§7Девиз: §f«" + motto + "»");
+            }
+            lore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers);
+            if (isMine) {
+                lore.add("§a★ Это ваш город");
+                lore.add("§e▶ Клик — телепорт домой");
+            } else if (allied) {
+                lore.add("§d✦ Союзный город (визит бесплатно)");
+                lore.add("§e▶ Клик — отправиться в гости");
+            } else {
+                lore.add("§7Пошлина за визит: " + (fee == 0 ? "§aбесплатно" : "§e" + fee + " изумр."));
+                lore.add("§e▶ Клик — отправиться в гости");
+            }
+
+            holder.getSlotData().put(slot, cid);
+            inv.setItem(slot, makeItem(type.getIcon(), color + "§l" + name, lore.toArray(new String[0])));
+            slot++;
+        }
+
+        inv.setItem(size - 5, makeItem(Material.ARROW, "§7← Назад", "§8Вернуться"));
+        player.openInventory(inv);
+    }
+
+    public void openStyleMenu(Player player, String cityId) {
+        CityGovernance.CityType currentType = sultanate.getCityType(cityId);
+        String currentColor = sultanate.getCityColor(cityId);
+        int changeCost = sultanate.getTypeChangeCost(cityId);
+
+        CityMenuHolder holder = new CityMenuHolder(MenuKind.STYLE, cityId, null);
+        Inventory inv = Bukkit.createInventory(holder, 45, "§6§lСтиль и форма правления");
+        holder.setInventory(inv);
+        fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
+
+        int[] typeSlots = {10, 11, 12, 14, 15, 16};
+        CityGovernance.CityType[] types = CityGovernance.CityType.values();
+        for (int i = 0; i < types.length && i < typeSlots.length; i++) {
+            CityGovernance.CityType type = types[i];
+            boolean selected = type == currentType;
+            holder.getSlotData().put(typeSlots[i], "type:" + type.getId());
+            inv.setItem(typeSlots[i], makeItem(
+                    type.getIcon(),
+                    type.getDefaultColor() + "§l" + type.getDisplayName() + (selected ? " §a✔" : ""),
+                    "§7Правитель: §f" + type.getRulerTitle() + " §8| §7Стража: §f" + type.getGuardLabel(),
+                    "§aБонус: §f" + type.getBonusDescription(),
+                    "",
+                    selected ? "§aТекущая форма правления"
+                            : "§e▶ Клик — сменить (" + (changeCost == 0 ? "§aбесплатно§e" : changeCost + " изумр.") + ")"
+            ));
+        }
+
+        int[] colorSlots = {28, 29, 30, 31, 32, 33, 34};
+        for (int i = 0; i < colorSlots.length && i < CityGovernance.COLOR_PALETTE.size(); i++) {
+            CityGovernance.ColorOption opt = CityGovernance.COLOR_PALETTE.get(i);
+            boolean selected = opt.code().equals(currentColor);
+            holder.getSlotData().put(colorSlots[i], "color:" + opt.id());
+            inv.setItem(colorSlots[i], makeItem(
+                    opt.icon(),
+                    opt.code() + "§lЦвет: " + opt.russianName() + (selected ? " §a✔" : ""),
+                    "§7Меняет цвет баннера, меню и",
+                    "§7сообщений вашего города.",
+                    "",
+                    selected ? "§aАктивный цвет" : "§e▶ Клик — выбрать цвет (бесплатно)"
+            ));
+        }
+
+        inv.setItem(40, makeItem(Material.ARROW, "§7← Назад в меню города",
+                "§7Дополнительно в чат:",
+                "§f/city title <свой титул>",
+                "§f/city motto <девиз>",
+                "§f/city rename <новое имя>"));
+
+        player.openInventory(inv);
+    }
+
+    // --- Event Handling ---
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof CityMenuHolder holder)) {
+            return;
+        }
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (event.getClickedInventory() == null || !event.getClickedInventory().equals(event.getView().getTopInventory())) {
+            return;
+        }
+
+        int slot = event.getRawSlot();
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType() == Material.AIR || clicked.getType().name().endsWith("STAINED_GLASS_PANE")) {
+            return;
+        }
+
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+
+        switch (holder.getKind()) {
+            case NO_CITY -> handleNoCityClick(player, slot);
+            case CREATE_TYPE -> handleCreateTypeClick(player, holder, slot);
+            case MAIN -> handleMainClick(player, holder, slot, event.getClick());
+            case DISTRICTS -> handleDistrictClick(player, holder, slot);
+            case CITIES -> handleCitiesClick(player, holder, slot);
+            case STYLE -> handleStyleClick(player, holder, slot);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof CityMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    private void handleNoCityClick(Player player, int slot) {
+        if (slot == 11) {
+            openCreateTypeMenu(player, null);
+        } else if (slot == 15) {
+            openCitiesListMenu(player);
+        } else if (slot == 22) {
+            player.closeInventory();
+            sultanate.handleCommand(player, new String[]{"help"});
+        }
+    }
+
+    private void handleCreateTypeClick(Player player, CityMenuHolder holder, int slot) {
+        if (slot == 22) {
+            openNoCityMenu(player);
+            return;
+        }
+        String typeId = holder.getSlotData().get(slot);
+        if (typeId == null) return;
+        CityGovernance.CityType type = CityGovernance.parseType(typeId);
+        if (type == null) return;
+
+        player.closeInventory();
+        String pendingName = holder.getPendingCityName();
+        if (pendingName != null && !pendingName.isBlank()) {
+            sultanate.createCity(player, pendingName, type);
+        } else {
+            player.sendMessage(type.getDefaultColor() + "§l[" + type.getDisplayName() + "] §fОтличный выбор!");
+            player.sendMessage("§7Введите команду с названием вашего города:");
+            player.sendMessage("§e/city create <Название> " + type.getId());
+        }
+    }
+
+    private void handleMainClick(Player player, CityMenuHolder holder, int slot, ClickType click) {
+        String cityId = holder.getCityId();
+        if (cityId == null || !sultanate.isCityMember(cityId, player.getUniqueId())) {
+            player.closeInventory();
+            return;
+        }
+        switch (slot) {
+            case 19 -> {
+                player.closeInventory();
+                sultanate.handleCommand(player, new String[]{"map"});
+            }
+            case 20 -> {
+                sultanate.handleCommand(player, new String[]{"buychunk"});
+                openMainMenu(player, cityId);
+            }
+            case 21 -> openDistrictsMenu(player, cityId);
+            case 22 -> {
+                if (click == ClickType.RIGHT) {
+                    int all = countMaterial(player, Material.EMERALD);
+                    if (all > 0) {
+                        sultanate.handleCommand(player, new String[]{"deposit", String.valueOf(all)});
+                    } else {
+                        player.sendMessage("§c[Казна] §fУ вас нет изумрудов в инвентаре.");
+                    }
+                } else if (click == ClickType.SHIFT_RIGHT) {
+                    sultanate.handleCommand(player, new String[]{"withdraw", "10"});
+                } else {
+                    sultanate.handleCommand(player, new String[]{"deposit", "10"});
+                }
+                openMainMenu(player, cityId);
+            }
+            case 23 -> {
+                sultanate.handleCommand(player, new String[]{"recruit"});
+                openMainMenu(player, cityId);
+            }
+            case 24 -> {
+                sultanate.handleCommand(player, new String[]{"guard"});
+                openMainMenu(player, cityId);
+            }
+            case 25 -> {
+                sultanate.handleCommand(player, new String[]{"quest", "turnin"});
+                openMainMenu(player, cityId);
+            }
+            case 38 -> {
+                player.closeInventory();
+                sultanate.handleCommand(player, new String[]{"home"});
+            }
+            case 40 -> openCitiesListMenu(player);
+            case 42 -> {
+                if (sultanate.isCityManager(cityId, player.getUniqueId())) {
+                    openStyleMenu(player, cityId);
+                } else {
+                    player.sendMessage("§c[Город] §fМенять стиль и тип может только правитель или заместитель.");
+                }
+            }
+            case 49 -> {
+                player.closeInventory();
+                sultanate.handleCommand(player, new String[]{"help"});
+            }
+        }
+    }
+
+    private void handleDistrictClick(Player player, CityMenuHolder holder, int slot) {
+        String cityId = holder.getCityId();
+        if (slot == 22) {
+            openMainMenu(player, cityId);
+            return;
+        }
+        String dist = holder.getSlotData().get(slot);
+        if (dist == null) return;
+        sultanate.handleCommand(player, new String[]{"district", dist});
+        openDistrictsMenu(player, cityId);
+    }
+
+    private void handleCitiesClick(Player player, CityMenuHolder holder, int slot) {
+        int backSlot = holder.getInventory().getSize() - 5;
+        if (slot == backSlot) {
+            openSmartMenu(player);
+            return;
+        }
+        String targetCityId = holder.getSlotData().get(slot);
+        if (targetCityId == null) return;
+        player.closeInventory();
+        sultanate.handleCommand(player, new String[]{"visit", targetCityId});
+    }
+
+    private void handleStyleClick(Player player, CityMenuHolder holder, int slot) {
+        String cityId = holder.getCityId();
+        if (slot == 40) {
+            openMainMenu(player, cityId);
+            return;
+        }
+        String action = holder.getSlotData().get(slot);
+        if (action == null) return;
+        if (action.startsWith("type:")) {
+            CityGovernance.CityType nextType = CityGovernance.parseType(action.substring(5));
+            if (nextType != null) {
+                sultanate.changeCityType(player, cityId, nextType);
+                openStyleMenu(player, cityId);
+            }
+        } else if (action.startsWith("color:")) {
+            CityGovernance.ColorOption opt = CityGovernance.parseColor(action.substring(6));
+            if (opt != null) {
+                sultanate.changeCityColor(player, cityId, opt);
+                openStyleMenu(player, cityId);
+            }
+        }
+    }
+
+    // --- Helpers ---
+
+    private void fillBorder(Inventory inv, Material paneMat) {
+        ItemStack pane = makeItem(paneMat, " ");
+        int size = inv.getSize();
+        int rows = size / 9;
+        for (int i = 0; i < size; i++) {
+            int r = i / 9;
+            int c = i % 9;
+            if (r == 0 || r == rows - 1 || c == 0 || c == 8) {
+                inv.setItem(i, pane);
+            }
+        }
+    }
+
+    private Material glassForColor(String code) {
+        if (code == null) return Material.ORANGE_STAINED_GLASS_PANE;
+        return switch (code) {
+            case "§b" -> Material.LIGHT_BLUE_STAINED_GLASS_PANE;
+            case "§a" -> Material.LIME_STAINED_GLASS_PANE;
+            case "§e" -> Material.YELLOW_STAINED_GLASS_PANE;
+            case "§9" -> Material.BLUE_STAINED_GLASS_PANE;
+            case "§5" -> Material.PURPLE_STAINED_GLASS_PANE;
+            case "§c" -> Material.RED_STAINED_GLASS_PANE;
+            case "§d" -> Material.PINK_STAINED_GLASS_PANE;
+            case "§f" -> Material.WHITE_STAINED_GLASS_PANE;
+            default -> Material.ORANGE_STAINED_GLASS_PANE;
+        };
+    }
+
+    private ItemStack makeItem(Material mat, String name, String... loreLines) {
+        ItemStack item = new ItemStack(mat);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            if (loreLines != null && loreLines.length > 0) {
+                meta.setLore(Arrays.asList(loreLines));
+            }
+            meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ENCHANTS);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private int countMaterial(Player player, Material mat) {
+        int total = 0;
+        for (ItemStack it : player.getInventory().getContents()) {
+            if (it != null && it.getType() == mat) {
+                total += it.getAmount();
+            }
+        }
+        return total;
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+}

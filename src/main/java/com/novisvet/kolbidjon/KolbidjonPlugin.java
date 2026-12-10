@@ -146,10 +146,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private SultanateModule sultanateModule;
     private CityDistrictModule cityDistrictModule;
     private CityDiplomacyAndEventsModule cityDiplomacyModule;
+    private CityMenuModule cityMenuModule;
     private StructureModule structureModule;
     private MysteryModule mysteryModule;
     private NpcAiModule npcAiModule;
     private KolbidjonItemsModule itemsModule;
+    private SmartMobAiModule smartMobAiModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -365,6 +367,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.guard-cost", 20);
         getConfig().addDefault("sultanate.visit-fee", 4);
         getConfig().addDefault("sultanate.income-interval-minutes", 15);
+        getConfig().addDefault("sultanate.type-change-cost", 16);
         getConfig().addDefault("religion.new-player-grace-minutes", 30L);
         getConfig().addDefault("religion.neutral-days", 3L);
         getConfig().addDefault("climate.heat-temperature", 1.5);
@@ -405,6 +408,13 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("structures.chance-forge", 165);
         getConfig().addDefault("structures.chance-oasis", 170);
         getConfig().addDefault("structures.loot-multiplier", 1.0);
+        getConfig().addDefault("smart-mobs.enabled", true);
+        getConfig().addDefault("smart-mobs.zombie-pack-call", true);
+        getConfig().addDefault("smart-mobs.zombie-leap", true);
+        getConfig().addDefault("smart-mobs.skeleton-backstep", true);
+        getConfig().addDefault("smart-mobs.skeleton-slow-arrow", true);
+        getConfig().addDefault("smart-mobs.spider-temp-web", true);
+        getConfig().addDefault("smart-mobs.elite-spawn-chance", 0.05);
         getConfig().options().copyDefaults(true);
         saveConfig();
     }
@@ -438,20 +448,26 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         sultanateModule = new SultanateModule(this);
         cityDistrictModule = new CityDistrictModule(this, sultanateModule);
         cityDiplomacyModule = new CityDiplomacyAndEventsModule(this, sultanateModule, cityDistrictModule);
+        cityMenuModule = new CityMenuModule(this, sultanateModule, cityDistrictModule, cityDiplomacyModule);
         sultanateModule.setExtensions(cityDistrictModule, cityDiplomacyModule);
+        sultanateModule.setMenuModule(cityMenuModule);
         structureModule = new StructureModule(this);
         mysteryModule = new MysteryModule(this);
         npcAiModule = new NpcAiModule(this);
+        smartMobAiModule = new SmartMobAiModule(this);
         itemsModule.registerRecipes();
         new WinterSnow(this).start();
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getPluginManager().registerEvents(smartMobAiModule, this);
+        smartMobAiModule.startTasks();
         Bukkit.getPluginManager().registerEvents(itemsModule, this);
         Bukkit.getPluginManager().registerEvents(religionModule, this);
         Bukkit.getPluginManager().registerEvents(climateArmorModule, this);
         Bukkit.getPluginManager().registerEvents(sultanateModule, this);
         Bukkit.getPluginManager().registerEvents(cityDistrictModule, this);
         Bukkit.getPluginManager().registerEvents(cityDiplomacyModule, this);
+        Bukkit.getPluginManager().registerEvents(cityMenuModule, this);
         Bukkit.getPluginManager().registerEvents(structureModule, this);
         Bukkit.getPluginManager().registerEvents(mysteryModule, this);
         Bukkit.getPluginManager().registerEvents(npcAiModule, this);
@@ -459,7 +475,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cityDistrictModule.startTasks();
         cityDiplomacyModule.startTasks();
 
-        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "sultan", "guide", "discoveries")) {
+        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries")) {
             if (getCommand(cmd) != null) {
                 getCommand(cmd).setExecutor(this);
             }
@@ -468,6 +484,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             if (getCommand(cmd) != null) {
                 getCommand(cmd).setTabCompleter(this);
             }
+        }
+        if (getCommand("city") != null) {
+            getCommand("city").setTabCompleter(sultanateModule);
         }
         if (getCommand("sultan") != null) {
             getCommand("sultan").setTabCompleter(sultanateModule);
@@ -597,6 +616,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (cityDiplomacyModule != null) {
             cityDiplomacyModule.stopTasks();
+        }
+        if (smartMobAiModule != null) {
+            smartMobAiModule.stopTasks();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
@@ -867,10 +889,18 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             if (time < 1200 && lastAnnouncedDay != day) {
                 lastAnnouncedDay = day;
                 lastSunsetAnnounced = false;
-                Bukkit.broadcastMessage("§e§l[РАМАДАН] §fНаступил день поста! От рассвета до заката нельзя есть без крайней нужды.");
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (isIslam(p)) {
+                        p.sendMessage("§e§l[РАМАДАН] §fНаступил день поста! От рассвета до заката нельзя есть без крайней нужды.");
+                    }
+                }
             } else if (time >= 12000 && time < 13500 && !lastSunsetAnnounced) {
                 lastSunsetAnnounced = true;
-                Bukkit.broadcastMessage("§6§l[ИФТАР] §fСолнце зашло! Время разговения — первая халяльная еда даст бонус Имана!");
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (isIslam(p)) {
+                        p.sendMessage("§6§l[ИФТАР] §fСолнце зашло! Время разговения — первая халяльная еда даст бонус Имана!");
+                    }
+                }
             }
         }
     }
@@ -1429,7 +1459,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             case "religion", "church", "prayer", "meditate" -> {
                 return religionModule.handleCommand(sender, command, args);
             }
-            case "sultan" -> {
+            case "city", "sultan" -> {
                 return sultanateModule.handleCommand(sender, args);
             }
             case "guide", "discoveries" -> {
@@ -1449,6 +1479,23 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         String targetType = args.length >= 2 ? args[1] : "all";
                         boolean tp = args.length >= 3 && (args[2].equalsIgnoreCase("tp") || args[2].equalsIgnoreCase("тп"));
                         structureModule.locateStructureCommand(player, targetType, tp);
+                        return true;
+                    } else if (sub.equals("mobai") || sub.equals("ии")) {
+                        if (smartMobAiModule == null) {
+                            player.sendMessage("§cМодуль ИИ мобов не инициализирован.");
+                            return true;
+                        }
+                        if (args.length < 2 || args[1].equalsIgnoreCase("status")) {
+                            player.sendMessage("§6[Умный ИИ мобов] §fСтатус: " + (smartMobAiModule.isEnabled() ? "§aВКЛЮЧЁН" : "§cВЫКЛЮЧЕН") + " §7(/kolbidjon mobai on|off)");
+                        } else if (args[1].equalsIgnoreCase("on") || args[1].equalsIgnoreCase("вкл")) {
+                            smartMobAiModule.setEnabled(true);
+                            player.sendMessage("§a[Умный ИИ мобов] §fВключён!");
+                        } else if (args[1].equalsIgnoreCase("off") || args[1].equalsIgnoreCase("выкл")) {
+                            smartMobAiModule.setEnabled(false);
+                            player.sendMessage("§e[Умный ИИ мобов] §fМгновенно выключен и сохранено в config.yml!");
+                        } else {
+                            player.sendMessage("§eИспользование: §f/kolbidjon mobai <on|off|status>");
+                        }
                         return true;
                     } else if (sub.equals("spawn") || sub.equals("призвать")) {
                         spawnKolbidjon(player);
@@ -3336,13 +3383,14 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             case "kolbidjon" -> {
                 if (!admin) yield List.of();
                 if (args.length == 1) {
-                    yield List.of("structure", "locate", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
+                    yield List.of("structure", "locate", "mobai", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
                 }
                 String sub = args[0].toLowerCase(java.util.Locale.ROOT);
                 if (args.length == 2) {
                     yield switch (sub) {
                         case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge");
                         case "locate", "найти" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "all");
+                        case "mobai", "ии" -> List.of("on", "off", "status");
                         case "item", "предмет" -> {
                             List<String> ids = new ArrayList<>();
                             ids.add("all");
