@@ -64,6 +64,8 @@ climate:
   tubeteika-factor: 0.5
   # Крыша над головой снижает прирост холода, но не отменяет его.
   shelter-cold-factor: 0.5
+  # Тянет ли тяжёлая броня ко дну в воде (по умолчанию отключено).
+  water-drag: false
 
 buddhism:
   meditation-cooldown-seconds: 120
@@ -137,7 +139,7 @@ structures:
 
 smart-mobs:
   # Мгновенное включение/выключение умного ИИ мобов (также /kolbidjon mobai on|off).
-  enabled: true
+  enabled: false
   zombie-pack-call: true
   zombie-leap: true
   skeleton-backstep: true

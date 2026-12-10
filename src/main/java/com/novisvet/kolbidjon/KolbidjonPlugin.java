@@ -379,6 +379,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("climate.heat-min-weight", 6);
         getConfig().addDefault("climate.tubeteika-factor", 0.5);
         getConfig().addDefault("climate.shelter-cold-factor", 0.5);
+        getConfig().addDefault("climate.water-drag", false);
         getConfig().addDefault("buddhism.meditation-cooldown-seconds", 120);
         getConfig().addDefault("buddhism.karma-per-meditation", 5);
         getConfig().addDefault("freedom.unbound-can-grief", true);
@@ -411,7 +412,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("structures.chance-forge", 165);
         getConfig().addDefault("structures.chance-oasis", 170);
         getConfig().addDefault("structures.loot-multiplier", 1.0);
-        getConfig().addDefault("smart-mobs.enabled", true);
+        getConfig().addDefault("smart-mobs.enabled", false);
         getConfig().addDefault("smart-mobs.zombie-pack-call", true);
         getConfig().addDefault("smart-mobs.zombie-leap", true);
         getConfig().addDefault("smart-mobs.skeleton-backstep", true);

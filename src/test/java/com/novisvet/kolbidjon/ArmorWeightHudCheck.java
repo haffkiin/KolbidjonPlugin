@@ -32,6 +32,9 @@ public final class ArmorWeightHudCheck {
         check(ClimateArmorModule.formatClimateWarning(65, 0, false).contains("65%"), "heat warning");
         check(ClimateArmorModule.formatClimateWarning(0, 60, false).contains("60%"), "cold warning");
         check(ClimateArmorModule.formatClimateWarning(0, 0, true).contains("тянет ко дну"), "sinking warning");
+        check(!ClimateArmorModule.shouldApplyWaterDrag(12, false), "water drag disabled when flag is false");
+        check(ClimateArmorModule.shouldApplyWaterDrag(12, true), "water drag applies when flag is true and weight>=5");
+        check(!ClimateArmorModule.shouldApplyWaterDrag(4, true), "light armor never sinks");
 
         System.out.println("PASS: ArmorWeightHud 10-icon vanilla glyph bar & climate warnings");
     }

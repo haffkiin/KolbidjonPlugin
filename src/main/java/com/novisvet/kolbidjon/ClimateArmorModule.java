@@ -242,6 +242,10 @@ public class ClimateArmorModule implements Listener {
         return "";
     }
 
+    public static boolean shouldApplyWaterDrag(int weight, boolean waterDragEnabled) {
+        return waterDragEnabled && weight >= 5;
+    }
+
     public static boolean isCityDistrictSheltered(String district) {
         return CityDistrictModule.DISTRICT_PARK.equals(district)
                 || CityDistrictModule.DISTRICT_RESIDENTIAL.equals(district);
@@ -270,11 +274,12 @@ public class ClimateArmorModule implements Listener {
                 ItemStack legs = player.getInventory().getLeggings();
                 boolean hasSwimTrunks = "swim_trunks".equals(plugin.getSpecialTag(legs));
 
-                // 1. Water drag / swim trunks
+                // 1. Water drag (disabled by default via climate.water-drag) / swim trunks
                 boolean sinking = false;
+                boolean waterDragEnabled = plugin.getConfig().getBoolean("climate.water-drag", false);
                 if (player.isInWater()) {
                     heatLevel.put(player.getUniqueId(), 0);
-                    if (weight >= 5) {
+                    if (shouldApplyWaterDrag(weight, waterDragEnabled)) {
                         sinking = true;
                         Vector vel = player.getVelocity();
                         player.setVelocity(vel.setY(Math.min(vel.getY(), -0.08)));
