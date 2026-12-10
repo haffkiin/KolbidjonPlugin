@@ -152,6 +152,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private NpcAiModule npcAiModule;
     private KolbidjonItemsModule itemsModule;
     private SmartMobAiModule smartMobAiModule;
+    private BloodMoonModule bloodMoonModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -166,6 +167,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
     public KolbidjonItemsModule getItemsModule() { return itemsModule; }
+    public BloodMoonModule getBloodMoonModule() { return bloodMoonModule; }
     public void applyItemVisuals(ItemStack item, String tag) {
         if (itemsModule != null) {
             itemsModule.applyVisuals(item, tag);
@@ -416,6 +418,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("smart-mobs.skeleton-slow-arrow", true);
         getConfig().addDefault("smart-mobs.spider-temp-web", true);
         getConfig().addDefault("smart-mobs.elite-spawn-chance", 0.05);
+        getConfig().addDefault("blood-moon.enabled", true);
+        getConfig().addDefault("blood-moon.min-interval-days", 6);
+        getConfig().addDefault("blood-moon.max-interval-days", 9);
+        getConfig().addDefault("blood-moon.chance", 0.35);
         getConfig().options().copyDefaults(true);
         saveConfig();
     }
@@ -456,12 +462,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         mysteryModule = new MysteryModule(this);
         npcAiModule = new NpcAiModule(this);
         smartMobAiModule = new SmartMobAiModule(this);
+        bloodMoonModule = new BloodMoonModule(this);
         itemsModule.registerRecipes();
         new WinterSnow(this).start();
 
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getPluginManager().registerEvents(smartMobAiModule, this);
         smartMobAiModule.startTasks();
+        Bukkit.getPluginManager().registerEvents(bloodMoonModule, this);
+        bloodMoonModule.startTasks();
         Bukkit.getPluginManager().registerEvents(itemsModule, this);
         Bukkit.getPluginManager().registerEvents(religionModule, this);
         Bukkit.getPluginManager().registerEvents(climateArmorModule, this);
@@ -1481,6 +1490,21 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         String targetType = args.length >= 2 ? args[1] : "all";
                         boolean tp = args.length >= 3 && (args[2].equalsIgnoreCase("tp") || args[2].equalsIgnoreCase("тп"));
                         structureModule.locateStructureCommand(player, targetType, tp);
+                        return true;
+                    } else if (sub.equals("bloodmoon") || sub.equals("луна")) {
+                        if (bloodMoonModule == null) {
+                            player.sendMessage("§cМодуль Кровавой Луны не инициализирован.");
+                            return true;
+                        }
+                        if (args.length < 2 || args[1].equalsIgnoreCase("status")) {
+                            player.sendMessage("§4[Кровавая Луна] §fСтатус: " + (bloodMoonModule.isActive() ? "§cАКТИВНА" : "§7неактивна") + " §7(/kolbidjon bloodmoon start|stop)");
+                        } else if (args[1].equalsIgnoreCase("start") || args[1].equalsIgnoreCase("старт")) {
+                            bloodMoonModule.startBloodMoon(player.getWorld(), player.getWorld().getFullTime() / 24000L);
+                        } else if (args[1].equalsIgnoreCase("stop") || args[1].equalsIgnoreCase("стоп")) {
+                            bloodMoonModule.stopBloodMoon(true);
+                        } else {
+                            player.sendMessage("§eИспользование: §f/kolbidjon bloodmoon <start|stop|status>");
+                        }
                         return true;
                     } else if (sub.equals("mobai") || sub.equals("ии")) {
                         if (smartMobAiModule == null) {
@@ -3384,7 +3408,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             case "kolbidjon" -> {
                 if (!admin) yield List.of();
                 if (args.length == 1) {
-                    yield List.of("structure", "locate", "mobai", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
+                    yield List.of("structure", "locate", "mobai", "bloodmoon", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
                 }
                 String sub = args[0].toLowerCase(java.util.Locale.ROOT);
                 if (args.length == 2) {
@@ -3392,6 +3416,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge");
                         case "locate", "найти" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "all");
                         case "mobai", "ии" -> List.of("on", "off", "status");
+                        case "bloodmoon", "луна" -> List.of("start", "stop", "status");
                         case "item", "предмет" -> {
                             List<String> ids = new ArrayList<>();
                             ids.add("all");

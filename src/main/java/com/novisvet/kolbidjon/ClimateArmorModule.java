@@ -161,6 +161,43 @@ public class ClimateArmorModule implements Listener {
 
     private static final Key HUD_FONT_KEY = Key.key("kolbidjon", "hud");
 
+    public ItemStack createWarmLantern() {
+        ItemStack item = new ItemStack(Material.LANTERN, 1);
+        org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§6§lТёплый фонарь");
+            meta.setLore(Arrays.asList(
+                    "§7Держи в основной или левой руке,",
+                    "§7чтобы не замерзать в зимних биомах и горах."
+            ));
+            meta.getPersistentDataContainer().set(plugin.getSpecialItemKey(), PersistentDataType.STRING, "warm_lantern");
+            item.setItemMeta(meta);
+        }
+        plugin.applyItemVisuals(item, "warm_lantern");
+        return item;
+    }
+
+    public static boolean isHoldingWarmLantern(String mainTag, String offTag) {
+        return "warm_lantern".equals(mainTag) || "warm_lantern".equals(offTag);
+    }
+
+    public static char selectTempGlyph(int heat, int cold, double biomeTemp, int y, int coldAlt) {
+        if (heat >= 60) return '\uE122'; // hot/overheating sun
+        if (cold >= 55) return '\uE124'; // frost snowflake
+        if (heat >= 25 || biomeTemp >= 1.5) return '\uE121'; // warm sun
+        if (cold >= 25 || biomeTemp <= 0.15 || y >= coldAlt) return '\uE123'; // cool snowflake
+        return '\uE120'; // comfortable green thermometer
+    }
+
+    public static String buildCombinedHudGlyphs(int weight, char tempGlyph) {
+        String anvils = buildWeightHudGlyphs(weight);
+        if (anvils.isEmpty()) {
+            return String.valueOf(tempGlyph);
+        }
+        // Replace \uE110 (anvils-only offset) with \uE113 (centered temp + 4px gap + 10 anvils over hunger)
+        return "\uE113" + tempGlyph + "\uE112" + anvils.substring(1);
+    }
+
     public static String buildWeightHudGlyphs(int weight) {
         int clamped = Math.max(0, Math.min(16, weight));
         if (clamped == 0) return "";
@@ -307,9 +344,15 @@ public class ClimateArmorModule implements Listener {
                 // 4. Winter / Cold Biomes & High Peaks (roof caps cold safely below damage threshold)
                 int cold = coldLevel.getOrDefault(player.getUniqueId(), 0);
                 int warmth = getLeatherWarmthCount(player);
+                String mainTag = plugin.getSpecialTag(player.getInventory().getItemInMainHand());
+                String offTag = plugin.getSpecialTag(player.getInventory().getItemInOffHand());
+                boolean holdingLantern = isHoldingWarmLantern(mainTag, offTag);
+                if (holdingLantern) {
+                    player.getWorld().spawnParticle(org.bukkit.Particle.FLAME, player.getLocation().add(0, 1.1, 0), 1, 0.25, 0.2, 0.25, 0.005);
+                }
                 boolean freezingBiome = w.getEnvironment() == World.Environment.NORMAL
                         && (temp <= coldTemperature || b.getY() >= coldAltitude);
-                boolean warmed = freezingBiome && (safeZone || warmth >= 2 || isNearHeatSource(b));
+                boolean warmed = freezingBiome && (safeZone || holdingLantern || warmth >= 2 || isNearHeatSource(b));
                 boolean sheltered = !inSky && !player.isInWater();
 
                 if (freezingBiome && !warmed) {
@@ -331,16 +374,16 @@ public class ClimateArmorModule implements Listener {
                     coldLevel.put(player.getUniqueId(), cold);
                 }
 
-                // 5. Vanilla-style 10-icon weight bar above hunger (or urgent climate warning)
+                // 5. Vanilla-style HUD: centered 9x9 thermometer + 10 anvil weight icons above hunger
                 String warning = formatClimateWarning(heat, cold, sinking);
                 if (!warning.isEmpty()) {
                     ActionBarManager.send(player, ActionBarManager.PRIORITY_AMBIENT, 1600L, warning);
-                } else if (weight > 0 && player.getRemainingAir() >= player.getMaximumAir()) {
-                    String glyphs = buildWeightHudGlyphs(weight);
-                    if (!glyphs.isEmpty()) {
-                        ActionBarManager.sendComponent(player, ActionBarManager.PRIORITY_CLIMATE, 1600L,
-                                Component.text(glyphs).font(HUD_FONT_KEY));
-                    }
+                } else {
+                    char tempGlyph = selectTempGlyph(heat, cold, temp, b.getY(), coldAltitude);
+                    int displayWeight = (player.getRemainingAir() >= player.getMaximumAir()) ? weight : 0;
+                    String glyphs = buildCombinedHudGlyphs(displayWeight, tempGlyph);
+                    ActionBarManager.sendComponent(player, ActionBarManager.PRIORITY_CLIMATE, 1600L,
+                            Component.text(glyphs).font(HUD_FONT_KEY));
                 }
             }
         }, 30L, 30L);

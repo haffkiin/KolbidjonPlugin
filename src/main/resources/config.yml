@@ -145,3 +145,10 @@ smart-mobs:
   spider-temp-web: true
   # Шанс спавна ночного элитного моба (0.05 = 5%, криперы не затрагиваются).
   elite-spawn-chance: 0.05
+
+blood-moon:
+  # Редкое ночное событие Кровавая Луна (раз в 6..9 игровых ночей).
+  enabled: true
+  min-interval-days: 6
+  max-interval-days: 9
+  chance: 0.35

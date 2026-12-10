@@ -7,12 +7,19 @@
 ## Текущий статус продакшена (`hi4.qwertyx.host:27696`)
 - **Ядро:** Paper `26.2-135` (Java 25).
 - **Плагины:** `KolbidjonPlugin v4.0.0` (Cities 3.0 + SmartMobAi + Ramadan fix), `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
-- **Ресурспак:** `KolbidjonResourcePack.zip` v3 (SHA-1 `6a4ce90c8572e7857a521f9464ffe63e94833891`), подключён через GitHub Release `v3`.
-- **Автотесты:** **20/20** `*Check.java` проходят на JDK 21.
+- **Ресурспак:** `KolbidjonResourcePack.zip` v6 (SHA-1 `b083e105b921f1d293c577310552f1ae5a3297a7`), подключён через GitHub Release `v6`.
+- **Автотесты:** **21/21** `*Check.java` проходят на JDK 21.
 
 ---
 
 ## Выполненные этапы
+
+### 2026-12-10 — Термометр HUD, Тёплый фонарь и Кровавая Луна (Ресурспак v6)
+- **TDD:** написан `ClimateLanternAndBloodMoonCheck.java`, обновлен `KolbidjonItemsCheck.java` (31 предмет); все **21/21** тестов пройдены.
+- **Ванильный HUD (Ресурспак v6):** 10 мини-наковален `9×9` над полоской голода + центральный `9×9` индикатор температуры (комфорт / тёплое солнце / перегрев / снежинка / мороз) ровно между бронёй и наковальнями.
+- **Тёплый фонарь (`warm_lantern`, `16×16`):** крафт из Фонаря + Угля + Золотого самородка (в Книге рецептов), согревает в основной или левой руке в зимних биомах и горах с мягкими искрами `FLAME`.
+- **Кровавая Луна (`BloodMoonModule.java`):** редкое ночное событие (раз в 6–9 суток) с красным `BossBar` до рассвета, `Title`, повышенным шансом элитных мобов (25%) и бонусным дропом + админ-команда `/kolbidjon bloodmoon start|stop|status`.
+- Опубликован ресурспак `v6`, обновлён `server.properties`, задеплоен `KolbidjonPlugin.jar` на `hi4.qwertyx.host`.
 
 ### 2026-12-10 — Индикатор веса брони над хотбаром (ActionBar HUD)
 - **TDD:** написан `ArmorWeightHudCheck.java`, затем добавлен `ClimateArmorModule.formatArmorWeightBar(...)`; все **20/20** тестов пройдены.

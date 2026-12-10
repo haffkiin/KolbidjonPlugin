@@ -39,7 +39,8 @@ public final class KolbidjonItemsCheck {
             "sacred_ladder",
             "dark_leap",
             "traveler_water",
-            "swim_trunks"
+            "swim_trunks",
+            "warm_lantern"
     );
 
     private static void require(boolean valid, String problem) {
@@ -47,9 +48,9 @@ public final class KolbidjonItemsCheck {
     }
 
     public static void main(String[] args) {
-        require(EXPECTED_MODELS.size() == 30, "expected list must contain 30 model IDs");
-        require(KolbidjonItemsModule.MODEL_SPECS.size() == 30,
-                "MODEL_SPECS must contain exactly 30 entries, got " + KolbidjonItemsModule.MODEL_SPECS.size());
+        require(EXPECTED_MODELS.size() == 31, "expected list must contain 31 model IDs");
+        require(KolbidjonItemsModule.MODEL_SPECS.size() == 31,
+                "MODEL_SPECS must contain exactly 31 entries, got " + KolbidjonItemsModule.MODEL_SPECS.size());
 
         Set<String> expectedSet = Set.copyOf(EXPECTED_MODELS);
         require(KolbidjonItemsModule.MODEL_SPECS.keySet().equals(expectedSet),

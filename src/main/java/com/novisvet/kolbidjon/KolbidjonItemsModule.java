@@ -107,6 +107,7 @@ public class KolbidjonItemsModule implements Listener {
         specs.put("sacred_ladder", new ItemVisualSpec("sacred_ladder", ItemRarity.EPIC, null));
         specs.put("dark_leap", new ItemVisualSpec("dark_leap", ItemRarity.RARE, null));
         specs.put("traveler_water", new ItemVisualSpec("traveler_water", ItemRarity.COMMON, null));
+        specs.put("warm_lantern", new ItemVisualSpec("warm_lantern", ItemRarity.UNCOMMON, null));
 
         MODEL_SPECS = Collections.unmodifiableMap(specs);
 
@@ -315,6 +316,12 @@ public class KolbidjonItemsModule implements Listener {
         // tubeteika: Leather Helmet + White Wool + Gold Nugget -> Tubeteika (heat protection)
         registerShapeless("recipe_tubeteika", plugin.createTubeteika(),
                 Material.LEATHER_HELMET, Material.WHITE_WOOL, Material.GOLD_NUGGET);
+
+        // warm_lantern: Lantern + Coal + Gold Nugget -> Warm Lantern (cold protection in either hand)
+        if (plugin.getClimateArmorModule() != null) {
+            registerShapeless("recipe_warm_lantern", plugin.getClimateArmorModule().createWarmLantern(),
+                    Material.LANTERN, Material.COAL, Material.GOLD_NUGGET);
+        }
     }
 
     private void registerShapeless(String keyName, ItemStack result, Material... ingredients) {
@@ -377,6 +384,7 @@ public class KolbidjonItemsModule implements Listener {
             case "dark_leap" -> plugin.createDarkLeap();
             case "traveler_water" -> plugin.getNpcAiModule() != null ? plugin.getNpcAiModule().createTravelerWater() : null;
             case "swim_trunks" -> plugin.getClimateArmorModule() != null ? plugin.getClimateArmorModule().createSwimTrunks() : null;
+            case "warm_lantern" -> plugin.getClimateArmorModule() != null ? plugin.getClimateArmorModule().createWarmLantern() : null;
             default -> null;
         };
     }

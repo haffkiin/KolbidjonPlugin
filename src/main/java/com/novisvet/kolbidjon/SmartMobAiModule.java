@@ -233,6 +233,10 @@ public class SmartMobAiModule implements Listener {
         }
 
         double chance = plugin.getConfig().getDouble("smart-mobs.elite-spawn-chance", 0.05);
+        boolean bloodMoon = plugin.getBloodMoonModule() != null && plugin.getBloodMoonModule().isActive();
+        if (bloodMoon) {
+            chance = BloodMoonModule.eliteChanceDuringBloodMoon(chance);
+        }
         if (chance <= 0.0 || random.nextDouble() >= chance) return;
 
         entity.getPersistentDataContainer().set(eliteKey, PersistentDataType.BYTE, (byte) 1);
@@ -266,12 +270,13 @@ public class SmartMobAiModule implements Listener {
         if (!entity.getPersistentDataContainer().has(eliteKey, PersistentDataType.BYTE)) return;
         actionCooldown.remove(entity.getUniqueId());
 
-        int emeralds = 2 + random.nextInt(4); // 2..5 emeralds
+        boolean bloodMoon = plugin.getBloodMoonModule() != null && plugin.getBloodMoonModule().isActive();
+        int emeralds = (2 + random.nextInt(4)) + (bloodMoon ? 2 : 0);
         event.getDrops().add(new ItemStack(Material.EMERALD, emeralds));
-        if (random.nextInt(100) < 20) {
-            event.getDrops().add(new ItemStack(Material.GOLDEN_APPLE, 1));
+        if (random.nextInt(100) < (bloodMoon ? 35 : 20)) {
+            event.getDrops().add(new ItemStack(bloodMoon && random.nextBoolean() ? Material.DIAMOND : Material.GOLDEN_APPLE, 1));
         }
-        event.setDroppedExp(event.getDroppedExp() + 25);
+        event.setDroppedExp(event.getDroppedExp() + (bloodMoon ? 40 : 25));
         entity.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, entity.getLocation().add(0, 1.0, 0), 20, 0.5, 0.5, 0.5, 0.12);
         entity.getWorld().playSound(entity.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.35f);
     }
