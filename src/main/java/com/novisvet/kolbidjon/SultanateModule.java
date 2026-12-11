@@ -120,6 +120,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<UUID, Long> pendingTaskUntil = new HashMap<>();
     private final Map<UUID, UUID> followingTarget = new HashMap<>();
     private final Map<UUID, Location> guardPosts = new HashMap<>();
+    private final Map<UUID, Integer> villagerStrayTicks = new HashMap<>();
     private final List<DamagedBlock> recentDamaged = new ArrayList<>();
     private final Map<UUID, String> capturePendingCity = new HashMap<>();
     private final Map<UUID, Location> capturePendingLoc = new HashMap<>();
@@ -955,12 +956,54 @@ public class SultanateModule implements Listener, TabCompleter {
         return CitizenJob.fromString(v.getPersistentDataContainer().get(npcJobKey, PersistentDataType.STRING));
     }
 
-    // --- Tasks: Economy, Follow, Guard Patrol, Raids ---
+    public static boolean isVillagerNightCurfew(long worldTime, boolean thundering) {
+        if (thundering) return true;
+        long t = Math.floorMod(worldTime, 24000L);
+        return t >= 12500L && t < 23500L;
+    }
+
+    public static boolean shouldReturnVillagerHome(boolean curfew, boolean outsideCity, int skyLight, double distToHome) {
+        if (outsideCity) return true;
+        return curfew && skyLight >= 12;
+    }
+
+    private Location findNearestBedInCity(String cityId, Location near) {
+        Location center = getCityLocation(cityId, "center");
+        if (center == null || center.getWorld() == null) return null;
+        World w = center.getWorld();
+        Location best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (String raw : getCityChunks(cityId)) {
+            String[] parts = raw.split(":");
+            if (parts.length != 3 || !w.getName().equals(parts[0])) continue;
+            try {
+                int cx = Integer.parseInt(parts[1]);
+                int cz = Integer.parseInt(parts[2]);
+                if (!w.isChunkLoaded(cx, cz)) continue;
+                for (BlockState state : w.getChunkAt(cx, cz).getTileEntities()) {
+                    if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
+                    Location bedLoc = state.getLocation().add(0.5, 0.2, 0.5);
+                    double dSq = near != null && w.equals(near.getWorld())
+                            ? bedLoc.distanceSquared(near)
+                            : bedLoc.distanceSquared(center);
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq;
+                        best = bedLoc;
+                    }
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        return best != null ? best : findSafeSpawnNear(center);
+    }
+
+    // --- Tasks: Economy, Follow, Guard Patrol, Night Curfew, Raids ---
 
     private void startTasks() {
-        // Every 1.5s: follow orders, guard patrol & Janissary defense
+        // Every 1.5s: follow orders, guard patrol, night shelter curfew & guard defense
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (World w : Bukkit.getWorlds()) {
+                boolean curfew = w.getEnvironment() == World.Environment.NORMAL
+                        && isVillagerNightCurfew(w.getTime(), w.isThundering());
                 for (Villager v : w.getEntitiesByClass(Villager.class)) {
                     UUID vid = v.getUniqueId();
                     if (followingTarget.containsKey(vid)) {
@@ -976,6 +1019,32 @@ public class SultanateModule implements Listener, TabCompleter {
                         Location post = guardPosts.get(vid);
                         if (post.getWorld().equals(v.getWorld()) && v.getLocation().distanceSquared(post) > 36.0) {
                             v.getPathfinder().moveTo(post, 1.0);
+                        }
+                    } else if (isCitizen(v) && getJob(v) != CitizenJob.JANISSARY && !isSpecialNpc(v)) {
+                        String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+                        if (cityId != null && hasCity(cityId)) {
+                            boolean outsideCity = !isInCityTerritory(cityId, v.getLocation());
+                            int skyLight = v.getLocation().getBlock().getLightFromSky();
+                            if (shouldReturnVillagerHome(curfew, outsideCity, skyLight, 0.0)) {
+                                Location shelter = findNearestBedInCity(cityId, v.getLocation());
+                                if (shelter != null && shelter.getWorld().equals(w)) {
+                                    int stray = villagerStrayTicks.getOrDefault(vid, 0) + 1;
+                                    villagerStrayTicks.put(vid, stray);
+                                    if (stray >= 5 || (outsideCity && v.getLocation().distanceSquared(shelter) > 576.0)) {
+                                        v.teleport(shelter);
+                                        v.getPathfinder().stopPathfinding();
+                                        villagerStrayTicks.remove(vid);
+                                    } else {
+                                        v.getPathfinder().moveTo(shelter, 1.15);
+                                    }
+                                }
+                            } else {
+                                villagerStrayTicks.remove(vid);
+                                if (curfew && skyLight < 12) {
+                                    // Already safe indoors at night: stop wandering out the door!
+                                    v.getPathfinder().stopPathfinding();
+                                }
+                            }
                         }
                     }
 

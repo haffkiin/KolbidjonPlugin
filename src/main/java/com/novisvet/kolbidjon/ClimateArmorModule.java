@@ -123,13 +123,18 @@ public class ClimateArmorModule implements Listener {
         return weight;
     }
 
+    public static boolean isWarmCoatTag(String tag) {
+        return "warm_coat".equals(tag) || "traveler_coat".equals(tag);
+    }
+
     private int getLeatherWarmthCount(Player player) {
         int count = 0;
         for (ItemStack piece : player.getInventory().getArmorContents()) {
             if (piece == null) continue;
             String tag = plugin.getSpecialTag(piece);
             if ("swim_trunks".equals(tag)) continue;
-            if ("warm_coat".equals(tag) || "traveler_coat".equals(tag)) {
+            String detected = plugin.getItemsModule() != null ? plugin.getItemsModule().detectModelId(piece) : null;
+            if (isWarmCoatTag(tag) || isWarmCoatTag(detected)) {
                 count += 2;
                 continue;
             }
@@ -182,10 +187,14 @@ public class ClimateArmorModule implements Listener {
     }
 
     public static char selectTempGlyph(int heat, int cold, double biomeTemp, int y, int coldAlt) {
+        return selectTempGlyph(heat, cold, biomeTemp, y, coldAlt, false);
+    }
+
+    public static char selectTempGlyph(int heat, int cold, double biomeTemp, int y, int coldAlt, boolean warmed) {
         if (heat >= 60) return '\uE122'; // hot/overheating sun
         if (cold >= 55) return '\uE124'; // frost snowflake
         if (heat >= 25 || biomeTemp >= 1.5) return '\uE121'; // warm sun
-        if (cold >= 25 || biomeTemp <= 0.15 || y >= coldAlt) return '\uE123'; // cool snowflake
+        if (!warmed && (cold >= 25 || biomeTemp <= 0.15 || y >= coldAlt)) return '\uE123'; // cool snowflake
         return '\uE120'; // comfortable green thermometer
     }
 
@@ -384,7 +393,7 @@ public class ClimateArmorModule implements Listener {
                 if (!warning.isEmpty()) {
                     ActionBarManager.send(player, ActionBarManager.PRIORITY_AMBIENT, 1600L, warning);
                 } else {
-                    char tempGlyph = selectTempGlyph(heat, cold, temp, b.getY(), coldAltitude);
+                    char tempGlyph = selectTempGlyph(heat, cold, temp, b.getY(), coldAltitude, warmed);
                     int displayWeight = (player.getRemainingAir() >= player.getMaximumAir()) ? weight : 0;
                     String glyphs = buildCombinedHudGlyphs(displayWeight, tempGlyph);
                     ActionBarManager.sendComponent(player, ActionBarManager.PRIORITY_CLIMATE, 1600L,

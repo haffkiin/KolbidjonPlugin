@@ -59,7 +59,7 @@
 
 ---
 
-## 6. Карта исходников (31 класс) и тестов (21 проверка)
+## 6. Карта исходников (31 класс) и тестов (22 проверки)
 
 - **Ядро и UX:** `KolbidjonPlugin.java`, `ActionBarManager.java` (`Wave12UxAndFixesCheck.java`), `WorldPoint.java` (`WorldPointCheck.java`), `Wave3PolishCheck.java`, `Wave4GameplayCheck.java`, `BloodMoonModule.java` (`ClimateLanternAndBloodMoonCheck.java`), `ArmorWeightHudCheck.java`
 - **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
