@@ -14,6 +14,11 @@
 
 ## Выполненные этапы
 
+### 2026-12-11 — Отдельный плагин WinterWorldPlugin (настоящий ванильный снег)
+- Отключены частицы снега (`winter.snow.enabled: false`) в `KolbidjonPlugin` (локально и на `hi4.qwertyx.host`).
+- Создан отдельный плагин `..\WinterWorldPlugin\` (`WinterWorldPlugin.jar`, 10.5 КБ, TDD-тест `WinterWorldCheck` пройден): переводит биомы загружаемых/новых чанков в зимние аналоги (4×4) для настоящего ванильного снегопада, плавно покрывает открытую поверхность снегом (1 чанк/тик через PDC), отменяет таяние снега и льда (`BlockFadeEvent`), команда `/winterworld [status|on|off|snownow]`.
+- `WinterWorldPlugin.jar` залит на `hi4.qwertyx.host:/plugins/WinterWorldPlugin.jar` (ожидает перезапуска).
+
 ### 2026-12-10 — Отключение утопления в воде и умного ИИ мобов (по фидбеку игроков)
 - **TDD:** дополнен `ArmorWeightHudCheck.java` проверкой `ClimateArmorModule.shouldApplyWaterDrag(...)`; все **21/21** тестов пройдены.
 - Добавлен конфиг-флаг `climate.water-drag: false` (по умолчанию выключен) — броня больше не тянет ко дну и не вешает Замедление в воде; плавки сохраняют ускорение.

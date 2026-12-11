@@ -90,7 +90,7 @@ mystery:
 
 winter:
   snow:
-    enabled: true
+    enabled: false
     time-zone: 'Europe/Moscow'
     from: '12-01'
     peak-from: '12-27'
