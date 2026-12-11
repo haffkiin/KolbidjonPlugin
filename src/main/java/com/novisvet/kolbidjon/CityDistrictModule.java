@@ -574,20 +574,47 @@ public class CityDistrictModule implements Listener {
         }
     }
 
+    public static boolean shouldBlockMonsterSpawn(boolean inOrNearCity, int blockLight) {
+        return inOrNearCity || blockLight >= 8;
+    }
+
+    public boolean isInOrNearAnyCity(Chunk chunk) {
+        if (chunk == null || chunk.getWorld() == null) return false;
+        World w = chunk.getWorld();
+        int cx = chunk.getX();
+        int cz = chunk.getZ();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (sultanate.findCityAtChunk(w, cx + dx, cz + dz) != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCreatureSpawn(CreatureSpawnEvent event) {
-        if (!(event.getEntity() instanceof Monster)) return;
+        if (!(event.getEntity() instanceof Monster)
+                && event.getEntityType() != EntityType.PHANTOM
+                && event.getEntityType() != EntityType.SLIME) {
+            return;
+        }
         CreatureSpawnEvent.SpawnReason reason = event.getSpawnReason();
         if (reason != CreatureSpawnEvent.SpawnReason.NATURAL
                 && reason != CreatureSpawnEvent.SpawnReason.DEFAULT
-                && reason != CreatureSpawnEvent.SpawnReason.CHUNK_GEN) {
+                && reason != CreatureSpawnEvent.SpawnReason.CHUNK_GEN
+                && reason != CreatureSpawnEvent.SpawnReason.PATROL
+                && reason != CreatureSpawnEvent.SpawnReason.REINFORCEMENTS) {
             return;
         }
-        Chunk chunk = event.getLocation().getChunk();
-        String cityId = sultanate.findCityAtChunk(chunk);
-        if (cityId == null) return;
-        String district = getChunkDistrict(cityId, sultanate.getChunkKey(chunk));
-        if (DISTRICT_FORT.equals(district)) {
+        Location loc = event.getLocation();
+        if (loc.getWorld() == null || loc.getWorld().getEnvironment() != World.Environment.NORMAL) {
+            return;
+        }
+        boolean inOrNearCity = isInOrNearAnyCity(loc.getChunk());
+        int blockLight = loc.getBlock().getLightFromBlocks();
+        if (shouldBlockMonsterSpawn(inOrNearCity, blockLight)) {
             event.setCancelled(true);
         }
     }

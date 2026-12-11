@@ -920,9 +920,18 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     private void spawnShaitanNear(Player player) {
         Location base = player.getLocation();
+        if (cityDistrictModule != null && cityDistrictModule.isInOrNearAnyCity(base.getChunk())) {
+            return;
+        }
         double angle = random.nextDouble() * Math.PI * 2;
         Location spawnLoc = base.clone().add(Math.cos(angle) * 10, 0, Math.sin(angle) * 10);
         spawnLoc.setY(player.getWorld().getHighestBlockYAt(spawnLoc) + 1);
+        if (spawnLoc.getBlock().getLightFromBlocks() >= 8) {
+            return;
+        }
+        if (cityDistrictModule != null && cityDistrictModule.isInOrNearAnyCity(spawnLoc.getChunk())) {
+            return;
+        }
 
         WitherSkeleton shaitan = (WitherSkeleton) player.getWorld().spawnEntity(spawnLoc, EntityType.WITHER_SKELETON);
         shaitan.setCustomName("§4§lШайтан-Искуситель");

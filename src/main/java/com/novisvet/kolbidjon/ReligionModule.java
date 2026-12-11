@@ -519,10 +519,19 @@ public class ReligionModule implements Listener {
 
     private void spawnChristianTempterNear(Player player) {
         Location base = player.getLocation();
+        if (plugin.getCityDistrictModule() != null && plugin.getCityDistrictModule().isInOrNearAnyCity(base.getChunk())) {
+            return;
+        }
         double angle = random.nextDouble() * Math.PI * 2;
         Location spawnLoc = base.clone().add(Math.cos(angle) * 11, 0, Math.sin(angle) * 11);
         int gy = StructureModule.findNaturalGroundY(player.getWorld(), spawnLoc.getBlockX(), spawnLoc.getBlockZ());
         spawnLoc.setY(gy > 0 ? gy + 1 : player.getWorld().getHighestBlockYAt(spawnLoc) + 1);
+        if (spawnLoc.getBlock().getLightFromBlocks() >= 8) {
+            return;
+        }
+        if (plugin.getCityDistrictModule() != null && plugin.getCityDistrictModule().isInOrNearAnyCity(spawnLoc.getChunk())) {
+            return;
+        }
 
         WitherSkeleton tempter = (WitherSkeleton) player.getWorld().spawnEntity(spawnLoc, EntityType.WITHER_SKELETON);
         tempter.setCustomName("§4§lБес Искуситель");

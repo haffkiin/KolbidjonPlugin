@@ -67,6 +67,13 @@ public final class CityDistrictCheck {
         int clampedLow = CityDistrictModule.calculateHappiness(-3, -2, -5, 0, -100);
         check(clampedLow == 45, "negative inputs safely clamped to base 45, got " + clampedLow);
 
+        // 7. Monster spawn protection in/near cities and bright light
+        check(CityDistrictModule.shouldBlockMonsterSpawn(true, 0), "block monster inside/near city even in dark");
+        check(CityDistrictModule.shouldBlockMonsterSpawn(false, 8), "block monster in bright block light (>=8)");
+        check(CityDistrictModule.shouldBlockMonsterSpawn(false, 14), "block monster next to torches");
+        check(!CityDistrictModule.shouldBlockMonsterSpawn(false, 0), "allow monster in dark wilderness");
+        check(!CityDistrictModule.shouldBlockMonsterSpawn(false, 7), "allow monster in dim wilderness (<8)");
+
         System.out.printf("PASS: districts YAML normalization, aliases, villager cap, income bonus, guard cap, happiness (%d -> %d -> %d)%n",
                 baseHappiness, midHappiness, maxHappiness);
     }
