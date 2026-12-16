@@ -15,10 +15,10 @@
   - `progress/world-and-climate.md` — Структуры, климат, религии, тайны, ИИ (также см. профильные заметки в `docs/`: `balance.md`, `caravanserai.md`, `lore.md`, `new-year-roadmap.md`, `npc-landmarks.md`, `system-audit.md`, `winter-snow.md`).
   - `progress/infra-and-admin.md` — 3-мин рестарт + `/rvote`, Лимбо-мост, Ваниш, `ActionBarManager`.
   - Соседние плагины воркспейса: `..\WinterWorldPlugin\PROGRESS.md`, `..\KolbidjonBeesPlugin\PROGRESS.md`, `..\KolbidjonLimboPlugin\PROGRESS.md`.
-- **После каждой завершённой задачи (ОБЯЗАТЕЛЬНО):**
-  - Обнови соответствующий файл в `progress/<категория>.md` (или `<Плагин>/PROGRESS.md`) **и** краткую сводку в `KolbidjonPlugin/PROGRESS.md` (что сделано, какие тесты пройдены, статус деплоя).
-  - Обнови `PLAN.md` (отметь выполненные пункты `[x]` и добавь новые, если появились).
-  - Обнови `SPEC.md`, если изменились команды, конфиг, механики, количество модулей/тестов или баланс.
+- **После каждой завершённой задачи (СТРОГИЙ ПРИКАЗ — не отвечай «Готово», пока всё не сделано):**
+  1. **Переписать нужные `.md`-файлы:** обновить соответствующий файл в `progress/<категория>.md` (или `<Плагин>/PROGRESS.md`), сводку в `KolbidjonPlugin/PROGRESS.md`, а при изменении команд/механик/модулей/баланса — `SPEC.md` и `PLAN.md` (убирать устаревшее).
+  2. **Обновить GitHub Pages (`site/`):** добавить изменение в `..\docs\build_guide.py` → запустить `python ..\docs\build_guide.py` → закоммитить на русском и запушить `git -C ..\site push origin main`.
+  3. **Git-коммит и пуш плагина на GitHub:** проверить отсутствие секретов/`.jar`/`build/`, сделать подробный русский коммит (заголовок + развёрнутое тело) и сразу запушить `git push origin main`.
   - **Обнови GitHub Pages справочник (без PDF):** добавь новую фишку / обновление / плагин в `..\docs\build_guide.py` (разделы по каждому плагину, по каждой фишке и журнал обновлений), запусти `python ..\docs\build_guide.py` (обновляет `..\site\index.html`) и опубликуй `..\site\` подробным русским коммитом в `origin main` (`https://haffkiin.github.io/novi-svet/`).
 
 ---
