@@ -61,7 +61,9 @@ public class KolbidjonItemsModule implements Listener {
             "easter_kulich",
             "dates",
             "zamzam",
-            "traveler_water"
+            "traveler_water",
+            "mandarin",
+            "champagne_cider"
     );
 
     private static final Pattern COLOR_CODE_PATTERN = Pattern.compile("§[0-9a-fk-orA-FK-OR]");
@@ -108,6 +110,13 @@ public class KolbidjonItemsModule implements Listener {
         specs.put("dark_leap", new ItemVisualSpec("dark_leap", ItemRarity.RARE, null));
         specs.put("traveler_water", new ItemVisualSpec("traveler_water", ItemRarity.COMMON, null));
         specs.put("warm_lantern", new ItemVisualSpec("warm_lantern", ItemRarity.UNCOMMON, null));
+
+        // New Year Update (5)
+        specs.put("santa_hat", new ItemVisualSpec("santa_hat", ItemRarity.RARE, EquipmentSlot.HEAD));
+        specs.put("mandarin", new ItemVisualSpec("mandarin", ItemRarity.UNCOMMON, null));
+        specs.put("sparkler", new ItemVisualSpec("sparkler", ItemRarity.RARE, null));
+        specs.put("newyear_gift", new ItemVisualSpec("newyear_gift", ItemRarity.EPIC, null));
+        specs.put("champagne_cider", new ItemVisualSpec("champagne_cider", ItemRarity.RARE, null));
 
         MODEL_SPECS = Collections.unmodifiableMap(specs);
 

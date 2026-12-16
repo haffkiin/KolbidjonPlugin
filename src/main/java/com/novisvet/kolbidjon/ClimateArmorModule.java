@@ -10,7 +10,9 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -124,7 +126,7 @@ public class ClimateArmorModule implements Listener {
     }
 
     public static boolean isWarmCoatTag(String tag) {
-        return "warm_coat".equals(tag) || "traveler_coat".equals(tag);
+        return "warm_coat".equals(tag) || "traveler_coat".equals(tag) || "santa_hat".equals(tag);
     }
 
     private int getLeatherWarmthCount(Player player) {
@@ -366,7 +368,9 @@ public class ClimateArmorModule implements Listener {
                 }
                 boolean freezingBiome = w.getEnvironment() == World.Environment.NORMAL
                         && (temp <= coldTemperature || b.getY() >= coldAltitude);
-                boolean warmed = freezingBiome && (safeZone || holdingLantern || warmth >= 2 || isNearHeatSource(b));
+                boolean nearNewYearTree = plugin.getNewYearModule() != null
+                        && plugin.getNewYearModule().isNearRegisteredTree(player.getLocation());
+                boolean warmed = freezingBiome && (safeZone || holdingLantern || warmth >= 2 || isNearHeatSource(b) || nearNewYearTree);
                 boolean sheltered = !inSky && !player.isInWater();
 
                 if (freezingBiome && !warmed) {
@@ -415,11 +419,35 @@ public class ClimateArmorModule implements Listener {
             }
         }
         Material mat = event.getItem().getType();
-        if (mat == Material.RABBIT_STEW || mat == Material.COOKED_BEEF || mat == Material.COOKED_MUTTON || isWarmFoodTag(tag)) {
+        if (mat == Material.RABBIT_STEW || mat == Material.COOKED_BEEF || mat == Material.COOKED_MUTTON
+                || isWarmFoodTag(tag) || "mandarin".equals(tag) || "champagne_cider".equals(tag)) {
             int cold = coldLevel.getOrDefault(p.getUniqueId(), 0);
             if (cold > 0) {
                 coldLevel.put(p.getUniqueId(), Math.max(0, cold - 40));
                 ActionBarManager.send(p, ActionBarManager.PRIORITY_EVENT, 2500L, "§6🔥 Горячая еда согрела тебя!");
+            }
+        }
+    }
+
+    public static boolean shouldBlockLanternPlace(String itemTag) {
+        return "warm_lantern".equals(itemTag);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onWarmLanternPlace(BlockPlaceEvent event) {
+        ItemStack item = event.getItemInHand();
+        if (item == null || item.getType() != Material.LANTERN) {
+            return;
+        }
+        String tag = plugin.getSpecialTag(item);
+        if (shouldBlockLanternPlace(tag)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (plugin.getItemsModule() != null) {
+            String detected = plugin.getItemsModule().detectModelId(item);
+            if (shouldBlockLanternPlace(detected)) {
+                event.setCancelled(true);
             }
         }
     }

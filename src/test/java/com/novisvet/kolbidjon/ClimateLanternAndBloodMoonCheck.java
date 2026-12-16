@@ -22,10 +22,13 @@ public final class ClimateLanternAndBloodMoonCheck {
         check(both.startsWith("\uE113\uE121\uE112"), "combined bar starts with offset + temp + gap");
         check(both.length() == 3 + 10 + 9, "combined bar length should be 22, got: " + both.length());
 
-        // 3. Warm Lantern detection (main hand or offhand)
+        // 3. Warm Lantern detection (main hand or offhand) & block-place prevention
         check(ClimateArmorModule.isHoldingWarmLantern("warm_lantern", null), "main hand warm_lantern");
         check(ClimateArmorModule.isHoldingWarmLantern(null, "warm_lantern"), "offhand warm_lantern");
         check(!ClimateArmorModule.isHoldingWarmLantern("quran", "tasbih"), "other items are not warm_lantern");
+        check(ClimateArmorModule.shouldBlockLanternPlace("warm_lantern"), "warm_lantern cannot be placed on right-click");
+        check(!ClimateArmorModule.shouldBlockLanternPlace(null), "normal lantern can be placed");
+        check(!ClimateArmorModule.shouldBlockLanternPlace("quran"), "other items not blocked by lantern guard");
 
         // 4. Blood Moon scheduling & elite chance scaling
         check(BloodMoonModule.isNightTime(13500L), "13500 is night");

@@ -162,6 +162,9 @@ public class CityDistrictModule implements Listener {
                 borderViewers.remove(viewerId);
                 continue;
             }
+            if (plugin.getCitySurveyorModule() != null && plugin.getCitySurveyorModule().isHoldingSurveyor(viewerId)) {
+                continue;
+            }
             String cityId = sultanate.getPlayerCityId(viewerId);
             if (cityId == null) {
                 cityId = sultanate.findCityAtChunk(player.getLocation().getChunk());

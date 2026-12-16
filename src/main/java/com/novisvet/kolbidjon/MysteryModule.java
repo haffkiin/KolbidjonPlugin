@@ -148,6 +148,7 @@ public class MysteryModule implements Listener {
                 }
             }
             if (activeMeteorLoc != null || Bukkit.getOnlinePlayers().isEmpty() || now < nextStarfallAt) return;
+            if (plugin.getNewYearModule() != null && plugin.getNewYearModule().isReplacingStarfall()) return;
 
             List<Player> candidates = new ArrayList<>();
             for (Player online : Bukkit.getOnlinePlayers()) {
@@ -466,6 +467,13 @@ public class MysteryModule implements Listener {
                 "§7• §bПлавки§7 ускоряют плавание, а тяжёлая броня тянет на дно.",
                 "§7• Ночью мобы умнее (криперы и двери не тронуты)."));
 
+        inv.setItem(13, plugin.menuIcon(Material.SPRUCE_SAPLING, "§c❄ §6§lНовогоднее Чудо (/ny)",
+                "§7Построй и укрась свою ёлку фонарями,",
+                "§7положи рядом в сундук печеньку и молоко,",
+                "§7и Дед Мороз принесёт подарок утром!",
+                "",
+                "§e▶ Клик — открыть новогоднее меню (/ny)"));
+
         inv.setItem(14, plugin.menuIcon(Material.SPYGLASS, "§b§lОткрытия и Чудеса Мира",
                 "§7Ищи в мире 6 уникальных построек:",
                 "§7Караван-сарай, Храм, Святилище, Оазисы,",
@@ -520,6 +528,15 @@ public class MysteryModule implements Listener {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
                 player.closeInventory();
                 player.sendMessage("§b[Климат] §fВ жару спасает вода/кольчуга/тюбетейка; в холод — крыша над головой, костёр, кожа и горячая еда (плов, шаурма, говядина).");
+            }
+            case 13 -> {
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.8f, 1.2f);
+                if (plugin.getNewYearModule() != null) {
+                    plugin.getNewYearModule().openMainMenu(player);
+                } else {
+                    player.closeInventory();
+                    player.performCommand("ny");
+                }
             }
             case 14 -> {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);

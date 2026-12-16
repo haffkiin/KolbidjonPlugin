@@ -5,7 +5,7 @@
 ---
 
 ## 1. Города и государства (Cities 3.0)
-Модули: `CityGovernance.java`, `CityMenuModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`.
+Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`.
 
 - **Основная команда:** `/city` (алиасы: `/город`, `/города`, `/держава`) + обратная совместимость `/sultan` (`/султанат`, `/султан`).
 - **Интерактивное GUI-меню (`/city`):** 6 экранов (`NO_CITY`, `CREATE_TYPE`, `MAIN`, `DISTRICTS`, `CITIES`, `STYLE`) на базе `InventoryHolder`.
@@ -46,7 +46,7 @@
 - **4 пути:** Ислам, Христианство, Буддизм, Светский путь. Мягкие правила без молний и урона; уведомления Рамадана/Ифтара/Азана приходят только игрокам с верой `ISLAM`.
 - **Климат и вес брони:** учёт жары, холода, высоты, крыши и тюбетейки.
 - **Тайны и Звездопад:** `/guide`, `/discoveries`, ночные звёздные падения.
-- **Сезонный снег:** `/winter` (декабрь — начало января по Москве).
+- **Сезонный снег и Новогоднее Чудо (`NewYearModule.java`):** `/winter`, `/ny` (`/newyear`, `/ёлка`). Заменяет ночной Звёздный Знак утренними подарками Деда Мороза под построенными игроками ёлками (строгий анти-абуз: ручная хвоя `persistent=true`, фонари, украшения, верхушка, 1 ёлка на игрока, сундук с печенькой и молоком рядом, 3 уровня красоты, справедливая ротация, 5 кастомных предметов, Тайный Санта `/ny gift <ник>`).
 
 ---
 
@@ -59,10 +59,10 @@
 
 ---
 
-## 6. Карта исходников (31 класс) и тестов (22 проверки)
+## 6. Карта исходников (32 класса) и тестов (24 проверки)
 
-- **Ядро и UX:** `KolbidjonPlugin.java`, `ActionBarManager.java` (`Wave12UxAndFixesCheck.java`), `WorldPoint.java` (`WorldPointCheck.java`), `Wave3PolishCheck.java`, `Wave4GameplayCheck.java`, `BloodMoonModule.java` (`ClimateLanternAndBloodMoonCheck.java`), `ArmorWeightHudCheck.java`
-- **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
+- **Ядро и UX:** `KolbidjonPlugin.java`, `ActionBarManager.java` (`Wave12UxAndFixesCheck.java`), `WorldPoint.java` (`WorldPointCheck.java`), `Wave3PolishCheck.java`, `Wave4GameplayCheck.java`, `BloodMoonModule.java` (`ClimateLanternAndBloodMoonCheck.java`), `ArmorWeightHudCheck.java`, `CraftingQolModule.java` (`CraftingQolCheck.java`), `ServerTransferModule.java` (`ServerTransferCheck.java`)
+- **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `CitySurveyorModule.java` (`CitySurveyorCheck.java`), `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
 - **Предметы и ресурспак:** `KolbidjonItemsModule.java` (`KolbidjonItemsCheck.java`)
 - **Религии и баланс путей:** `ReligionModule.java`, `PathBalance.java` (`PathBalanceCheck.java`), `PathAid.java`, `ChapelTemptation.java` (`ChapelTemptationCheck.java`)
 - **Постройки мира:** `StructureModule.java` (`LandmarkCheck.java`), `CaravanseraiLayout.java`, `CaravanseraiTrail.java` (`CaravanseraiCheck.java`), `ChapelLayout.java`, `ShrineLayout.java` (`ShrineLayoutLoreCheck.java`), `OasisTemplate.java`

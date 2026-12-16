@@ -114,10 +114,13 @@ public class SultanateModule implements Listener, TabCompleter {
     private final NamespacedKey villageDefenderKey;
     private final NamespacedKey captureOwnerKey;
     private final NamespacedKey captureSessionKey;
+    private final NamespacedKey homeBedKey;
 
     private final Map<UUID, String> pendingTaskType = new HashMap<>();
     private final Map<UUID, Location> pendingTaskLoc = new HashMap<>();
     private final Map<UUID, Long> pendingTaskUntil = new HashMap<>();
+    private final Map<UUID, UUID> pendingBedBindVillager = new HashMap<>();
+    private final Map<UUID, Long> pendingBedBindUntil = new HashMap<>();
     private final Map<UUID, UUID> followingTarget = new HashMap<>();
     private final Map<UUID, Location> guardPosts = new HashMap<>();
     private final Map<UUID, Integer> villagerStrayTicks = new HashMap<>();
@@ -148,6 +151,7 @@ public class SultanateModule implements Listener, TabCompleter {
     public SultanateModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
         this.npcNameKey = new NamespacedKey(plugin, "sultanate_npc_name");
+        this.homeBedKey = new NamespacedKey(plugin, "villager_home_bed");
         this.npcJobKey = new NamespacedKey(plugin, "sultanate_npc_job");
         this.npcCityKey = new NamespacedKey(plugin, "sultanate_npc_city");
         this.raiderMobKey = new NamespacedKey(plugin, "sultanate_raider");
@@ -169,12 +173,17 @@ public class SultanateModule implements Listener, TabCompleter {
         return pdc.has(raiderMobKey, PersistentDataType.BYTE) || pdc.has(villageDefenderKey, PersistentDataType.BYTE);
     }
 
-    private boolean isSpecialNpc(Villager v) {
+    public boolean isSpecialNpc(Villager v) {
         PersistentDataContainer pdc = v.getPersistentDataContainer();
         return pdc.has(plugin.getKolbidjonNpcKey(), PersistentDataType.BYTE) ||
                 pdc.has(plugin.getHaramVillagerKey(), PersistentDataType.BYTE) ||
                 plugin.getStructureModule().isApostate(v) ||
+                (plugin.getCityMerchantModule() != null && plugin.getCityMerchantModule().isMerchant(v)) ||
                 (plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAiSpecialNpc(v));
+    }
+
+    public boolean cityExists(String cityId) {
+        return cityId != null && plugin.getConfig().contains("cities." + cityId + ".center");
     }
 
     public String getCitizenName(Villager v) {
@@ -245,7 +254,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return null;
     }
 
-    private String getPlayerCity(Player p) {
+    public String getPlayerCity(Player p) {
         return p == null ? null : getPlayerCityId(p.getUniqueId());
     }
 
@@ -473,7 +482,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return plugin.getConfig().getString("cities." + cityId + ".roles." + p.getUniqueId(), "CITIZEN");
     }
 
-    private boolean canCommandCity(Player p, String cityId) {
+    public boolean canCommandCity(Player p, String cityId) {
         if (p == null || cityId == null) return false;
         if (p.hasPermission("kolbidjon.city.admin") || p.hasPermission("kolbidjon.admin")) return true;
         return isCityManager(cityId, p.getUniqueId());
@@ -799,6 +808,45 @@ public class SultanateModule implements Listener, TabCompleter {
         return total;
     }
 
+    public boolean buyChunkAt(Player player, World world, int cx, int cz) {
+        if (player == null || world == null) return false;
+        String cityId = getPlayerCity(player);
+        if (cityId == null || !canCommandCity(player, cityId)) {
+            player.sendMessage("§cПокупать чанки для города может только руководство города (владелец/зам).");
+            return false;
+        }
+        String owner = findCityAtChunk(world, cx, cz);
+        if (cityId.equals(owner)) {
+            player.sendMessage("§eЭтот чанк уже принадлежит вашему городу!");
+            return false;
+        }
+        if (owner != null) {
+            String ownerName = getCityDisplayName(owner);
+            player.sendMessage("§cЭтот чанк уже принадлежит городу «§e" + ownerName + "§c»!");
+            return false;
+        }
+        if (!isChunkAdjacentToCity(cityId, world, cx, cz)) {
+            player.sendMessage("§cМожно покупать только чанк, примыкающий (по стороне) к территории вашего города!");
+            return false;
+        }
+        int cost = getNextChunkPrice(cityId);
+        if (!spendFromTreasuryOrInventory(player, cityId, cost)) {
+            int invHave = countItem(player.getInventory(), Material.EMERALD);
+            int treasHave = getCityTreasury(cityId);
+            int totalHave = invHave + treasHave;
+            player.sendMessage("§cНедостаточно изумрудов для покупки чанка! Нужно §e" + cost + "§c, доступно (казна + инвентарь): §e" + totalHave + "§c (не хватает §e" + Math.max(0, cost - totalHave) + "§c).");
+            return false;
+        }
+        List<String> chunks = new ArrayList<>(getCityChunks(cityId));
+        chunks.add(chunkKey(world, cx, cz));
+        plugin.getConfig().set("cities." + cityId + ".chunks", chunks);
+        plugin.saveConfig();
+        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.1f);
+        spawnChunkBorderParticles(player, world, cx, cz);
+        player.sendMessage("§a[Город] §fЧанк (§e" + cx + ", " + cz + "§f) куплен за §e" + cost + " изумрудов§f! Всего чанков: §e" + chunks.size() + "§f. Следующий чанк: §e" + getNextChunkPrice(cityId) + " изумр.");
+        return true;
+    }
+
     public void spawnChunkBorderParticles(Player player, World world, int chunkX, int chunkZ) {
         int minX = chunkX << 4;
         int minZ = chunkZ << 4;
@@ -962,9 +1010,68 @@ public class SultanateModule implements Listener, TabCompleter {
         return t >= 12500L && t < 23500L;
     }
 
+    public static boolean canLeadOrBindVillager(boolean isSpecialNpc, boolean isAdvisor) {
+        return !isSpecialNpc || isAdvisor;
+    }
+
+    public static boolean shouldParticipateInNightCurfew(boolean isCitizen, boolean isJanissary, boolean isSpecialNpc, boolean isAdvisor) {
+        return isAdvisor || (!isSpecialNpc && isCitizen && !isJanissary);
+    }
+
+    public static boolean isBedMaterial(Material mat) {
+        return mat != null && mat.name().endsWith("_BED");
+    }
+
+    public static String serializeBedLocation(String worldName, int x, int y, int z) {
+        return worldName + ":" + x + ":" + y + ":" + z;
+    }
+
+    public static String[] parseBedLocation(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String[] parts = raw.split(":");
+        if (parts.length != 4) return null;
+        try {
+            Integer.parseInt(parts[1]);
+            Integer.parseInt(parts[2]);
+            Integer.parseInt(parts[3]);
+            return parts;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
     public static boolean shouldReturnVillagerHome(boolean curfew, boolean outsideCity, int skyLight, double distToHome) {
+        return shouldReturnVillagerHome(curfew, outsideCity, skyLight, distToHome, false);
+    }
+
+    public static boolean shouldReturnVillagerHome(boolean curfew, boolean outsideCity, int skyLight, double distToHome, boolean leashed) {
+        if (leashed) return false;
         if (outsideCity) return true;
         return curfew && skyLight >= 12;
+    }
+
+    private Location resolveVillagerHomeBed(Villager v, String cityId) {
+        String raw = v.getPersistentDataContainer().get(homeBedKey, PersistentDataType.STRING);
+        String[] parts = parseBedLocation(raw);
+        if (parts != null) {
+            World w = Bukkit.getWorld(parts[0]);
+            if (w != null) {
+                int bx = Integer.parseInt(parts[1]);
+                int by = Integer.parseInt(parts[2]);
+                int bz = Integer.parseInt(parts[3]);
+                if (w.isChunkLoaded(bx >> 4, bz >> 4)) {
+                    Block b = w.getBlockAt(bx, by, bz);
+                    if (isBedMaterial(b.getType())) {
+                        return b.getLocation().add(0.5, 0.2, 0.5);
+                    }
+                    // Привязанную кровать сломали — сбрасываем привязку
+                    v.getPersistentDataContainer().remove(homeBedKey);
+                } else {
+                    return new Location(w, bx + 0.5, by + 0.2, bz + 0.5);
+                }
+            }
+        }
+        return findNearestBedInCity(cityId, v.getLocation());
     }
 
     private Location findNearestBedInCity(String cityId, Location near) {
@@ -1020,29 +1127,39 @@ public class SultanateModule implements Listener, TabCompleter {
                         if (post.getWorld().equals(v.getWorld()) && v.getLocation().distanceSquared(post) > 36.0) {
                             v.getPathfinder().moveTo(post, 1.0);
                         }
-                    } else if (isCitizen(v) && getJob(v) != CitizenJob.JANISSARY && !isSpecialNpc(v)) {
-                        String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
-                        if (cityId != null && hasCity(cityId)) {
-                            boolean outsideCity = !isInCityTerritory(cityId, v.getLocation());
-                            int skyLight = v.getLocation().getBlock().getLightFromSky();
-                            if (shouldReturnVillagerHome(curfew, outsideCity, skyLight, 0.0)) {
-                                Location shelter = findNearestBedInCity(cityId, v.getLocation());
-                                if (shelter != null && shelter.getWorld().equals(w)) {
-                                    int stray = villagerStrayTicks.getOrDefault(vid, 0) + 1;
-                                    villagerStrayTicks.put(vid, stray);
-                                    if (stray >= 5 || (outsideCity && v.getLocation().distanceSquared(shelter) > 576.0)) {
-                                        v.teleport(shelter);
-                                        v.getPathfinder().stopPathfinding();
-                                        villagerStrayTicks.remove(vid);
-                                    } else {
-                                        v.getPathfinder().moveTo(shelter, 1.15);
-                                    }
+                    } else {
+                        boolean isAdvisor = plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAdvisor(v);
+                        if (shouldParticipateInNightCurfew(isCitizen(v), getJob(v) == CitizenJob.JANISSARY, isSpecialNpc(v), isAdvisor)) {
+                            String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+                            if (cityId == null && isAdvisor) {
+                                cityId = findCityNear(v.getLocation());
+                                if (cityId != null) {
+                                    v.getPersistentDataContainer().set(npcCityKey, PersistentDataType.STRING, cityId);
                                 }
-                            } else {
-                                villagerStrayTicks.remove(vid);
-                                if (curfew && skyLight < 12) {
-                                    // Already safe indoors at night: stop wandering out the door!
-                                    v.getPathfinder().stopPathfinding();
+                            }
+                            if (cityId != null && hasCity(cityId)) {
+                                boolean outsideCity = !isInCityTerritory(cityId, v.getLocation());
+                                int skyLight = v.getLocation().getBlock().getLightFromSky();
+                                if (shouldReturnVillagerHome(curfew, outsideCity, skyLight, 0.0, v.isLeashed())) {
+                                    Location shelter = resolveVillagerHomeBed(v, cityId);
+                                    if (shelter != null && shelter.getWorld().equals(w)) {
+                                        if (!v.hasAI()) v.setAI(true);
+                                        int stray = villagerStrayTicks.getOrDefault(vid, 0) + 1;
+                                        villagerStrayTicks.put(vid, stray);
+                                        if (stray >= 5 || (outsideCity && v.getLocation().distanceSquared(shelter) > 576.0)) {
+                                            v.teleport(shelter);
+                                            v.getPathfinder().stopPathfinding();
+                                            villagerStrayTicks.remove(vid);
+                                        } else {
+                                            v.getPathfinder().moveTo(shelter, 1.15);
+                                        }
+                                    }
+                                } else {
+                                    villagerStrayTicks.remove(vid);
+                                    if (curfew && skyLight < 12) {
+                                        // Already safe indoors at night: stop wandering out the door!
+                                        v.getPathfinder().stopPathfinding();
+                                    }
                                 }
                             }
                         }
@@ -1154,7 +1271,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
             if (!shouldApplyStarvationPenalty(hasBarn, fed)) {
                 trust = Math.min(100, trust + 2);
-                if (traders > 0 && trust >= 20) {
+                if (plugin.getConfig().getBoolean("cities.passive-income-enabled", false) && traders > 0 && trust >= 20) {
                     int traderIncome = Math.min(traders, maxTraderIncome());
                     if (treasury != null) {
                         treasury.getInventory().addItem(new ItemStack(Material.EMERALD, traderIncome));
@@ -1286,7 +1403,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return beds;
     }
 
-    private void notifyCity(String cityId, String msg) {
+    public void notifyCity(String cityId, String msg) {
         Location center = getCityLocation(cityId, "center");
         if (center == null || center.getWorld() == null) return;
         for (Player p : center.getWorld().getPlayers()) {
@@ -1468,10 +1585,10 @@ public class SultanateModule implements Listener, TabCompleter {
     private void sendHelp(Player player) {
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§6§lКоманды города (/city, /город, /sultan):");
-        player.sendMessage("§6• Меню и основы: §emenu§7, §ecreate <имя> [тип]§7, §einfo§7, §elist§7, §ehome§7, §evisit <город>");
+        player.sendMessage("§6• Меню и основы: §emenu§7, §ecreate <имя> [тип]§7, §einfo§7, §elist");
         player.sendMessage("§d• Стиль и тип: §etype <тип>§7, §etitle <титул>§7, §ecolor <цвет>§7, §emotto <девиз>§7, §erename <имя>");
-        player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §edistrict <тип>§7, §eguard");
-        player.sendMessage("§a• Жители и казна: §erecruit§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
+        player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §esurveyor§7 (карта в руку), §edistrict <тип>§7, §eguard");
+        player.sendMessage("§a• Жители и казна: §erecruit§7, §emerchant§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
         player.sendMessage("§e• Участники и союзы: §einvite <ник>§7, §ejoin <город>§7, §eleave§7, §ekick <ник>§7, §erole§7, §eally§7, §eneutral");
         player.sendMessage("§7• Прочее: §fhire§7, §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
         player.sendMessage("§8§m----------------------------------------");
@@ -1483,10 +1600,10 @@ public class SultanateModule implements Listener, TabCompleter {
             List<String> subs = Arrays.asList(
                     "menu", "info", "help", "create", "type", "title", "color", "motto", "rename",
                     "recruit", "buychunk", "chunks", "borders",
-                    "map", "district", "guard", "home", "visit",
+                    "map", "surveyor", "district", "guard",
                     "treasury", "deposit", "withdraw", "role", "ally", "neutral",
                     "invite", "join", "leave", "kick", "list", "quest",
-                    "hire", "setbarn", "settreasury", "council", "advisor", "religion", "claim"
+                    "hire", "setbarn", "settreasury", "council", "advisor", "merchant", "religion", "claim"
             );
             String prefix = args[0].toLowerCase(Locale.ROOT);
             List<String> out = new ArrayList<>();
@@ -1624,6 +1741,9 @@ public class SultanateModule implements Listener, TabCompleter {
         player.sendMessage("§a[Бонус] §f" + chosenType.getBonusDescription());
         player.sendMessage("§7Откройте меню города: §e/city §8| Карта: §f/city map §8| Девиз: §f/city motto <текст>");
         player.sendMessage("§b[Советник] §fК вам приставлен §b§lМагистр Тарик§f! (Shift+ПКМ или «Тарик, ...» в чат)");
+        if (plugin.getCitySurveyorModule() != null) {
+            plugin.getCitySurveyorModule().giveSurveyorItem(player);
+        }
         return true;
     }
 
@@ -1695,8 +1815,22 @@ public class SultanateModule implements Listener, TabCompleter {
                 return true;
             }
             case "map", "карта" -> {
+                if (args.length >= 2 && (args[1].equalsIgnoreCase("text") || args[1].equalsIgnoreCase("чат"))) {
+                    if (districtModule != null) return districtModule.handleMapCommand(player);
+                }
+                if (plugin.getCitySurveyorModule() != null) {
+                    plugin.getCitySurveyorModule().openChunkMapGui(player);
+                    return true;
+                }
                 if (districtModule != null) return districtModule.handleMapCommand(player);
                 player.sendMessage("§cМодуль карты недоступен.");
+                return true;
+            }
+            case "surveyor", "межа", "жезл", "tool", "картавруку" -> {
+                if (plugin.getCitySurveyorModule() != null) {
+                    return plugin.getCitySurveyorModule().giveSurveyorItem(player);
+                }
+                player.sendMessage("§cМодуль межевания недоступен.");
                 return true;
             }
             case "guard", "страж" -> {
@@ -1941,43 +2075,10 @@ public class SultanateModule implements Listener, TabCompleter {
                 return true;
             }
             case "buychunk", "купитьчанк", "expand", "чанк" -> {
-                String cityId = getPlayerCity(player);
-                if (cityId == null || !canCommandCity(player, cityId)) {
-                    player.sendMessage("§cПокупать чанки для города может только руководство города (владелец/зам).");
-                    return true;
-                }
                 World world = player.getWorld();
                 int cx = player.getLocation().getBlockX() >> 4;
                 int cz = player.getLocation().getBlockZ() >> 4;
-                String owner = findCityAtChunk(world, cx, cz);
-                if (cityId.equals(owner)) {
-                    player.sendMessage("§eЭтот чанк уже принадлежит вашему городу!");
-                    return true;
-                }
-                if (owner != null) {
-                    String ownerName = getCityDisplayName(owner);
-                    player.sendMessage("§cЭтот чанк уже принадлежит городу «§e" + ownerName + "§c»!");
-                    return true;
-                }
-                if (!isChunkAdjacentToCity(cityId, world, cx, cz)) {
-                    player.sendMessage("§cМожно покупать только чанк, примыкающий (по стороне) к территории вашего города!");
-                    return true;
-                }
-                int cost = getNextChunkPrice(cityId);
-                if (!spendFromTreasuryOrInventory(player, cityId, cost)) {
-                    int invHave = countItem(player.getInventory(), Material.EMERALD);
-                    int treasHave = getCityTreasury(cityId);
-                    int totalHave = invHave + treasHave;
-                    player.sendMessage("§cНедостаточно изумрудов для покупки чанка! Нужно §e" + cost + "§c, доступно (казна + инвентарь): §e" + totalHave + "§c (не хватает §e" + Math.max(0, cost - totalHave) + "§c).");
-                    return true;
-                }
-                List<String> chunks = new ArrayList<>(getCityChunks(cityId));
-                chunks.add(chunkKey(world, cx, cz));
-                plugin.getConfig().set("cities." + cityId + ".chunks", chunks);
-                plugin.saveConfig();
-                player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.1f);
-                spawnChunkBorderParticles(player, world, cx, cz);
-                player.sendMessage("§a[Город] §fЧанк (§e" + cx + ", " + cz + "§f) куплен за §e" + cost + " изумрудов§f! Всего чанков: §e" + chunks.size() + "§f. Следующий чанк: §e" + getNextChunkPrice(cityId) + " изумр.");
+                buyChunkAt(player, world, cx, cz);
                 return true;
             }
             case "borders", "границы" -> {
@@ -2022,6 +2123,13 @@ public class SultanateModule implements Listener, TabCompleter {
             }
             case "council", "совет" -> {
                 runCouncil(player, args);
+                return true;
+            }
+            case "merchant", "скупщик", "купец", "рынок" -> {
+                if (plugin.getCityMerchantModule() != null) {
+                    return plugin.getCityMerchantModule().handleMerchantCommand(player);
+                }
+                player.sendMessage("§cМодуль Скупщика не загружен.");
                 return true;
             }
             case "advisor", "советник" -> {
@@ -2373,24 +2481,126 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onVillagerClick(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (!(event.getRightClicked() instanceof Villager v)) return;
-        if (isSpecialNpc(v)) {
+        boolean isAdvisor = plugin.getNpcAiModule() != null
+                && plugin.getNpcAiModule().detectEntityPersona(v) == NpcAiModule.NpcPersona.ADVISOR;
+        if (!canLeadOrBindVillager(isSpecialNpc(v), isAdvisor)) {
             return;
         }
         String cityId = findCityNear(v.getLocation());
+        Player p = event.getPlayer();
+        ItemStack inHand = p.getInventory().getItemInMainHand();
+        Material handType = inHand != null ? inHand.getType() : Material.AIR;
+
+        // 1. Поводок для жителей (включая Магистра Тарика в своём городе!)
+        if (handType == Material.LEAD) {
+            if (cityId != null && !canCommandCity(p, cityId) && !p.isOp()) {
+                event.setCancelled(true);
+                p.sendMessage("§cНельзя уводить чужих городских жителей на поводке!");
+                return;
+            }
+            event.setCancelled(true);
+            if (v.isLeashed()) {
+                if (p.equals(v.getLeashHolder()) || p.isOp()) {
+                    v.setLeashHolder(null);
+                    if (p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+                        p.getInventory().addItem(new ItemStack(Material.LEAD, 1));
+                    }
+                    p.playSound(v.getLocation(), Sound.ENTITY_LEASH_KNOT_BREAK, 0.8f, 1.0f);
+                    p.sendMessage("§eВы отпустили " + (isAdvisor ? "Магистра Тарика" : "жителя") + " с поводка.");
+                }
+            } else {
+                if (!v.hasAI()) v.setAI(true);
+                v.setLeashHolder(p);
+                if (p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+                    inHand.setAmount(Math.max(0, inHand.getAmount() - 1));
+                }
+                p.playSound(v.getLocation(), Sound.ENTITY_LEASH_KNOT_PLACE, 0.9f, 1.1f);
+                p.sendMessage("§a✔ " + (isAdvisor ? "Магистр Тарик" : "Житель") + " взят на поводок! §7Отпустить — ПКМ поводком ещё раз.");
+            }
+            return;
+        }
+
+        // 2. Привязка жителя (или Магистра Тарика) к конкретной кровати (ПКМ с любой кроватью в руке!)
+        if (isBedMaterial(handType)) {
+            if (cityId != null && !canCommandCity(p, cityId) && !p.isOp()) {
+                event.setCancelled(true);
+                p.sendMessage("§cПривязывать жителей к кроватям могут только участники этого города.");
+                return;
+            }
+            event.setCancelled(true);
+            if (cityId != null && !isAdvisor) {
+                ensureCitizenIdentity(v, cityId);
+            }
+            String vName = isAdvisor ? "Магистр Тарик" : v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
+            if (vName == null || vName.isBlank()) vName = "Житель";
+            pendingBedBindVillager.put(p.getUniqueId(), v.getUniqueId());
+            pendingBedBindUntil.put(p.getUniqueId(), System.currentTimeMillis() + 30_000L);
+            p.playSound(v.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+            p.sendMessage("§a[Кровать] §fВыбран §e" + vName + "§f! Нажмите §eПКМ по нужной кровати §f(30 сек), чтобы привязать его к ней.");
+            return;
+        }
+
+        if (isAdvisor) {
+            return;
+        }
+
         if (cityId != null) {
             ensureCitizenIdentity(v, cityId);
-            Player p = event.getPlayer();
-            if (p.isSneaking() && canCommandCity(p, cityId)) {
+            if (p.isSneaking() && handType == Material.AIR && canCommandCity(p, cityId)) {
                 event.setCancelled(true);
-                String name = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
-                CitizenJob job = getJob(v);
-                p.sendMessage("§6[" + name + "] §fПрофессия: §e" + job.getLabel() + " §7| Прикажи в чат: §f«" + name + ", за мной» / «" + name + ", охраняй» / «" + name + ", почини» / «" + name + ", дорожка»");
+                if (plugin.getVillagerWorkModule() != null) {
+                    plugin.getVillagerWorkModule().sendWorkCard(p, v);
+                }
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onBedBindInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        Player p = event.getPlayer();
+        UUID vid = pendingBedBindVillager.get(p.getUniqueId());
+        if (vid == null) return;
+        long until = pendingBedBindUntil.getOrDefault(p.getUniqueId(), 0L);
+        if (System.currentTimeMillis() > until) {
+            pendingBedBindVillager.remove(p.getUniqueId());
+            pendingBedBindUntil.remove(p.getUniqueId());
+            return;
+        }
+        Block block = event.getClickedBlock();
+        if (!isBedMaterial(block.getType())) return;
+        event.setCancelled(true);
+        pendingBedBindVillager.remove(p.getUniqueId());
+        pendingBedBindUntil.remove(p.getUniqueId());
+
+        Entity ent = Bukkit.getEntity(vid);
+        if (!(ent instanceof Villager v) || !v.isValid()) {
+            p.sendMessage("§cЖитель не найден (возможно, он слишком далеко или погиб).");
+            return;
+        }
+        Location bedLoc = block.getLocation();
+        if (block.getBlockData() instanceof Bed bedData && bedData.getPart() == Bed.Part.FOOT) {
+            bedLoc = block.getRelative(bedData.getFacing()).getLocation();
+        }
+        String serialized = serializeBedLocation(bedLoc.getWorld().getName(),
+                bedLoc.getBlockX(), bedLoc.getBlockY(), bedLoc.getBlockZ());
+        v.getPersistentDataContainer().set(homeBedKey, PersistentDataType.STRING, serialized);
+        try {
+            v.setMemory(org.bukkit.entity.memory.MemoryKey.HOME, bedLoc);
+        } catch (Throwable ignored) {
+        }
+        String vName = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
+        if (vName == null || vName.isBlank()) vName = "Житель";
+        p.playSound(bedLoc, Sound.ENTITY_VILLAGER_YES, 1.0f, 1.15f);
+        bedLoc.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, bedLoc.clone().add(0.5, 0.8, 0.5), 14, 0.4, 0.3, 0.4, 0.02);
+        p.sendMessage("§a✔ Житель §e" + vName + " §aпривязан к этой кровати (§f"
+                + bedLoc.getBlockX() + ", " + bedLoc.getBlockY() + ", " + bedLoc.getBlockZ()
+                + "§a)! Ночью он всегда будет возвращаться именно сюда.");
     }
 
     @EventHandler

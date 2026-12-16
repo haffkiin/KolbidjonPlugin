@@ -40,7 +40,12 @@ public final class KolbidjonItemsCheck {
             "dark_leap",
             "traveler_water",
             "swim_trunks",
-            "warm_lantern"
+            "warm_lantern",
+            "santa_hat",
+            "mandarin",
+            "sparkler",
+            "newyear_gift",
+            "champagne_cider"
     );
 
     private static void require(boolean valid, String problem) {
@@ -48,9 +53,9 @@ public final class KolbidjonItemsCheck {
     }
 
     public static void main(String[] args) {
-        require(EXPECTED_MODELS.size() == 31, "expected list must contain 31 model IDs");
-        require(KolbidjonItemsModule.MODEL_SPECS.size() == 31,
-                "MODEL_SPECS must contain exactly 31 entries, got " + KolbidjonItemsModule.MODEL_SPECS.size());
+        require(EXPECTED_MODELS.size() == 36, "expected list must contain 36 model IDs");
+        require(KolbidjonItemsModule.MODEL_SPECS.size() == 36,
+                "MODEL_SPECS must contain exactly 36 entries, got " + KolbidjonItemsModule.MODEL_SPECS.size());
 
         Set<String> expectedSet = Set.copyOf(EXPECTED_MODELS);
         require(KolbidjonItemsModule.MODEL_SPECS.keySet().equals(expectedSet),
@@ -74,9 +79,11 @@ public final class KolbidjonItemsCheck {
             if (slot != null) wearableCount++;
         }
 
-        require(wearableCount == 3, "expected exactly 3 wearables, got " + wearableCount);
+        require(wearableCount == 4, "expected exactly 4 wearables, got " + wearableCount);
         require(KolbidjonItemsModule.getEquipmentSlot("tubeteika") == EquipmentSlot.HEAD,
                 "tubeteika must equip to HEAD");
+        require(KolbidjonItemsModule.getEquipmentSlot("santa_hat") == EquipmentSlot.HEAD,
+                "santa_hat must equip to HEAD");
         require(KolbidjonItemsModule.getEquipmentSlot("traveler_coat") == EquipmentSlot.CHEST,
                 "traveler_coat must equip to CHEST");
         require(KolbidjonItemsModule.getEquipmentSlot("swim_trunks") == EquipmentSlot.LEGS,

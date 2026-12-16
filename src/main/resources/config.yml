@@ -154,3 +154,33 @@ blood-moon:
   min-interval-days: 6
   max-interval-days: 9
   chance: 0.35
+
+transfer:
+  # Бесшовный переброс игроков на паркур-лимбо при рестарте (Paper 26.2 Transfer Packets).
+  enabled: true
+  limbo-host: "hi4.qwertyx.host"
+  limbo-port: 27696
+  transfer-on-disable: true
+  default-countdown-seconds: 60
+  auto-restart:
+    enabled: true
+    # Время ежедневного авторестарта (формат HH:mm, можно несколько строк).
+    times:
+      - "05:00"
+    time-zone: "Europe/Moscow"
+    countdown-seconds: 300
+  crash-guard:
+    enabled: true
+    low-tps-threshold: 4.0
+    low-tps-checks: 6
+
+newyear:
+  # Новогоднее чудо: вместо ночного Звёздного Знака утром Дед Мороз приносит подарки под построенные игроками ёлки!
+  enabled: true
+  replace-starfall: true
+  # Базовый шанс визита Деда Мороза на каждое игровое утро (растёт на +12% за каждое пустое утро до 95%).
+  morning-chance: 0.55
+  # Анти-абуз: минимальная дистанция (в блоках) между зарегистрированными ёлками разных игроков.
+  min-tree-distance: 12
+  # Минимум игровых дней между подарками одному и тому же игроку.
+  min-days-between-gifts: 1

@@ -213,14 +213,17 @@ public class CityMenuModule implements Listener {
         }
         inv.setItem(4, makeItem(type.getIcon(), color + "§l" + cityName, passportLore.toArray(new String[0])));
 
-        // Slot 19: Map
+        // Slot 19: Map & Surveyor
         inv.setItem(19, makeItem(
                 Material.FILLED_MAP,
-                "§b§lКарта чанков (9×7)",
-                "§7Показать цветную карту территории",
-                "§7и подсветить границы текущего чанка.",
+                "§b§lКарта чанков и Межевание",
+                "§7Интерактивная карта территории (9×5)",
+                "§7с покупкой чанков в 1 клик, а также",
+                "§6Карта межевания §7в руку (живая 2D-карта",
+                "§7+ красивая 3D-подсветка чанков!).",
                 "",
-                "§e▶ Клик — показать карту в чат"
+                "§e▶ ЛКМ — открыть интерактивную карту",
+                "§a▶ ПКМ — взять «Карту межевания» в руку"
         ));
 
         // Slot 20: Buy current chunk
@@ -328,25 +331,16 @@ public class CityMenuModule implements Listener {
         ));
 
         // Bottom row actions
-        inv.setItem(38, makeItem(
-                Material.ENDER_PEARL,
-                "§a§lТелепорт домой",
-                "§7Мгновенно вернуться в центр города.",
-                "§8Команда: /city home",
-                "",
-                "§e▶ Клик — телепортироваться"
-        ));
-
-        inv.setItem(40, makeItem(
+        inv.setItem(39, makeItem(
                 Material.COMPASS,
-                "§b§lГорода мира и визиты",
+                "§b§lГорода мира",
                 "§7Список всех государств на сервере,",
-                "§7союзы и быстрый визит в 1 клик.",
+                "§7союзы и координаты городов.",
                 "",
                 "§e▶ Клик — открыть список городов"
         ));
 
-        inv.setItem(42, makeItem(
+        inv.setItem(41, makeItem(
                 Material.LOOM,
                 color + "§lСтиль и форма правления",
                 "§7Сменить тип государства, цвет города,",
@@ -450,16 +444,16 @@ public class CityMenuModule implements Listener {
                 lore.add("§7Девиз: §f«" + motto + "»");
             }
             lore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers);
+            org.bukkit.Location cLoc = sultanate.getCityCenter(cid);
+            if (cLoc != null) {
+                lore.add("§7Координаты: §fX: " + cLoc.getBlockX() + ", Z: " + cLoc.getBlockZ());
+            }
             if (isMine) {
                 lore.add("§a★ Это ваш город");
-                lore.add("§e▶ Клик — телепорт домой");
             } else if (allied) {
-                lore.add("§d✦ Союзный город (визит бесплатно)");
-                lore.add("§e▶ Клик — отправиться в гости");
-            } else {
-                lore.add("§7Пошлина за визит: " + (fee == 0 ? "§aбесплатно" : "§e" + fee + " изумр."));
-                lore.add("§e▶ Клик — отправиться в гости");
+                lore.add("§d✦ Союзный город");
             }
+            lore.add("§e▶ Клик — показать координаты в чат");
 
             holder.getSlotData().put(slot, cid);
             inv.setItem(slot, makeItem(type.getIcon(), color + "§l" + name, lore.toArray(new String[0])));
@@ -678,8 +672,15 @@ public class CityMenuModule implements Listener {
                 }
             }
             case 19 -> {
-                player.closeInventory();
-                sultanate.handleCommand(player, new String[]{"map"});
+                if (click == ClickType.RIGHT && plugin.getCitySurveyorModule() != null) {
+                    player.closeInventory();
+                    plugin.getCitySurveyorModule().giveSurveyorItem(player);
+                } else if (plugin.getCitySurveyorModule() != null) {
+                    plugin.getCitySurveyorModule().openChunkMapGui(player);
+                } else {
+                    player.closeInventory();
+                    sultanate.handleCommand(player, new String[]{"map"});
+                }
             }
             case 20 -> {
                 sultanate.handleCommand(player, new String[]{"buychunk"});
@@ -714,12 +715,8 @@ public class CityMenuModule implements Listener {
                 openMainMenu(player, cityId);
             }
             case 31 -> openDiplomacyMenu(player, cityId);
-            case 38 -> {
-                player.closeInventory();
-                sultanate.handleCommand(player, new String[]{"home"});
-            }
-            case 40 -> openCitiesListMenu(player);
-            case 42 -> {
+            case 39 -> openCitiesListMenu(player);
+            case 41 -> {
                 if (sultanate.isCityManager(cityId, player.getUniqueId())) {
                     openStyleMenu(player, cityId);
                 } else {
@@ -754,7 +751,18 @@ public class CityMenuModule implements Listener {
         String targetCityId = holder.getSlotData().get(slot);
         if (targetCityId == null) return;
         player.closeInventory();
-        sultanate.handleCommand(player, new String[]{"visit", targetCityId});
+        String name = sultanate.getCityDisplayName(targetCityId);
+        String color = sultanate.getCityColor(targetCityId);
+        org.bukkit.Location center = sultanate.getCityCenter(targetCityId);
+        if (center != null) {
+            int dist = (center.getWorld() != null && center.getWorld().equals(player.getWorld()))
+                    ? (int) Math.round(center.distance(player.getLocation())) : -1;
+            String distStr = dist >= 0 ? " §7(~" + dist + " блоков от вас)" : "";
+            player.sendMessage(color + "§l[" + name + "] §fКоординаты: §eX: " + center.getBlockX()
+                    + ", Y: " + center.getBlockY() + ", Z: " + center.getBlockZ() + distStr);
+        } else {
+            player.sendMessage("§c[Город] §fУ города «" + name + "» не задан центр.");
+        }
     }
 
     private void handleStyleClick(Player player, CityMenuHolder holder, int slot) {

@@ -102,7 +102,28 @@ commands:
     usage: /winter [status|snow [toggle|preview|stop]]
     aliases: [зима]
 
+  vanish:
+    description: Полный 100% стелс-ваниш (без полёта и неуязвимости)
+    usage: /vanish [silent|pickup|list]
+    aliases: [v, ваниш, sv]
+
+  limbo:
+    description: Перейти на лимбо-сервер с Паркуром, SkyWars и мини-играми
+    usage: /limbo
+    aliases: [лимбо, games, миниигры]
+
+  newyear:
+    description: Новогоднее чудо — регистрация ёлки, подарки Деда Мороза и Тайный Санта
+    usage: /newyear [tree|gift <ник>|status|spawn|items|toggle]
+    aliases: [ny, нг, новыйгод, ёлка, елка]
+
 permissions:
+  kolbidjon.vanish:
+    description: Использование стелс-ваниша
+    default: op
+  kolbidjon.vanish.see:
+    description: Видеть игроков в ванише
+    default: op
   kolbidjon.admin:
     description: Полный доступ к административным командам KolbidjonPlugin
     default: op

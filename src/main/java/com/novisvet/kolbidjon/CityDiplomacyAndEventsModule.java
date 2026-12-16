@@ -288,94 +288,30 @@ public class CityDiplomacyAndEventsModule implements Listener {
     public boolean handleHomeCommand(Player player) {
         String cityId = sultanate.getPlayerCityId(player.getUniqueId());
         if (cityId == null) {
-            player.sendMessage("§c[Город] §fВы не состоите в городе. Основать: §e/sultan create <название>");
+            player.sendMessage("§c[Город] §fВы не состоите в городе. Основать: §e/city create <название>");
             return true;
-        }
-        if (isInCombat(player)) {
-            player.sendMessage("§c[Город] §fНельзя телепортироваться домой во время боя! Подождите немного.");
-            return true;
-        }
-        long now = System.currentTimeMillis();
-        if (!player.hasPermission("kolbidjon.admin")) {
-            long last = homeCooldowns.getOrDefault(player.getUniqueId(), 0L);
-            long rem = HOME_COOLDOWN_MS - (now - last);
-            if (rem > 0) {
-                player.sendMessage("§e[Город] §fТелепорт домой будет доступен через §f" + ((rem + 999) / 1000) + " сек.");
-                return true;
-            }
         }
         Location center = sultanate.getCityCenter(cityId);
-        if (center == null || center.getWorld() == null) {
-            player.sendMessage("§c[Город] §fЦентр города не найден.");
-            return true;
+        player.sendMessage("§e[Город] §fТелепорт домой отключён — добирайтесь до города своим ходом!");
+        if (center != null) {
+            player.sendMessage("§7Координаты «§e" + sultanate.getCityDisplayName(cityId) + "§7»: §fX: "
+                    + center.getBlockX() + ", Y: " + center.getBlockY() + ", Z: " + center.getBlockZ());
         }
-        Location safe = findSafeTeleportLocation(center);
-        player.teleport(safe);
-        homeCooldowns.put(player.getUniqueId(), now);
-        player.playSound(safe, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.15f);
-        safe.getWorld().spawnParticle(Particle.PORTAL, safe.clone().add(0, 1.0, 0), 20, 0.4, 0.6, 0.4, 0.05);
-        player.sendMessage("§a[Город] §fДобро пожаловать домой в «§e" + sultanate.getCityDisplayName(cityId) + "§f»!");
         return true;
     }
 
     public boolean handleVisitCommand(Player player, String[] args) {
-        if (args.length < 2) {
-            player.sendMessage("§eИспользование: §f/sultan visit <город> §7(бесплатно к союзникам, 4 изумр. к нейтральным)");
-            return true;
-        }
-        String query = joinArgs(args, 1);
-        String targetCityId = resolveCityId(query);
-        if (targetCityId == null) {
-            player.sendMessage("§c[Город] §fГород «§e" + query + "§f» не найден. Список: §e/sultan list");
-            return true;
-        }
-        String ownCityId = sultanate.getPlayerCityId(player.getUniqueId());
-        if (targetCityId.equals(ownCityId)) {
-            return handleHomeCommand(player);
-        }
-        if (isInCombat(player)) {
-            player.sendMessage("§c[Город] §fНельзя путешествовать в другой город во время боя!");
-            return true;
-        }
-        long now = System.currentTimeMillis();
-        if (!player.hasPermission("kolbidjon.admin")) {
-            long last = visitCooldowns.getOrDefault(player.getUniqueId(), 0L);
-            long rem = VISIT_COOLDOWN_MS - (now - last);
-            if (rem > 0) {
-                player.sendMessage("§e[Город] §fСледующий визит будет доступен через §f" + ((rem + 999) / 1000) + " сек.");
-                return true;
+        player.sendMessage("§e[Город] §fБыстрые визиты-телепорты отключены — путешествуйте между городами своим ходом!");
+        if (args.length >= 2) {
+            String query = joinArgs(args, 1);
+            String targetCityId = resolveCityId(query);
+            if (targetCityId != null) {
+                Location targetCenter = sultanate.getCityCenter(targetCityId);
+                if (targetCenter != null) {
+                    player.sendMessage("§7Координаты «§e" + sultanate.getCityDisplayName(targetCityId) + "§7»: §fX: "
+                            + targetCenter.getBlockX() + ", Y: " + targetCenter.getBlockY() + ", Z: " + targetCenter.getBlockZ());
+                }
             }
-        }
-        Location targetCenter = sultanate.getCityCenter(targetCityId);
-        if (targetCenter == null || targetCenter.getWorld() == null) {
-            player.sendMessage("§c[Город] §fУ города «§e" + sultanate.getCityDisplayName(targetCityId) + "§f» не задан центр.");
-            return true;
-        }
-
-        boolean allied = ownCityId != null && areAllies(ownCityId, targetCityId);
-        int fee = getVisitFee(ownCityId, targetCityId);
-        if (fee > 0 && !player.hasPermission("kolbidjon.admin")) {
-            int have = countMaterial(player.getInventory(), Material.EMERALD);
-            if (have < fee) {
-                player.sendMessage("§c[Город] §fПошлина за визит в нейтральный город: §e" + fee + " изумр.§f (у вас §e" + have + "§f). К союзникам — бесплатно!");
-                return true;
-            }
-            removeMaterial(player.getInventory(), Material.EMERALD, fee);
-            sultanate.addCityTreasury(targetCityId, fee);
-        }
-
-        Location safe = findSafeTeleportLocation(targetCenter);
-        player.teleport(safe);
-        visitCooldowns.put(player.getUniqueId(), now);
-        player.playSound(safe, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.05f);
-        safe.getWorld().spawnParticle(Particle.PORTAL, safe.clone().add(0, 1.0, 0), 20, 0.4, 0.6, 0.4, 0.05);
-        String targetName = sultanate.getCityDisplayName(targetCityId);
-        if (allied) {
-            player.sendMessage("§a[Визит] §fВы прибыли в союзный город «§e" + targetName + "§f» §7(бесплатно)§f!");
-        } else if (fee > 0 && !player.hasPermission("kolbidjon.admin")) {
-            player.sendMessage("§a[Визит] §fВы прибыли в город «§e" + targetName + "§f»! Пошлина §e" + fee + " изумр. §fпоступила в его казну.");
-        } else {
-            player.sendMessage("§a[Визит] §fВы прибыли в город «§e" + targetName + "§f»!");
         }
         return true;
     }
@@ -473,7 +409,11 @@ public class CityDiplomacyAndEventsModule implements Listener {
         player.sendMessage("§6§lКазна города «§e" + sultanate.getCityDisplayName(cityId) + "§6§l»");
         player.sendMessage("§7Баланс казны: §a" + balance + " изумр.");
         player.sendMessage("§7Уровень: §e" + level + " (" + levelTitle + ") §8| §7Счастье: §a" + happiness + "%");
-        player.sendMessage("§7Ожидаемый доход (раз в 15 мин): §e+" + estIncome + " изумр." + (hasAlly ? " §a(+15% союз)" : ""));
+        if (plugin.getConfig().getBoolean("cities.passive-income-enabled", false)) {
+            player.sendMessage("§7Ожидаемый доход (раз в 15 мин): §e+" + estIncome + " изумр." + (hasAlly ? " §a(+15% союз)" : ""));
+        } else {
+            player.sendMessage("§7Доход казны: §fработа жителей + Скупщик (§e/city merchant§f), заказы и набеги.");
+        }
         player.sendMessage("§7Выполнено заказов: §f" + questsDone + " §8| §7Жителей: §f" + villagers + " §8| §7Бонус районов: §b+" + districtBonus);
         player.sendMessage("§7Команды: §f/sultan deposit <кол-во> §8| §f/sultan withdraw <кол-во>");
         player.sendMessage("§8§m----------------------------------------");
@@ -973,6 +913,9 @@ public class CityDiplomacyAndEventsModule implements Listener {
     // --- Scheduled Tasks ---
 
     private void runPeriodicIncomeTick() {
+        if (!plugin.getConfig().getBoolean("cities.passive-income-enabled", false)) {
+            return;
+        }
         Set<String> allIds = sultanate.getAllCityIds();
         if (allIds == null || allIds.isEmpty()) return;
 

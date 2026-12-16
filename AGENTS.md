@@ -13,6 +13,7 @@
   - Обнови `PROGRESS.md` так, чтобы любой другой агент сразу понял: **что именно сделано, какие файлы изменены, какие тесты пройдены, что залито на сервер, а что ещё в работе или сломано**.
   - Обнови `PLAN.md` (отметь выполненные пункты `[x]` и добавь новые, если появились).
   - Обнови `SPEC.md`, если изменились команды, конфиг, механики или баланс.
+  - **Обнови GitHub Pages и PDF-справочник:** добавь новую фишку / обновление / плагин в `..\docs\build_guide.py` (разделы по каждому плагину, по каждой фишке и журнал обновлений), запусти `python ..\docs\build_guide.py` (обновляет `..\site\index.html` и `..\Kolbidjon_Server_Guide.pdf`) и опубликуй `..\site\` в `origin main` (`https://haffkiin.github.io/novi-svet/`).
 
 ---
 
@@ -54,8 +55,8 @@
 ### Смежные пути воркспейса
 - **Ресурспак:** `..\KolbidjonResourcePack\` и `..\KolbidjonResourcePack.zip` (публикация через GitHub Release `haffkiin/kolbidjon-resource-pack`).
 - **Локальные бэкапы:** `..\backups\KolbidjonPlugin_backup_YYYY-MM-DD.zip`.
-- **Скриншоты игрока (Minecraft):** `C:\Users\haffkin\AppData\Roaming\ModrinthApp\profiles\Fabulously Optimized (1)\screenshots\`.
-- **Основной сервер (продакшн):** `hi4.qwertyx.host:27696` (Paper 26.2, 2 ГБ RAM). Тестовый сервер `x1.qwertyx.host:26923` отключён.
+- **Основная клиентская сборка под серверы (Modrinth):** `C:\Users\haffkin\AppData\Roaming\ModrinthApp\profiles\Fabulously Optimized (1)\` (моды, ресурспаки в `resourcepacks\`, `options.txt`, скриншоты в `screenshots\`).
+- **Основной сервер (продакшн):** `nsk1.joinserver.xyz:25666` (Paper 26.2). Старый сервер `hi4.qwertyx.host:27696` и тестовый `x1.qwertyx.host:26923` больше не основные.
 
 ---
 

@@ -160,7 +160,7 @@ public class NpcAiModule implements Listener {
         return false;
     }
 
-    private NpcPersona detectEntityPersona(Villager v) {
+    NpcPersona detectEntityPersona(Villager v) {
         PersistentDataContainer pdc = v.getPersistentDataContainer();
         if (pdc.has(plugin.getKolbidjonNpcKey(), PersistentDataType.BYTE)) return NpcPersona.KOLBIDJON;
         if (pdc.has(priestNpcKey, PersistentDataType.BYTE)) return NpcPersona.PRIEST;
@@ -171,7 +171,7 @@ public class NpcAiModule implements Listener {
     }
 
     // Normal right-click for Priest shop & Advisor info, Shift+Right-Click for AI chat mode
-    @EventHandler(priority = EventPriority.LOW)
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onInteractAiNpc(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (!(event.getRightClicked() instanceof Villager v)) return;

@@ -55,7 +55,8 @@ public class StructureModule implements Listener {
 
     private static final Set<String> CARAVANSERAI_BIOMES = Set.of(
             "desert", "savanna", "savanna_plateau", "windswept_savanna",
-            "plains", "sunflower_plains", "meadow", "badlands", "wooded_badlands"
+            "plains", "sunflower_plains", "meadow", "badlands", "wooded_badlands",
+            "snowy_plains", "snowy_taiga", "grove", "snowy_slopes"
     );
     private static final Set<String> CHAPEL_BIOMES = Set.of(
             "plains", "sunflower_plains", "forest", "flower_forest",
@@ -78,8 +79,39 @@ public class StructureModule implements Listener {
             "desert", "windswept_hills"
     );
     private static final Set<String> OASIS_BIOMES = Set.of(
-            "desert", "savanna", "savanna_plateau", "badlands", "plains", "meadow"
+            "desert", "savanna", "savanna_plateau", "badlands", "plains", "meadow",
+            "snowy_plains", "snowy_taiga", "grove", "snowy_slopes"
     );
+
+    public static boolean isCaravanseraiBiome(String biomeKey) {
+        return biomeKey != null && CARAVANSERAI_BIOMES.contains(biomeKey.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean isOasisBiome(String biomeKey) {
+        return biomeKey != null && OASIS_BIOMES.contains(biomeKey.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean isSignatureBlock(String configKey, Material mat) {
+        if (configKey == null || mat == null || mat == Material.AIR || mat == Material.CAVE_AIR
+                || mat == Material.VOID_AIR || mat == Material.WATER) return false;
+        return switch (configKey) {
+            case "tents" -> mat == Material.SANDSTONE || mat == Material.SMOOTH_SANDSTONE
+                    || mat == Material.CHISELED_SANDSTONE || mat == Material.TERRACOTTA
+                    || mat == Material.ORANGE_TERRACOTTA || mat == Material.LECTERN;
+            case "shrines" -> mat == Material.POLISHED_BLACKSTONE_BRICKS || mat == Material.BLACKSTONE
+                    || mat == Material.CRYING_OBSIDIAN || mat == Material.CHISELED_POLISHED_BLACKSTONE
+                    || mat == Material.SOUL_LANTERN || mat == Material.LECTERN;
+            case "chapels" -> mat == Material.CALCITE || mat == Material.DEEPSLATE_BRICKS
+                    || mat == Material.STRIPPED_SPRUCE_LOG || mat == Material.GOLD_BLOCK || mat == Material.BELL;
+            case "observatories" -> mat == Material.AMETHYST_BLOCK || mat == Material.QUARTZ_BLOCK
+                    || mat == Material.SMOOTH_QUARTZ || mat == Material.BEACON || mat == Material.DEEPSLATE_TILES;
+            case "forges" -> mat == Material.ANVIL || mat == Material.BLAST_FURNACE
+                    || mat == Material.DEEPSLATE_BRICKS || mat == Material.COBBLED_DEEPSLATE || mat == Material.SMITHING_TABLE;
+            case "oases" -> mat == Material.MOSS_BLOCK || mat == Material.SANDSTONE
+                    || mat == Material.JUNGLE_LOG || mat == Material.AZALEA || mat == Material.FLOWERING_AZALEA;
+            default -> false;
+        };
+    }
 
     private static final Material[] SMITHING_TEMPLATES = {
             Material.WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE,
@@ -410,7 +442,7 @@ public class StructureModule implements Listener {
                     ok = buildForge(center, true);
                 }
                 default -> {
-                    player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge>");
+                    player.sendMessage("§eИспользование: §f/kolbidjon structure <caravanserai|chapel|shrine|oasis|observatory|forge|clean>");
                     return;
                 }
             }
@@ -423,6 +455,59 @@ public class StructureModule implements Listener {
         } else {
             player.sendMessage("§cНе удалось построить " + displayName + " §cв этой точке (проверь высоту мира).");
         }
+    }
+
+    /**
+     * Проверяет все сохранённые координаты структур в config.yml и удаляет призрачные записи,
+     * в которых нет характерных блоков самой постройки (например, пустой океан/лес от старого сида).
+     */
+    public void cleanGhostStructures(org.bukkit.command.CommandSender sender) {
+        int removedTents = pruneList("tents", tentLocations);
+        int removedChapels = pruneList("chapels", chapelLocations);
+        int removedShrines = pruneList("shrines", shrineLocations);
+        int removedOases = pruneList("oases", oasisLocations);
+        int removedObs = pruneList("observatories", observatoryLocations);
+        int removedForges = pruneList("forges", forgeLocations);
+        int totalRemoved = removedTents + removedChapels + removedShrines + removedOases + removedObs + removedForges;
+        int totalKept = tentLocations.size() + chapelLocations.size() + shrineLocations.size()
+                + oasisLocations.size() + observatoryLocations.size() + forgeLocations.size();
+        sender.sendMessage("§a[Структуры] §fОчистка завершена: удалено призрачных записей §c" + totalRemoved
+                + " §7(осталось реальных: §a" + totalKept + "§7)");
+        sender.sendMessage("§7Детали: Караван-сараи §e" + tentLocations.size() + " §8(-" + removedTents + ")§7, "
+                + "Руины §4" + shrineLocations.size() + " §8(-" + removedShrines + ")§7, "
+                + "Храмы §b" + chapelLocations.size() + " §8(-" + removedChapels + ")§7, "
+                + "Оазисы §a" + oasisLocations.size() + " §8(-" + removedOases + ")§7, "
+                + "Обсерватории §d" + observatoryLocations.size() + " §8(-" + removedObs + ")§7, "
+                + "Кузницы §6" + forgeLocations.size() + " §8(-" + removedForges + ")");
+    }
+
+    private int pruneList(String configKey, List<WorldPoint> list) {
+        int before = list.size();
+        list.removeIf(pt -> !hasSignatureBlocksInWorld(pt, configKey));
+        int removed = before - list.size();
+        if (removed > 0) {
+            saveLocations(configKey, list);
+        }
+        return removed;
+    }
+
+    private boolean hasSignatureBlocksInWorld(WorldPoint pt, String configKey) {
+        World w = Bukkit.getWorld(pt.world());
+        if (w == null) return false;
+        int cx = (int) Math.floor(pt.x()), cy = (int) Math.floor(pt.y()), cz = (int) Math.floor(pt.z());
+        int hits = 0;
+        for (int dx = -4; dx <= 4; dx += 2) {
+            for (int dz = -4; dz <= 4; dz += 2) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    Material m = w.getBlockAt(cx + dx, cy + dy, cz + dz).getType();
+                    if (isSignatureBlock(configKey, m)) {
+                        hits++;
+                        if (hits >= 3) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private int parseOasisVariant(String type, String extraArg) {

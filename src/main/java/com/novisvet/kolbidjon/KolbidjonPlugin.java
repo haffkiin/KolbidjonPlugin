@@ -147,12 +147,19 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private CityDistrictModule cityDistrictModule;
     private CityDiplomacyAndEventsModule cityDiplomacyModule;
     private CityMenuModule cityMenuModule;
+    private VillagerWorkModule villagerWorkModule;
+    private CityMerchantModule cityMerchantModule;
+    private CitySurveyorModule citySurveyorModule;
     private StructureModule structureModule;
     private MysteryModule mysteryModule;
     private NpcAiModule npcAiModule;
     private KolbidjonItemsModule itemsModule;
     private SmartMobAiModule smartMobAiModule;
     private BloodMoonModule bloodMoonModule;
+    private CraftingQolModule craftingQolModule;
+    private ServerTransferModule serverTransferModule;
+    private VanishModule vanishModule;
+    private NewYearModule newYearModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -163,11 +170,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public CityDistrictModule getCityDistrictModule() { return cityDistrictModule; }
     public CityDiplomacyAndEventsModule getCityDiplomacyModule() { return cityDiplomacyModule; }
     public CityMenuModule getCityMenuModule() { return cityMenuModule; }
+    public VillagerWorkModule getVillagerWorkModule() { return villagerWorkModule; }
+    public CityMerchantModule getCityMerchantModule() { return cityMerchantModule; }
+    public CitySurveyorModule getCitySurveyorModule() { return citySurveyorModule; }
     public StructureModule getStructureModule() { return structureModule; }
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
     public KolbidjonItemsModule getItemsModule() { return itemsModule; }
     public BloodMoonModule getBloodMoonModule() { return bloodMoonModule; }
+    public NewYearModule getNewYearModule() { return newYearModule; }
     public void applyItemVisuals(ItemStack item, String tag) {
         if (itemsModule != null) {
             itemsModule.applyVisuals(item, tag);
@@ -200,6 +211,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         return v.getPersistentDataContainer().has(kolbidjonNpcKey, PersistentDataType.BYTE) ||
                 (structureModule != null && structureModule.isApostate(v)) ||
                 (sultanateModule != null && sultanateModule.isCitizen(v)) ||
+                (cityMerchantModule != null && cityMerchantModule.isMerchant(v)) ||
                 (npcAiModule != null && npcAiModule.isAiSpecialNpc(v));
     }
     private final Map<UUID, Long> jinnActiveUntil = new HashMap<>();
@@ -423,6 +435,23 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("blood-moon.min-interval-days", 6);
         getConfig().addDefault("blood-moon.max-interval-days", 9);
         getConfig().addDefault("blood-moon.chance", 0.35);
+        getConfig().addDefault("newyear.enabled", true);
+        getConfig().addDefault("newyear.replace-starfall", true);
+        getConfig().addDefault("newyear.morning-chance", 0.55);
+        getConfig().addDefault("newyear.min-tree-distance", 12);
+        getConfig().addDefault("newyear.min-days-between-gifts", 1);
+        getConfig().addDefault("transfer.enabled", true);
+        getConfig().addDefault("transfer.limbo-host", "hi4.qwertyx.host");
+        getConfig().addDefault("transfer.limbo-port", 27696);
+        getConfig().addDefault("transfer.transfer-on-disable", true);
+        getConfig().addDefault("transfer.default-countdown-seconds", 60);
+        getConfig().addDefault("transfer.auto-restart.enabled", true);
+        getConfig().addDefault("transfer.auto-restart.times", List.of("05:00"));
+        getConfig().addDefault("transfer.auto-restart.time-zone", "Europe/Moscow");
+        getConfig().addDefault("transfer.auto-restart.countdown-seconds", 300);
+        getConfig().addDefault("transfer.crash-guard.enabled", true);
+        getConfig().addDefault("transfer.crash-guard.low-tps-threshold", 4.0);
+        getConfig().addDefault("transfer.crash-guard.low-tps-checks", 6);
         getConfig().options().copyDefaults(true);
         saveConfig();
     }
@@ -457,6 +486,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cityDistrictModule = new CityDistrictModule(this, sultanateModule);
         cityDiplomacyModule = new CityDiplomacyAndEventsModule(this, sultanateModule, cityDistrictModule);
         cityMenuModule = new CityMenuModule(this, sultanateModule, cityDistrictModule, cityDiplomacyModule);
+        villagerWorkModule = new VillagerWorkModule(this, sultanateModule);
+        cityMerchantModule = new CityMerchantModule(this, sultanateModule, cityDiplomacyModule);
+        citySurveyorModule = new CitySurveyorModule(this, sultanateModule, cityDistrictModule, cityDiplomacyModule, cityMenuModule);
         sultanateModule.setExtensions(cityDistrictModule, cityDiplomacyModule);
         sultanateModule.setMenuModule(cityMenuModule);
         structureModule = new StructureModule(this);
@@ -464,7 +496,22 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         npcAiModule = new NpcAiModule(this);
         smartMobAiModule = new SmartMobAiModule(this);
         bloodMoonModule = new BloodMoonModule(this);
+        craftingQolModule = new CraftingQolModule(this);
+        serverTransferModule = new ServerTransferModule(this);
+        vanishModule = new VanishModule(this);
+        newYearModule = new NewYearModule(this);
         itemsModule.registerRecipes();
+        craftingQolModule.registerRecipes();
+        serverTransferModule.startTasks();
+        Bukkit.getPluginManager().registerEvents(serverTransferModule, this);
+        Bukkit.getPluginManager().registerEvents(vanishModule, this);
+        vanishModule.startTasks();
+        Bukkit.getPluginManager().registerEvents(newYearModule, this);
+        newYearModule.startTasks();
+        if (getCommand("newyear") != null) {
+            getCommand("newyear").setExecutor(newYearModule);
+            getCommand("newyear").setTabCompleter(newYearModule);
+        }
         new WinterSnow(this).start();
 
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -479,14 +526,20 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getPluginManager().registerEvents(cityDistrictModule, this);
         Bukkit.getPluginManager().registerEvents(cityDiplomacyModule, this);
         Bukkit.getPluginManager().registerEvents(cityMenuModule, this);
+        Bukkit.getPluginManager().registerEvents(villagerWorkModule, this);
+        Bukkit.getPluginManager().registerEvents(cityMerchantModule, this);
+        Bukkit.getPluginManager().registerEvents(citySurveyorModule, this);
         Bukkit.getPluginManager().registerEvents(structureModule, this);
         Bukkit.getPluginManager().registerEvents(mysteryModule, this);
         Bukkit.getPluginManager().registerEvents(npcAiModule, this);
 
         cityDistrictModule.startTasks();
         cityDiplomacyModule.startTasks();
+        villagerWorkModule.start();
+        cityMerchantModule.start();
+        citySurveyorModule.start();
 
-        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries")) {
+        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries", "vanish", "limbo")) {
             if (getCommand(cmd) != null) {
                 getCommand(cmd).setExecutor(this);
             }
@@ -628,8 +681,26 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (cityDiplomacyModule != null) {
             cityDiplomacyModule.stopTasks();
         }
+        if (villagerWorkModule != null) {
+            villagerWorkModule.stop();
+        }
+        if (cityMerchantModule != null) {
+            cityMerchantModule.stop();
+        }
+        if (citySurveyorModule != null) {
+            citySurveyorModule.stop();
+        }
         if (smartMobAiModule != null) {
             smartMobAiModule.stopTasks();
+        }
+        if (serverTransferModule != null) {
+            serverTransferModule.handleOnDisable();
+        }
+        if (vanishModule != null) {
+            vanishModule.stopTasks();
+        }
+        if (newYearModule != null) {
+            newYearModule.saveData();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
@@ -1409,6 +1480,19 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("vanish")) {
+            return vanishModule != null && vanishModule.handleCommand(sender, args);
+        }
+        if (command.getName().equalsIgnoreCase("limbo")) {
+            String[] forwarded = new String[args.length + 1];
+            forwarded[0] = "limbo";
+            System.arraycopy(args, 0, forwarded, 1, args.length);
+            return serverTransferModule != null && serverTransferModule.handleLimboCommand(sender, forwarded);
+        }
+        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0
+                && (args[0].equalsIgnoreCase("limbo") || args[0].equalsIgnoreCase("лимбо"))) {
+            return serverTransferModule != null && serverTransferModule.handleLimboCommand(sender, args);
+        }
         if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && sender.hasPermission("kolbidjon.admin")) {
             String sub = args[0].toLowerCase();
             if (sub.equals("aitest")) {
@@ -1419,6 +1503,19 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 reloadConfig();
                 registerConfigDefaults();
                 sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");
+                return true;
+            }
+            if (sub.equals("restart") || sub.equals("рестарт")) {
+                return serverTransferModule != null && serverTransferModule.handleRestartCommand(sender, args);
+            }
+            if (sub.equals("limbo") || sub.equals("лимбо")) {
+                return serverTransferModule != null && serverTransferModule.handleLimboCommand(sender, args);
+            }
+            if ((sub.equals("structure") || sub.equals("структура")) && args.length >= 2
+                    && (args[1].equalsIgnoreCase("clean") || args[1].equalsIgnoreCase("очистить"))) {
+                if (structureModule != null) {
+                    structureModule.cleanGhostStructures(sender);
+                }
                 return true;
             }
             if (sub.equals("items") || sub.equals("предметы")) {
@@ -3418,12 +3515,19 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             case "kolbidjon" -> {
                 if (!admin) yield List.of();
                 if (args.length == 1) {
-                    yield List.of("structure", "locate", "mobai", "bloodmoon", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
+                    yield List.of("restart", "limbo", "structure", "locate", "mobai", "bloodmoon", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
                 }
                 String sub = args[0].toLowerCase(java.util.Locale.ROOT);
                 if (args.length == 2) {
                     yield switch (sub) {
-                        case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge");
+                        case "restart", "рестарт" -> List.of("now", "30", "60", "5m", "cancel", "status");
+                        case "limbo", "лимбо" -> {
+                            List<String> opts = new ArrayList<>();
+                            opts.add("all");
+                            opts.addAll(onlinePlayerNames());
+                            yield opts;
+                        }
+                        case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "clean");
                         case "locate", "найти" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "all");
                         case "mobai", "ии" -> List.of("on", "off", "status");
                         case "bloodmoon", "луна" -> List.of("start", "stop", "status");
@@ -3441,6 +3545,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                     if (sub.equals("locate") || sub.equals("найти")) yield List.of("tp");
                     if (sub.equals("item") || sub.equals("предмет")) yield onlinePlayerNames();
                 }
+                yield List.of();
+            }
+            case "vanish" -> {
+                if (!admin) yield List.of();
+                if (args.length == 1) yield List.of("silent", "pickup", "list");
                 yield List.of();
             }
             case "halal" -> {
@@ -3491,6 +3600,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private List<String> onlinePlayerNames() {
         List<String> names = new ArrayList<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
+            if (vanishModule != null && vanishModule.isVanished(p)) continue;
             names.add(p.getName());
         }
         return names;
