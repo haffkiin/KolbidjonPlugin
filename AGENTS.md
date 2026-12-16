@@ -8,7 +8,13 @@
 
 > **ЗАЧЕМ ЭТИ ФАЙЛЫ:** Любой новый агент (или новая сессия после `/compact`) должен за 30 секунд полностью понять состояние проекта без повторных объяснений от пользователя.
 
-- **В начале каждой задачи:** сначала прочитай `AGENTS.md`, сводный `PROGRESS.md`, нужный модульный файл прогресса (`progress/cities.md`, `progress/economy.md`, `progress/items-and-newyear.md`, `progress/world-and-climate.md`, `progress/infra-and-admin.md` — или `PROGRESS.md` нужного плагина), `PLAN.md` и нужный раздел `SPEC.md`.
+- **В начале каждой задачи:** сначала прочитай `AGENTS.md`, сводный `PROGRESS.md`, нужный модульный файл прогресса из таблицы ниже, `PLAN.md` и нужный раздел `SPEC.md`:
+  - `progress/cities.md` — Города 3.0, районы, дипломатия, Карта межевания.
+  - `progress/economy.md` — Рабочие смены 13 профессий, Настоящий Фермер, Скупщик, кровати/поводок.
+  - `progress/items-and-newyear.md` — 36 предметов 16×16, Ресурспак v12, Новый год (`/ny`), QoL-крафты.
+  - `progress/world-and-climate.md` — Структуры, климат, религии, тайны, ИИ (также см. профильные заметки в `docs/`: `balance.md`, `caravanserai.md`, `lore.md`, `new-year-roadmap.md`, `npc-landmarks.md`, `system-audit.md`, `winter-snow.md`).
+  - `progress/infra-and-admin.md` — 3-мин рестарт + `/rvote`, Лимбо-мост, Ваниш, `ActionBarManager`.
+  - Соседние плагины воркспейса: `..\WinterWorldPlugin\PROGRESS.md`, `..\KolbidjonBeesPlugin\PROGRESS.md`, `..\KolbidjonLimboPlugin\PROGRESS.md`.
 - **После каждой завершённой задачи (ОБЯЗАТЕЛЬНО):**
   - Обнови соответствующий файл в `progress/<категория>.md` (или `<Плагин>/PROGRESS.md`) **и** краткую сводку в `KolbidjonPlugin/PROGRESS.md` (что сделано, какие тесты пройдены, статус деплоя).
   - Обнови `PLAN.md` (отметь выполненные пункты `[x]` и добавь новые, если появились).
