@@ -117,6 +117,11 @@ commands:
     usage: /newyear [tree|gift <ник>|status|spawn|items|toggle]
     aliases: [ny, нг, новыйгод, ёлка, елка]
 
+  rvote:
+    description: Голосование игроков за перенос (+5 мин) или отмену рестарта
+    usage: /rvote <delay|cancel>
+    aliases: [restartvote, перенести, отменарестарта]
+
 permissions:
   kolbidjon.vanish:
     description: Использование стелс-ваниша

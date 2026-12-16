@@ -539,7 +539,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cityMerchantModule.start();
         citySurveyorModule.start();
 
-        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries", "vanish", "limbo")) {
+        for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries", "vanish", "limbo", "rvote")) {
             if (getCommand(cmd) != null) {
                 getCommand(cmd).setExecutor(this);
             }
@@ -1492,6 +1492,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0
                 && (args[0].equalsIgnoreCase("limbo") || args[0].equalsIgnoreCase("лимбо"))) {
             return serverTransferModule != null && serverTransferModule.handleLimboCommand(sender, args);
+        }
+        if (command.getName().equalsIgnoreCase("rvote")) {
+            return serverTransferModule != null && serverTransferModule.handleVoteCommand(sender, args);
+        }
+        if (command.getName().equalsIgnoreCase("kolbidjon") && args.length >= 2
+                && (args[0].equalsIgnoreCase("restart") || args[0].equalsIgnoreCase("рестарт"))
+                && (args[1].equalsIgnoreCase("vote") || args[1].equalsIgnoreCase("голос"))) {
+            String[] voteArgs = args.length >= 3 ? new String[]{args[2]} : new String[0];
+            return serverTransferModule != null && serverTransferModule.handleVoteCommand(sender, voteArgs);
         }
         if (command.getName().equalsIgnoreCase("kolbidjon") && args.length > 0 && sender.hasPermission("kolbidjon.admin")) {
             String sub = args[0].toLowerCase();

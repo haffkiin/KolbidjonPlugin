@@ -93,6 +93,21 @@ public class ServerTransferCheck {
         String longEncoded = ServerTransferModule.encodeCrossChatHost("kolbidjon-hb-2026", "haffkiin", "А".repeat(300));
         assertTrue(longEncoded.length() <= 255, "long Cyrillic message safely truncated <= 255 chars");
 
+        // 9. Restart voting (delay / cancel) and 3-minute online default
+        assertEquals(180, ServerTransferModule.DEFAULT_ONLINE_RESTART_SECONDS, "default online restart is 3 minutes (180s)");
+        assertEquals(ServerTransferModule.RestartVoteChoice.DELAY, ServerTransferModule.parseVoteChoice("delay"), "parse delay");
+        assertEquals(ServerTransferModule.RestartVoteChoice.DELAY, ServerTransferModule.parseVoteChoice("перенести"), "parse перенести");
+        assertEquals(ServerTransferModule.RestartVoteChoice.CANCEL, ServerTransferModule.parseVoteChoice("cancel"), "parse cancel");
+        assertEquals(ServerTransferModule.RestartVoteChoice.CANCEL, ServerTransferModule.parseVoteChoice("отмена"), "parse отмена");
+        assertEquals(null, ServerTransferModule.parseVoteChoice("unknown"), "unknown vote -> null");
+
+        assertEquals(1, ServerTransferModule.requiredRestartVotes(1), "1 online -> 1 vote");
+        assertEquals(2, ServerTransferModule.requiredRestartVotes(2), "2 online -> 2 votes");
+        assertEquals(2, ServerTransferModule.requiredRestartVotes(3), "3 online -> 2 votes");
+        assertEquals(3, ServerTransferModule.requiredRestartVotes(4), "4 online -> 3 votes");
+        assertTrue(ServerTransferModule.hasVotePassed(2, 3), "2/3 passes");
+        assertTrue(!ServerTransferModule.hasVotePassed(1, 3), "1/3 does not pass");
+
         System.out.println("ServerTransferCheck: OK");
     }
 }

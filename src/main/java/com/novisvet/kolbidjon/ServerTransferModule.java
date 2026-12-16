@@ -1,6 +1,11 @@
 package com.novisvet.kolbidjon;
 
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.World;
@@ -27,8 +32,11 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +46,15 @@ import java.util.concurrent.TimeUnit;
  * ежедневным авторестартом по расписанию, защитой от падения TPS и межсерверным чатом (nsk1 <-> hi4).
  */
 public class ServerTransferModule implements Listener {
+
+    public enum RestartVoteChoice {
+        DELAY,
+        CANCEL
+    }
+
+    public static final int DEFAULT_ONLINE_RESTART_SECONDS = 180;
+    public static final int VOTE_DELAY_SECONDS = 300;
+    public static final int MAX_VOTE_DELAYS = 3;
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("dd.MM HH:mm");
@@ -59,6 +76,8 @@ public class ServerTransferModule implements Listener {
     private volatile boolean shuttingDown = false;
     private int consecutiveLowTps = 0;
     private ZonedDateTime lastTriggeredSlot = null;
+    private final Map<UUID, RestartVoteChoice> restartVotes = new HashMap<>();
+    private int voteDelaysUsed = 0;
 
     public ServerTransferModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
@@ -111,6 +130,24 @@ public class ServerTransferModule implements Listener {
 
     public static boolean isValidLimboTarget(String host, int port) {
         return host != null && !host.isBlank() && port >= 1 && port <= 65535;
+    }
+
+    public static RestartVoteChoice parseVoteChoice(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case "delay", "перенести", "позже", "сдвинуть", "+5", "5m", "5м" -> RestartVoteChoice.DELAY;
+            case "cancel", "отмена", "отменить", "нет", "stop" -> RestartVoteChoice.CANCEL;
+            default -> null;
+        };
+    }
+
+    public static int requiredRestartVotes(int onlineCount) {
+        if (onlineCount <= 1) return 1;
+        return (onlineCount / 2) + 1;
+    }
+
+    public static boolean hasVotePassed(int votes, int onlineCount) {
+        return votes >= requiredRestartVotes(onlineCount);
     }
 
     public static ZonedDateTime nextScheduledRestart(List<String> times, ZoneId zone, ZonedDateTime now) {
@@ -421,12 +458,12 @@ public class ServerTransferModule implements Listener {
             }
         }
 
-        int defaultSecs = plugin.getConfig().getInt("transfer.default-countdown-seconds", 60);
+        int defaultSecs = plugin.getConfig().getInt("transfer.default-countdown-seconds", DEFAULT_ONLINE_RESTART_SECONDS);
         int online = Bukkit.getOnlinePlayers().size();
         String timeArg = args.length >= 2 ? args[1] : null;
         int seconds = parseRestartSeconds(timeArg, defaultSecs, online);
         if (seconds < 0) {
-            sender.sendMessage("§cИспользование: §f/kolbidjon restart [секунды|5m|now|cancel|status]");
+            sender.sendMessage("§cИспользование: §f/kolbidjon restart [секунды|3m|now|cancel|status]");
             return true;
         }
         String reason = "Обновление / перезапуск сервера";
@@ -440,6 +477,90 @@ public class ServerTransferModule implements Listener {
         }
         startRestartCountdown(seconds, reason, sender);
         return true;
+    }
+
+    public boolean handleVoteCommand(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cГолосовать могут только игроки в игре.");
+            return true;
+        }
+        if (!restartInProgress) {
+            player.sendMessage("§e[Голосование] §fСейчас нет активного перезапуска сервера.");
+            return true;
+        }
+        String rawChoice = args.length > 0 ? args[0] : null;
+        RestartVoteChoice choice = parseVoteChoice(rawChoice);
+        if (choice == null) {
+            player.sendMessage("§e[Голосование] §fИспользование: §b/rvote delay §7(перенести +5 мин) §fили §c/rvote cancel §7(отменить рестарт)");
+            return true;
+        }
+        if (choice == RestartVoteChoice.DELAY && voteDelaysUsed >= MAX_VOTE_DELAYS) {
+            player.sendMessage("§c[Голосование] §fДостигнут лимит переносов рестарта (§e" + MAX_VOTE_DELAYS + "/" + MAX_VOTE_DELAYS + "§c). Можно проголосовать за §f/rvote cancel§c.");
+            return true;
+        }
+
+        RestartVoteChoice prev = restartVotes.put(player.getUniqueId(), choice);
+        // Clean offline voters
+        restartVotes.keySet().removeIf(uid -> Bukkit.getPlayer(uid) == null);
+
+        int online = Math.max(1, Bukkit.getOnlinePlayers().size());
+        int needed = requiredRestartVotes(online);
+        int delayVotes = 0;
+        int cancelVotes = 0;
+        for (RestartVoteChoice v : restartVotes.values()) {
+            if (v == RestartVoteChoice.DELAY) delayVotes++;
+            else if (v == RestartVoteChoice.CANCEL) cancelVotes++;
+        }
+
+        if (prev == choice) {
+            int cur = choice == RestartVoteChoice.DELAY ? delayVotes : cancelVotes;
+            player.sendMessage("§7[Голосование] Вы уже проголосовали (§e" + cur + "/" + needed + "§7).");
+            return true;
+        }
+
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+        if (choice == RestartVoteChoice.DELAY) {
+            Bukkit.broadcastMessage("§e[Голосование] §f" + player.getName() + " проголосовал за §bперенос рестарта (+5 мин) §7(" + delayVotes + "/" + needed + ")");
+            if (hasVotePassed(delayVotes, online)) {
+                voteDelaysUsed++;
+                restartVotes.clear();
+                remainingSeconds += VOTE_DELAY_SECONDS;
+                totalSeconds = Math.max(totalSeconds, remainingSeconds);
+                if (restartBar != null) {
+                    restartBar.setColor(BarColor.YELLOW);
+                    restartBar.setTitle("§6⚡ Перезапуск через §f" + formatCountdown(remainingSeconds) + " §7— перенесён игроками");
+                    restartBar.setProgress(1.0);
+                }
+                Bukkit.broadcastMessage("§a✔ [Голосование] §fРестарт перенесён на §b+5 мин §fпо решению игроков! Осталось: §e" + formatCountdown(remainingSeconds) + "§f.");
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.2f);
+                }
+            }
+        } else {
+            Bukkit.broadcastMessage("§e[Голосование] §f" + player.getName() + " проголосовал за §cотмену рестарта §7(" + cancelVotes + "/" + needed + ")");
+            if (hasVotePassed(cancelVotes, online)) {
+                cancelCountdownInternal();
+                Bukkit.broadcastMessage("§a✔ [Голосование] §fПерезапуск сервера §aотменён §fпо решению игроков!");
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.15f);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void broadcastVotePrompt() {
+        Component msg = Component.text("  Голосование: ", NamedTextColor.GRAY)
+                .append(Component.text("[⏳ Перенести +5 мин]", NamedTextColor.AQUA, TextDecoration.BOLD)
+                        .clickEvent(ClickEvent.runCommand("/rvote delay"))
+                        .hoverEvent(HoverEvent.showText(Component.text("Нажмите, чтобы проголосовать за перенос рестарта на +5 минут", NamedTextColor.AQUA))))
+                .append(Component.text("  ", NamedTextColor.GRAY))
+                .append(Component.text("[✖ Отменить рестарт]", NamedTextColor.RED, TextDecoration.BOLD)
+                        .clickEvent(ClickEvent.runCommand("/rvote cancel"))
+                        .hoverEvent(HoverEvent.showText(Component.text("Нажмите, чтобы проголосовать за отмену рестарта", NamedTextColor.RED))));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.sendMessage(msg);
+        }
     }
 
     public boolean handleLimboCommand(CommandSender sender, String[] args) {
@@ -553,6 +674,9 @@ public class ServerTransferModule implements Listener {
         if (initial || secs >= 30) {
             Bukkit.broadcastMessage("§6§l⚡ [Рестарт] §e" + restartReason + " через §f" + timeStr
                     + "§e. §7Вас не кикнет — автоматически перекинет в паркур-лобби!");
+            if (initial || secs == 180 || secs == 120 || secs == 60 || secs == 30) {
+                broadcastVotePrompt();
+            }
         } else {
             Bukkit.broadcastMessage("§c⚡ Переброс в паркур-лобби через §f" + timeStr + "§c...");
         }
@@ -618,6 +742,8 @@ public class ServerTransferModule implements Listener {
     private void cancelCountdownInternal() {
         restartInProgress = false;
         remainingSeconds = 0;
+        restartVotes.clear();
+        voteDelaysUsed = 0;
         if (countdownTask != null) {
             countdownTask.cancel();
             countdownTask = null;

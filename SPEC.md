@@ -1,70 +1,70 @@
 # SPEC.md — Спецификация KolbidjonPlugin (v4.0.0)
 
-Плагин для выживания на сервере **Paper 26.2** (`Java 21`) с акцентом на уникальные города-государства, исследование мира, кастомные ванильные 16×16 предметы, мягкую систему религий и улучшенный ИИ мобов.
+Плагин для выживания на сервере **Paper 26.2** (`Java 21`) с акцентом на уникальные города-государства, живую экономику жителей, новогодние и сезонные события, кастомные ванильные 16×16 предметы, мягкую систему религий, климат и бесшовный Лимбо.
 
 ---
 
-## 1. Города и государства (Cities 3.0)
-Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`.
+## 1. Города и государства (Cities 3.0 + Карта межевания)
+Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`.
 
-- **Основная команда:** `/city` (алиасы: `/город`, `/города`, `/держава`) + обратная совместимость `/sultan` (`/султанат`, `/султан`).
-- **Интерактивное GUI-меню (`/city`):** 6 экранов (`NO_CITY`, `CREATE_TYPE`, `MAIN`, `DISTRICTS`, `CITIES`, `STYLE`) на базе `InventoryHolder`.
-- **6 типов государств:**
-  1. **Султанат** (`sultanate`, `§6`): +15% к доходу казны, −25% на район «Базар».
-  2. **Королевство** (`kingdom`, `§b`): +25% награда за городские заказы, −25% на район «Ферма».
-  3. **Республика** (`republic`, `§a`): +10% к счастью города, +2 к лимиту жителей.
-  4. **Вольный город** (`free_city`, `§e`): −20% цена найма жителей, бесплатные визиты в любые города.
-  5. **Цитадель** (`citadel`, `§9`): +1 к лимиту стражей-големов, −25% на район «Крепость», урон стражи `6.0` (вместо `4.5`).
-  6. **Империя** (`empire`, `§5`): −15% цена покупки чанков, +1 к лимиту данников-деревень.
-- **Кастомизация:** `/city type`, `/city title`, `/city color`, `/city motto`, `/city rename`. Старые города мигрируют с `type: SULTANATE` и `free_type_change: true`.
-- **Территория и экономика:** 3×3 стартовых чанка (приват блоков, сундуков, жителей), покупка примыкающих чанков (`24 + 8 × доп.`), 6 специализаций районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), счастье `0..100%`, уровни `1..5`, 10 профессий жителей, казна и пассивный доход раз в 15 минут, заказы, союзы (+15% дохода, без PvP на союзной земле, бесплатные визиты).
+- **Основная команда:** `/city` (алиасы: `/город`, `/города`, `/держава`) + обратная совместимость `/sultan`.
+- **Интерактивное GUI-меню (`/city`):** 7 экранов (`NO_CITY`, `CREATE_TYPE`, `MAIN`, `DISTRICTS`, `CITIES`, `STYLE`, `DIPLOMACY`) на базе `InventoryHolder`.
+- **Телепорты отключены:** `/city home` и `/city visit` не телепортируют, а выводят координаты `X, Y, Z` и расстояние до города.
+- **6 типов государств:** Султанат (`§6`), Королевство (`§b`), Республика (`§a`), Вольный город (`§e`), Цитадель (`§9`), Империя (`§5`).
+- **Карта межевания (`CitySurveyorModule`):** крафт `Бумага + Компас` или `/city surveyor` — живая 2D-карта `15×15` чанков прямо в руке, 3D-подсветка текущего чанка и периметра городов рядом, интерактивная GUI-карта `9×5` (`/city map`) с покупкой чанков в 1 клик.
+- **Территория, районы и перки:** стартовые `3×3` чанка, покупка примыкающих (`24 + 8 × доп.`), 6 районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), перки уровней 1–5, защита городов (+ буфер 1 чанка и `blockLight >= 8`) от спавна монстров, цветные теги в Tab/чате, `BossBar` на набеги, ночной комендантский час для жителей и Магистра Тарика.
 
 ---
 
-## 2. Кастомные предметы и ресурспак (v3)
-Модуль: `KolbidjonItemsModule.java` + ресурспак `KolbidjonResourcePack` v3 (GitHub Release `v3`).
+## 2. Живая экономика: Рабочие смены и Городской Скупщик
+Модули: `VillagerWorkModule.java`, `CityMerchantModule.java`.
 
-- **30 кастомных предметов** со строгими 16×16 ванильными текстурами (`setItemModel`, `ItemRarity`, 7 крафтов в книге рецептов, авто-апгрейд старых предметов, выдача `/kolbidjon item all`).
-- **3 носимых комплекта** (64×32 `equipment` модели 1.21.4+/26.2) и 3D-тюбетейка.
-- **Настраиваемые кулдауны:** все 15 кулдаунов в `config.yml` (`cooldowns.items.*`, напр. `ancient_compass: 1`), перезагружаются без рестарта через `/kolbidjon reload`.
-
----
-
-## 3. Постройки мира (Structures 2.1)
-Модули: `StructureModule.java`, `ChapelLayout.java`, `CaravanseraiLayout.java`, `ShrineLayout.java`, `OasisTemplate.java`.
-
-- **6 типов структур** в обычных биомах: Караван-сарай, Кальцитовый Храм (13×17), Святилище, 4 варианта Оазиса, Обсерватория, Кузница (11×13).
-- Сбалансированный 2-уровневый лут и дистанции генерации в `config.yml` (`structures.*`).
-- Команды `/kolbidjon structure <тип>` и `/kolbidjon locate <тип|all> [tp]` с полным Tab-дополнением.
-- Блоки построек свободно разрушаемы без штрафов.
+- **Без «денег из воздуха»:** `cities.passive-income-enabled: false` по умолчанию.
+- **Рабочие смены 13 профессий (`VillagerWorkModule`):**
+  - Привязка личного станка (`1 станок = 1 житель`): `ПКМ` станком по жителю → `ПКМ` по станку (профессия синхронизируется и может свободно меняться).
+  - Привязка рабочего сундука/бочки: `ПКМ` сундуком/бочкой по жителю → `ПКМ` по складу (у Рыбака `Shift + ПКМ бочкой` — склад).
+  - Уровни мастерской 1–3 (крыша + 4–9 / 10+ блоков интерьера): ускоряют цикл `42с → 34с → 26с` и открывают редкий лут.
+  - Индивидуальный радиус помещения: `ПКМ палкой` по жителю переключает радиус (`4..24` бл., сброс `Shift + ПКМ палкой`).
+  - **Настоящий Фермер:** `ПКМ мотыгой` по Фермеру → 1-й угол → 2-й угол (до `32×32` бл.) задаёт границы поля; сам собирает и пересаживает грядки (`Пшеница, Морковь, Картофель, Свёкла`), берёт **Костную муку** из сундука для удобрения и складывает урожай в сундук.
+  - Осмотр: `Shift + ПКМ` пустой рукой (Рабочая карточка + подсветка границ).
+- **Городской Скупщик (`/city merchant`, `CityMerchantModule`):** неуязвимый NPC, GUI на 9 категорий товаров, продажа в казну или себе, динамическое падение курса до `25%` при переизбытке (восстановление раз в 20 мин), бонусы специализации (`+20%`), союза (`+10%`) и пошлина гостя (`10%`).
 
 ---
 
-## 4. Религии, климат, тайны и зима
-Модули: `ReligionModule.java`, `ClimateArmorModule.java`, `MysteryModule.java`, `WinterSnow.java`, `NpcAiModule.java`.
+## 3. Кастомные предметы, Ресурспак v12, Новый год и QoL-крафты
+Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `CraftingQolModule.java` + `KolbidjonResourcePack` **v12**.
 
-- **4 пути:** Ислам, Христианство, Буддизм, Светский путь. Мягкие правила без молний и урона; уведомления Рамадана/Ифтара/Азана приходят только игрокам с верой `ISLAM`.
-- **Климат и вес брони:** учёт жары, холода, высоты, крыши и тюбетейки.
-- **Тайны и Звездопад:** `/guide`, `/discoveries`, ночные звёздные падения.
-- **Сезонный снег и Новогоднее Чудо (`NewYearModule.java`):** `/winter`, `/ny` (`/newyear`, `/ёлка`). Заменяет ночной Звёздный Знак утренними подарками Деда Мороза под построенными игроками ёлками (строгий анти-абуз: ручная хвоя `persistent=true`, фонари, украшения, верхушка, 1 ёлка на игрока, сундук с печенькой и молоком рядом, 3 уровня красоты, справедливая ротация, 5 кастомных предметов, Тайный Санта `/ny gift <ник>`).
-
----
-
-## 5. Умный ИИ мобов (SmartMobAiModule)
-Модуль: `SmartMobAiModule.java`.
-
-- **Мгновенное переключение:** `/kolbidjon mobai on|off|status` и секция `smart-mobs.*` в `config.yml`.
-- **Механики:** зов стаи и рывок у зомби, отскок и замедляющая стрела у скелетов, временная паутина у пауков, 5% шанс элитного ночного моба.
-- **Запрещено:** выламывание деревянных дверей и любые усиления криперов.
+- **36 кастомных предметов** (`16×16` текстуры, POSIX ZIP, 4 носимых 3D-комплекта `64×32`: Тёплый тулуп, Тюбетейка, Плавки, Новогодний колпак) + 20 текстур пчеловодства (`KolbidjonBeesPlugin`).
+- **Новогоднее чудо (`NewYearModule`, `/ny`, `/ёлка`):** вместо ночных падений Звёздного Знака каждое утро (`0..2000`) Дед Мороз приносит подарок-шалкер под построенную игроком ёлку (строгий анти-абуз, 3 уровня красоты, сундук с Печенькой и Молоком, справедливая ротация, Тайный Санта `/ny gift <ник>`, 5 новогодних предметов).
+- **QoL-крафты (`CraftingQolModule`):** 8 брёвен → 4 сундука, 2 бревна → 16 палок, Камнерез для всех 12 пород дерева, стакание `HONEY_BOTTLE` до 64.
+- **Кулдауны:** все 15 кулдаунов настраиваются в `config.yml` (`cooldowns.items.*`) и перезагружаются через `/kolbidjon reload`.
 
 ---
 
-## 6. Карта исходников (32 класса) и тестов (24 проверки)
+## 4. Постройки мира, Климат, Религии, Тайны и ИИ
+Модули: `StructureModule.java`, `CaravanseraiLayout.java`, `CaravanseraiTrail.java`, `ChapelLayout.java`, `ShrineLayout.java`, `OasisTemplate.java`, `ClimateArmorModule.java`, `BloodMoonModule.java`, `ReligionModule.java`, `PathBalance.java`, `PathAid.java`, `ChapelTemptation.java`, `MysteryModule.java`, `DiscoveryJournal.java`, `RoadChronicle.java`, `NpcAiModule.java`, `NpcDialogueText.java`, `NpcDialogueTransport.java`, `SmartMobAiModule.java`, `WinterSnow.java`, `WinterCalendar.java`.
 
-- **Ядро и UX:** `KolbidjonPlugin.java`, `ActionBarManager.java` (`Wave12UxAndFixesCheck.java`), `WorldPoint.java` (`WorldPointCheck.java`), `Wave3PolishCheck.java`, `Wave4GameplayCheck.java`, `BloodMoonModule.java` (`ClimateLanternAndBloodMoonCheck.java`), `ArmorWeightHudCheck.java`, `CraftingQolModule.java` (`CraftingQolCheck.java`), `ServerTransferModule.java` (`ServerTransferCheck.java`)
-- **Города (Cities 3.0):** `CityGovernance.java` (`CityGovernanceCheck.java`), `CityMenuModule.java`, `CitySurveyorModule.java` (`CitySurveyorCheck.java`), `SultanateModule.java`, `CityDistrictModule.java` (`CityDistrictCheck.java`), `CityDiplomacyAndEventsModule.java` (`CityDiplomacyCheck.java`), `CouncilLayout.java` (`CouncilLayoutLoreCheck.java`)
-- **Предметы и ресурспак:** `KolbidjonItemsModule.java` (`KolbidjonItemsCheck.java`)
-- **Религии и баланс путей:** `ReligionModule.java`, `PathBalance.java` (`PathBalanceCheck.java`), `PathAid.java`, `ChapelTemptation.java` (`ChapelTemptationCheck.java`)
-- **Постройки мира:** `StructureModule.java` (`LandmarkCheck.java`), `CaravanseraiLayout.java`, `CaravanseraiTrail.java` (`CaravanseraiCheck.java`), `ChapelLayout.java`, `ShrineLayout.java` (`ShrineLayoutLoreCheck.java`), `OasisTemplate.java`
-- **ИИ NPC и ИИ мобов:** `NpcAiModule.java`, `NpcDialogueText.java`, `NpcDialogueTransport.java` (`NpcDialogueCheck.java`), `SmartMobAiModule.java` (`SmartMobAiCheck.java`)
-- **Тайны, климат, зима:** `MysteryModule.java`, `DiscoveryJournal.java` (`DiscoveryJournalCheck.java`), `RoadChronicle.java` (`RoadChronicleCheck.java`), `ClimateArmorModule.java`, `WinterSnow.java`, `WinterCalendar.java` (`WinterCalendarCheck.java`)
+- **6 структур мира:** Караван-сарай, Кальцитовый Храм, Святилище, 4 Оазиса, Обсерватория (Звёздный алтарь), Кузница (Закалка); совместимы с зимними биомами, `/kolbidjon structure <тип|clean>`, `/kolbidjon locate`.
+- **Климат и HUD (`ClimateArmorModule`, `BloodMoonModule`):** 10 мини-наковален веса брони + центральный `9×9` HUD-термометр, `climate.water-drag: false`, холод под крышей ≤ 40%, Кровавая Луна (`/kolbidjon bloodmoon`).
+- **4 пути веры (`ReligionModule`):** Ислам, Христианство, Буддизм, Светский путь — мягкие правила, уведомления Ислама только для `ISLAM`.
+- **Хаб `/guide` и ИИ:** интерактивный Хаб `/guide`, диалоги с NPC (`NpcAiModule`), `SmartMobAiModule` (выключен по умолчанию, `/kolbidjon mobai on|off`, без ломания дверей и криперов).
+
+---
+
+## 5. Инфраструктура: Безопасный рестарт, `/rvote`, Лимбо и Ваниш
+Модули: `ServerTransferModule.java`, `VanishModule.java`, `ActionBarManager.java`.
+
+- **Безопасный рестарт и голосование (`ServerTransferModule`):** `/kolbidjon restart [3m|now|cancel|status]`, `/limbo` (для всех), **голосование игроков `/rvote <delay|cancel>`** с кликабельными кнопками в чате (перенос +5 мин до 3 раз или отмена по простому большинству), бесшовный переброс на `hi4`, авторестарт 05:00 МСК с защитой слота, CrashGuard, межсерверный чат `nsk1 ↔ hi4`.
+- **100% стелс-ваниш (`VanishModule`):** `/vanish` (`/v`, `/ваниш`, `/sv`) — полное скрытие (мир, Tab, SLP-пинг, тихие сундуки) без полёта и неуязвимости.
+
+---
+
+## 6. Карта исходников (38 классов) и автотестов (31 проверка)
+
+- **Ядро и инфраструктура (6):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`)
+- **Города и экономика (9):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`)
+- **Предметы и Новый год (2):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`)
+- **Религии (4):** `ReligionModule`, `PathBalance` (`PathBalanceCheck`), `PathAid`, `ChapelTemptation` (`ChapelTemptationCheck`)
+- **Постройки мира (6):** `StructureModule` (`LandmarkCheck`, `StructureWinterAndCleanCheck`), `CaravanseraiLayout`, `CaravanseraiTrail` (`CaravanseraiCheck`), `ChapelLayout`, `ShrineLayout` (`ShrineLayoutLoreCheck`), `OasisTemplate`
+- **ИИ NPC и мобов (4):** `NpcAiModule`, `NpcDialogueText`, `NpcDialogueTransport` (`NpcDialogueCheck`), `SmartMobAiModule` (`SmartMobAiCheck`)
+- **Тайны, климат, зима и Кровавая Луна (7):** `MysteryModule`, `DiscoveryJournal` (`DiscoveryJournalCheck`), `RoadChronicle` (`RoadChronicleCheck`), `ClimateArmorModule` (`ArmorWeightHudCheck`, `CoatAndVillagerNightCheck`), `BloodMoonModule` (`ClimateLanternAndBloodMoonCheck`), `WinterSnow`, `WinterCalendar` (`WinterCalendarCheck`)
