@@ -493,6 +493,7 @@ public class VillagerWorkModule implements Listener {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (!(event.getRightClicked() instanceof Villager v)) return;
         if (sultanate == null || sultanate.isSpecialNpc(v)) return;
+        if (plugin.getSiliconValleyModule() != null && plugin.getSiliconValleyModule().isSiliconWorker(v)) return;
 
         Player p = event.getPlayer();
         String cityId = sultanate.findCityNear(v.getLocation());

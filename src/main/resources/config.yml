@@ -184,3 +184,15 @@ newyear:
   min-tree-distance: 12
   # Минимум игровых дней между подарками одному и тому же игроку.
   min-days-between-gifts: 1
+
+silicon:
+  # Кремниевая долина: дата-центры, работающие маленькие жители-инженеры и мемы
+  enabled: true
+  min-dc-distance: 18
+  max-dc-per-player: 5
+  first-dc-free: true
+  second-dc-emeralds: 24
+  tick-seconds: 2
+  chat-meme-reactions: true
+  chat-meme-cooldown-seconds: 45
+  golda-per-emerald: 10

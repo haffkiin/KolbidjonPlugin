@@ -122,6 +122,16 @@ commands:
     usage: /rvote <delay|cancel>
     aliases: [restartvote, перенести, отменарестарта]
 
+  silicon:
+    description: Кремниевая долина, дата-центры и работающие маленькие жители-инженеры
+    usage: /silicon [build <название>|list|status|hire [роль]|claim|meme [тег]]
+    aliases: [valley, datacenter, dc, долина, кремний, датацентр]
+
+  meme:
+    description: Мемы Кремниевой долины (67 six seveeen, голда, коч братан, пантера, колбиджон)
+    usage: /meme [67|golda|koch|panther|kolbidjon]
+    aliases: [мем, '67', sixseven]
+
 permissions:
   kolbidjon.vanish:
     description: Использование стелс-ваниша

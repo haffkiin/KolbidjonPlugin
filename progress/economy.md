@@ -1,8 +1,8 @@
 # Прогресс: Живая экономика, Рабочие смены жителей и Городской Скупщик
 
-Последнее обновление: **2026-12-16**  
-Модули: `VillagerWorkModule.java`, `CityMerchantModule.java`, `SultanateModule.java` (кровати/поводок/ночной комендантский час)  
-Тесты: `VillagerWorkCheck`, `CityMerchantCheck`, `VillagerBedAndLeadCheck`, `CoatAndVillagerNightCheck`
+Последнее обновление: **2026-12-19**  
+Модули: `VillagerWorkModule.java`, `CityMerchantModule.java`, `SiliconValleyModule.java`, `SultanateModule.java` (кровати/поводок/ночной комендантский час)  
+Тесты: `VillagerWorkCheck`, `CityMerchantCheck`, `SiliconValleyCheck`, `VillagerBedAndLeadCheck`, `CoatAndVillagerNightCheck`
 
 ---
 
@@ -23,4 +23,9 @@
   - Динамическое падение цены при переизбытке до `25%` (восстановление раз в 20 мин), бонус специализации `+20%`, союзный бонус `+10%`, торговая пошлина гостя `10%` в казну хозяина.
 - **Кровати, поводок и ночной режим (`SultanateModule`):**
   - `ПКМ кроватью` по жителю → по кровати привязывает личную кровать (`MemoryKey.HOME` + PDC); `ПКМ поводком` — перевод жителей; ночью и в грозу все жители уходят под крышу.
+- **Кремниевая долина, дата-центры, малыши-инженеры и мемы (`SiliconValleyModule`, 2026-12-19):**
+  - `/silicon` (`/valley`, `/dc`, `/долина`, `/кремний`) строит стеклянно-кварцевые дата-центры (первый бесплатно, до 3 уровней, реальный скан стоек и льда, перегрев ≥85°C, режим `67°C SIX SEVEEEN` +35% H/s / +25% Голды, режим `Пантеры` ≤55°C +15% H/s, голограмма `TextDisplay`).
+  - Работающие маленькие жители (`setBaby()` + `setAgeLock(true)`): 4 роли (`SYSADMIN`, `CRYO_TECH`, `CRYPTO_MINER`, `MEME_DEV`), уровни 1–5 по XP, кофе-брейк едой (×1.5 на 2 мин), наём за изумруды или приручение дикого малыша `Shift+ПКМ` Кремниевым чипом, защищены в `isProtectedVillager` и игнорируются `VillagerWorkModule`.
+  - 5 новых предметов: `silicon_chip` (крафт `2 Редстоун + 2 Кварц + 1 Медь`), `silicon_golda` (слитки Голды, 10:1 в изумруды), `badge_67`, `panther_charm`, `kolbidjon_chip` (+10% навсегда, до 3 шт.).
+  - Мемы (`/meme [67|golda|koch|panther|kolbidjon]` + мягкая реакция в чате с кулдауном 45с + дневной бафф морали ДЦ): `67 SIX SEVEEEN`, `Голда`, `Коч братан`, `Пантера`, `Колбиджон`.
 - **Отдельный PDF-гайд для игроков:** `Гайд_Работа_Жителей.pdf` (3 стр., все 13 профессий и пример Библиотекаря Ур. 3).

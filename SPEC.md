@@ -28,6 +28,10 @@
   - **Настоящий Фермер:** `ПКМ мотыгой` по Фермеру → 1-й угол → 2-й угол (до `32×32` бл.) задаёт границы поля; сам собирает и пересаживает грядки (`Пшеница, Морковь, Картофель, Свёкла`), берёт **Костную муку** из сундука для удобрения и складывает урожай в сундук.
   - Осмотр: `Shift + ПКМ` пустой рукой (Рабочая карточка + подсветка границ).
 - **Городской Скупщик (`/city merchant`, `CityMerchantModule`):** неуязвимый NPC, GUI на 9 категорий товаров, продажа в казну или себе, динамическое падение курса до `25%` при переизбытке (восстановление раз в 20 мин), бонусы специализации (`+20%`), союза (`+10%`) и пошлина гостя (`10%`).
+- **Кремниевая долина, дата-центры и мемы (`SiliconValleyModule`, `/silicon`, `/meme`):**
+  - Постройка 3-уровневых дата-центров (`/silicon build <имя>`, первый бесплатный), живой скан серверных стоек и льда, голограмма `TextDisplay`, охлаждение льдом (`-18°C`), перегрев (`≥85°C`), режим `67°C SIX SEVEEEN` (`+35% H/s`, `+25% Голды`) и режим `Пантеры` (`≤55°C` + 3 льда, `+15% H/s`).
+  - Работающие маленькие жители (`setBaby()` + `setAgeLock(true)`, защищены от урона и взросления): 4 роли (`SYSADMIN`, `CRYO_TECH`, `CRYPTO_MINER`, `MEME_DEV`), уровни 1–5 по XP, кофе-брейк едой, наём за изумруды или `Shift+ПКМ` Кремниевым чипом по дикому малышу.
+  - 5 новых предметов (`silicon_chip`, `silicon_golda`, `badge_67`, `panther_charm`, `kolbidjon_chip`) и мем-реакции (`67 SIX SEVEEEN`, `Голда`, `Коч братан`, `Пантера`, `Колбиджон`).
 
 ---
 
@@ -59,10 +63,10 @@
 
 ---
 
-## 6. Карта исходников (38 классов) и автотестов (31 проверка)
+## 6. Карта исходников (39 классов) и автотестов (32 проверки)
 
 - **Ядро и инфраструктура (6):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`)
-- **Города и экономика (9):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`)
+- **Города и экономика (10):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
 - **Предметы и Новый год (2):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`)
 - **Религии (4):** `ReligionModule`, `PathBalance` (`PathBalanceCheck`), `PathAid`, `ChapelTemptation` (`ChapelTemptationCheck`)
 - **Постройки мира (6):** `StructureModule` (`LandmarkCheck`, `StructureWinterAndCleanCheck`), `CaravanseraiLayout`, `CaravanseraiTrail` (`CaravanseraiCheck`), `ChapelLayout`, `ShrineLayout` (`ShrineLayoutLoreCheck`), `OasisTemplate`

@@ -160,6 +160,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private ServerTransferModule serverTransferModule;
     private VanishModule vanishModule;
     private NewYearModule newYearModule;
+    private SiliconValleyModule siliconValleyModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -179,6 +180,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public KolbidjonItemsModule getItemsModule() { return itemsModule; }
     public BloodMoonModule getBloodMoonModule() { return bloodMoonModule; }
     public NewYearModule getNewYearModule() { return newYearModule; }
+    public SiliconValleyModule getSiliconValleyModule() { return siliconValleyModule; }
     public void applyItemVisuals(ItemStack item, String tag) {
         if (itemsModule != null) {
             itemsModule.applyVisuals(item, tag);
@@ -212,7 +214,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 (structureModule != null && structureModule.isApostate(v)) ||
                 (sultanateModule != null && sultanateModule.isCitizen(v)) ||
                 (cityMerchantModule != null && cityMerchantModule.isMerchant(v)) ||
-                (npcAiModule != null && npcAiModule.isAiSpecialNpc(v));
+                (npcAiModule != null && npcAiModule.isAiSpecialNpc(v)) ||
+                (siliconValleyModule != null && siliconValleyModule.isSiliconWorker(v));
     }
     private final Map<UUID, Long> jinnActiveUntil = new HashMap<>();
     private final Map<UUID, Long> lastNamazDoneAt = new HashMap<>();
@@ -440,6 +443,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("newyear.morning-chance", 0.55);
         getConfig().addDefault("newyear.min-tree-distance", 12);
         getConfig().addDefault("newyear.min-days-between-gifts", 1);
+        getConfig().addDefault("silicon.enabled", true);
+        getConfig().addDefault("silicon.min-dc-distance", 18);
+        getConfig().addDefault("silicon.max-dc-per-player", 5);
+        getConfig().addDefault("silicon.first-dc-free", true);
+        getConfig().addDefault("silicon.second-dc-emeralds", 24);
+        getConfig().addDefault("silicon.tick-seconds", 2);
+        getConfig().addDefault("silicon.chat-meme-reactions", true);
+        getConfig().addDefault("silicon.chat-meme-cooldown-seconds", 45);
+        getConfig().addDefault("silicon.golda-per-emerald", 10);
         getConfig().addDefault("transfer.enabled", true);
         getConfig().addDefault("transfer.limbo-host", "hi4.qwertyx.host");
         getConfig().addDefault("transfer.limbo-port", 27696);
@@ -500,8 +512,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         serverTransferModule = new ServerTransferModule(this);
         vanishModule = new VanishModule(this);
         newYearModule = new NewYearModule(this);
+        siliconValleyModule = new SiliconValleyModule(this);
         itemsModule.registerRecipes();
         craftingQolModule.registerRecipes();
+        siliconValleyModule.registerRecipes();
         serverTransferModule.startTasks();
         Bukkit.getPluginManager().registerEvents(serverTransferModule, this);
         Bukkit.getPluginManager().registerEvents(vanishModule, this);
@@ -511,6 +525,16 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (getCommand("newyear") != null) {
             getCommand("newyear").setExecutor(newYearModule);
             getCommand("newyear").setTabCompleter(newYearModule);
+        }
+        Bukkit.getPluginManager().registerEvents(siliconValleyModule, this);
+        siliconValleyModule.startTasks();
+        if (getCommand("silicon") != null) {
+            getCommand("silicon").setExecutor(siliconValleyModule);
+            getCommand("silicon").setTabCompleter(siliconValleyModule);
+        }
+        if (getCommand("meme") != null) {
+            getCommand("meme").setExecutor(siliconValleyModule);
+            getCommand("meme").setTabCompleter(siliconValleyModule);
         }
         new WinterSnow(this).start();
 
@@ -701,6 +725,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (newYearModule != null) {
             newYearModule.saveData();
+        }
+        if (siliconValleyModule != null) {
+            siliconValleyModule.stopTasks();
+            siliconValleyModule.saveData();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
