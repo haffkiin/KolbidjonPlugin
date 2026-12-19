@@ -133,8 +133,8 @@ commands:
     aliases: [мем, '67', sixseven]
 
   cocaine:
-    description: Кокаин — статус, рецепт крафта и админ-выдача белого порошка
-    usage: /cocaine [status|recipe|give <кол-во> [ник]|reload]
+    description: Кокаин — выращивание кустов коки, статус, рецепт и админ-выдача
+    usage: /cocaine [status|recipe|give|seeds|leaves|reload]
     aliases: [coke, кокаин, порошок]
 
 permissions:

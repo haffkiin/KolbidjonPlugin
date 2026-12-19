@@ -78,6 +78,44 @@ public final class CocaineCheck {
         require(!CocaineModule.isValidGiveAmount(-5), "negative amount must be invalid");
         require(!CocaineModule.isValidGiveAmount(65), "amount 65 must be invalid");
 
-        System.out.println("PASS: Cocaine stack window, cooldown, dose tiers, safe health, and give bounds verified");
+        // 6. Cultivation: plantable ground
+        require(CocaineModule.isPlantableGround("GRASS_BLOCK"), "GRASS_BLOCK must be plantable");
+        require(CocaineModule.isPlantableGround("DIRT"), "DIRT must be plantable");
+        require(CocaineModule.isPlantableGround("PODZOL"), "PODZOL must be plantable");
+        require(CocaineModule.isPlantableGround("COARSE_DIRT"), "COARSE_DIRT must be plantable");
+        require(CocaineModule.isPlantableGround("MOSS_BLOCK"), "MOSS_BLOCK must be plantable");
+        require(CocaineModule.isPlantableGround("FARMLAND"), "FARMLAND must be plantable");
+        require(CocaineModule.isPlantableGround("ROOTED_DIRT"), "ROOTED_DIRT must be plantable");
+        require(!CocaineModule.isPlantableGround("STONE"), "STONE must not be plantable");
+        require(!CocaineModule.isPlantableGround("SAND"), "SAND must not be plantable");
+        require(!CocaineModule.isPlantableGround(null), "null ground must not be plantable");
+
+        // 7. Cultivation: growth & harvest stages
+        require(CocaineModule.nextGrowthStage(0, 3) == 1, "stage 0 -> 1");
+        require(CocaineModule.nextGrowthStage(2, 3) == 3, "stage 2 -> 3");
+        require(CocaineModule.nextGrowthStage(3, 3) == 3, "stage 3 stays clamped at 3");
+        require(CocaineModule.nextGrowthStage(-1, 3) == 1, "negative stage normalizes to 0 -> 1");
+        require(!CocaineModule.isValidHarvestStage(0), "stage 0 is not mature");
+        require(!CocaineModule.isValidHarvestStage(2), "stage 2 is not mature");
+        require(CocaineModule.isValidHarvestStage(3), "stage 3 is mature");
+        require(CocaineModule.harvestResetStage(3) == 1, "harvest resets mature bush to stage 1");
+        require(CocaineModule.harvestResetStage(2) == 2, "immature bush stage unchanged");
+
+        // 8. Cultivation: leaf yield & grass seed drops
+        require(CocaineModule.computeLeafYield(2, 0.5) == 0, "immature bush yields 0 leaves");
+        require(CocaineModule.computeLeafYield(3, 0.0) == 2, "mature bush min yield is 2 leaves");
+        require(CocaineModule.computeLeafYield(3, 0.5) == 3, "mature bush mid yield is 3 leaves");
+        require(CocaineModule.computeLeafYield(3, 0.99) == 4, "mature bush max yield is 4 leaves");
+        require(CocaineModule.computeSeedDropFromGrass(0.03, false) == 1, "4% drop in normal biome");
+        require(CocaineModule.computeSeedDropFromGrass(0.05, false) == 0, "miss above 4% in normal biome");
+        require(CocaineModule.computeSeedDropFromGrass(0.14, true) == 1, "15% drop in warm/jungle biome");
+        require(CocaineModule.computeSeedDropFromGrass(0.16, true) == 0, "miss above 15% in warm/jungle biome");
+
+        // 9. Cultivation: plant coordinate key
+        String key = CocaineModule.plantKey("world", 12, 64, -30);
+        require("world:12:64:-30".equals(key), "plantKey must serialize world:x:y:z");
+        require(CocaineModule.plantKey(null, 0, 0, 0) == null, "null world must return null key");
+
+        System.out.println("PASS: Cocaine stack, cooldown, dose tiers, safe health, give bounds, and cultivation verified");
     }
 }

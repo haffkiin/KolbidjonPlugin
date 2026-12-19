@@ -199,10 +199,12 @@ silicon:
   max-emeralds-per-day: 16
 
 cocaine:
-  # Шуточный игровой предмет «Кокаин» (на базе сахара с чар-свечением, без новых текстур)
+  # Выращивание коки (семена -> куст 0..3 -> листья -> переработка) и употребление
   enabled: true
   cooldown-seconds: 2.0
   stack-window-seconds: 45
   overdrive-at: 2
   overdose-at: 3
   comedown-delay-seconds: 22
+  growth-tick-seconds: 30
+  growth-chance: 0.25

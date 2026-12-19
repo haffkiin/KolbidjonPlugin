@@ -547,6 +547,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             getCommand("meme").setTabCompleter(siliconValleyModule);
         }
         Bukkit.getPluginManager().registerEvents(cocaineModule, this);
+        cocaineModule.startTasks();
         if (getCommand("cocaine") != null) {
             getCommand("cocaine").setExecutor(cocaineModule);
             getCommand("cocaine").setTabCompleter(cocaineModule);
@@ -747,6 +748,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (cocaineModule != null) {
             cocaineModule.stopTasks();
+            cocaineModule.savePlants();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
