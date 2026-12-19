@@ -8,7 +8,7 @@
 
 ## Текущий статус продакшена (`nsk1` + Лимбо `hi4`)
 - **Основной сервер (`nsk1.joinserver.xyz:25666`):** Paper `26.2-135` (Java 25), `accepts-transfers=true`, стабильный `resource-pack-id` UUID (`a7c9e410-2b3d-4f6a-9c8e-1d5f7b3a9e01`).
-- **Лимбо-сервер (`hi4.qwertyx.host:27696`):** Paper `26.2`, `KolbidjonLimboPlugin v3.3.1` (13 режимов + 4 реальные скачанные карты: Parkour Pyramid, Parkour Spiral 3, Parkour Town, The Drop 2 + BedWars + SkyWars + Прятки + Охота за Подарками + Печенька + Хрустальный Мост + Грави-Шторм + TNT Run + Sumo + Mace FFA + Spleef) + `Simple Voice Chat v2.6.27`.
+- **Лимбо-сервер (`hi4.qwertyx.host:27696`):** Paper `26.2`, `KolbidjonLimboPlugin v3.4.0` (13 режимов + 5 реальных скачанных карт: Parkour Pyramid, Parkour Spiral 3, Parkour Town, The Easiest Dropper, The Drop 2 + BedWars + SkyWars + Прятки + Охота за Подарками + Печенька + Хрустальный Мост + Грави-Шторм + TNT Run + Sumo + Mace FFA + Spleef) + `Simple Voice Chat v2.6.27`.
 - **Плагины (`nsk1`):** `KolbidjonPlugin v4.0.0`, `FemaleGenderSyncPlugin v1.0.0` (релей под `Female-Gender-Mod 5.1.1` / `female_gender_mod:*` v2), `WinterWorldPlugin v1.0.0` (`18,073` байт), `KolbidjonBeesPlugin v1.0.0`, `JEIRecipeFix v0.4.0`, `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
 - **Ресурспак:** `KolbidjonResourcePack.zip` **v12** (SHA-1 `74587b60090d72fd19704b57627454eed7307fe7`, POSIX-слеши, релиз `haffkiin/kolbidjon-resource-pack@v12`).
 - **Справочник игроков (GitHub Pages):** `https://haffkiin.github.io/novi-svet/` (генератор `docs/build_guide.py` → `site/index.html`).
