@@ -1,8 +1,8 @@
 # Прогресс: Кастомные предметы, Ресурспак v12, Новогодняя обнова и QoL-крафты
 
-Последнее обновление: **2026-12-16**  
-Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `CraftingQolModule.java` + `KolbidjonResourcePack` (`v12`)  
-Тесты: `KolbidjonItemsCheck`, `NewYearCheck`, `CraftingQolCheck`
+Последнее обновление: **2026-12-19**  
+Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `CraftingQolModule.java`, `CocaineModule.java` + `KolbidjonResourcePack` (`v12`)  
+Тесты: `KolbidjonItemsCheck`, `NewYearCheck`, `CraftingQolCheck`, `CocaineCheck`
 
 ---
 
@@ -19,3 +19,8 @@
 - **Настраиваемые кулдауны и крафты (`KolbidjonItemsModule`, `CraftingQolModule`):**
   - 15 кулдаунов в `config.yml` (`cooldowns.items.*`, перезагрузка `/kolbidjon reload`).
   - Крафты в Книге рецептов: Тюбетейка, Тёплый фонарь, 8 брёвен → 4 сундука, 2 бревна → 16 палок, Камнерез для всех 12 пород дерева (Woodcutter), стакание `HONEY_BOTTLE` до 64.
+- **Кокаин (`CocaineModule`, 2026-12-19):**
+  - Шуточный игровой предмет на базе `SUGAR` с чар-свечением (`enchantmentGlintOverride`), без пересборки ресурспака.
+  - Бесформенный крафт `2× Сахар + 1× Светокаменная пыль + 1× Редстоун` → `2× Кокаин` + защита от ванильного крафта.
+  - 3 уровня дозы в окне `45` сек (`BOOST` → `OVERDRIVE` → `OVERDOSE` с безопасным уроном не ниже `1.0` HP), отложенный отходняк (снимается молоком, смертью и выходом), мягкий `-1` Иман только для пути `ISLAM`.
+  - Команда `/cocaine [status|recipe|give|reload]` (алиасы: `/coke`, `/кокаин`, `/порошок`), настройки `cocaine.*` в `config.yml`.

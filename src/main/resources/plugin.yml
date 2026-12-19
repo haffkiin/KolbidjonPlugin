@@ -132,6 +132,11 @@ commands:
     usage: /meme [67|golda|koch|panther|kolbidjon]
     aliases: [мем, '67', sixseven]
 
+  cocaine:
+    description: Кокаин — статус, рецепт крафта и админ-выдача белого порошка
+    usage: /cocaine [status|recipe|give <кол-во> [ник]|reload]
+    aliases: [coke, кокаин, порошок]
+
 permissions:
   kolbidjon.vanish:
     description: Использование стелс-ваниша

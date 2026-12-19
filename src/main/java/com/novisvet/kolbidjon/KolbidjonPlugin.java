@@ -161,6 +161,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private VanishModule vanishModule;
     private NewYearModule newYearModule;
     private SiliconValleyModule siliconValleyModule;
+    private CocaineModule cocaineModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -181,6 +182,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public BloodMoonModule getBloodMoonModule() { return bloodMoonModule; }
     public NewYearModule getNewYearModule() { return newYearModule; }
     public SiliconValleyModule getSiliconValleyModule() { return siliconValleyModule; }
+    public CocaineModule getCocaineModule() { return cocaineModule; }
+    public void adjustIman(Player player, int delta) {
+        if (player == null || delta == 0) return;
+        addInt(player, imanKey, delta);
+        updatePlayerRankDisplay(player);
+    }
     public void applyItemVisuals(ItemStack item, String tag) {
         if (itemsModule != null) {
             itemsModule.applyVisuals(item, tag);
@@ -514,9 +521,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         vanishModule = new VanishModule(this);
         newYearModule = new NewYearModule(this);
         siliconValleyModule = new SiliconValleyModule(this);
+        cocaineModule = new CocaineModule(this);
         itemsModule.registerRecipes();
         craftingQolModule.registerRecipes();
         siliconValleyModule.registerRecipes();
+        cocaineModule.registerRecipes();
         serverTransferModule.startTasks();
         Bukkit.getPluginManager().registerEvents(serverTransferModule, this);
         Bukkit.getPluginManager().registerEvents(vanishModule, this);
@@ -536,6 +545,11 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (getCommand("meme") != null) {
             getCommand("meme").setExecutor(siliconValleyModule);
             getCommand("meme").setTabCompleter(siliconValleyModule);
+        }
+        Bukkit.getPluginManager().registerEvents(cocaineModule, this);
+        if (getCommand("cocaine") != null) {
+            getCommand("cocaine").setExecutor(cocaineModule);
+            getCommand("cocaine").setTabCompleter(cocaineModule);
         }
         new WinterSnow(this).start();
 
@@ -730,6 +744,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (siliconValleyModule != null) {
             siliconValleyModule.stopTasks();
             siliconValleyModule.saveData();
+        }
+        if (cocaineModule != null) {
+            cocaineModule.stopTasks();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);
@@ -1540,6 +1557,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             if (sub.equals("reload") || sub.equals("перезагрузить")) {
                 reloadConfig();
                 registerConfigDefaults();
+                if (cocaineModule != null) {
+                    cocaineModule.reloadSettings();
+                }
                 sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");
                 return true;
             }
