@@ -9,10 +9,10 @@
 ## Текущий статус продакшена (`nsk1` + Лимбо `hi4`)
 - **Основной сервер (`nsk1.joinserver.xyz:25666`):** Paper `26.2-135` (Java 25), `accepts-transfers=true`, стабильный `resource-pack-id` UUID (`a7c9e410-2b3d-4f6a-9c8e-1d5f7b3a9e01`).
 - **Лимбо-сервер (`hi4.qwertyx.host:27696`):** Paper `26.2`, `KolbidjonLimboPlugin v2.0.0` (Parkour Pyramid + BedWars + SkyWars + TNT Run + Sumo + Mace FFA + Spleef) + `Simple Voice Chat v2.6.27`.
-- **Плагины (`nsk1`):** `KolbidjonPlugin v4.0.0` (`554,415` байт), `WinterWorldPlugin v1.0.0` (`18,073` байт), `KolbidjonBeesPlugin v1.0.0`, `JEIRecipeFix v0.4.0`, `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
+- **Плагины (`nsk1`):** `KolbidjonPlugin v4.0.0`, `FemaleGenderSyncPlugin v1.0.0` (релей под `Female-Gender-Mod 5.1.1` / `female_gender_mod:*` v2), `WinterWorldPlugin v1.0.0` (`18,073` байт), `KolbidjonBeesPlugin v1.0.0`, `JEIRecipeFix v0.4.0`, `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
 - **Ресурспак:** `KolbidjonResourcePack.zip` **v12** (SHA-1 `74587b60090d72fd19704b57627454eed7307fe7`, POSIX-слеши, релиз `haffkiin/kolbidjon-resource-pack@v12`).
 - **Справочник игроков (GitHub Pages):** `https://haffkiin.github.io/novi-svet/` (генератор `docs/build_guide.py` → `site/index.html`).
-- **Автотесты:** **32/32** в `KolbidjonPlugin` + **3/3** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
+- **Автотесты:** **32/32** в `KolbidjonPlugin` + **1/1** в `FemaleGenderSyncPlugin` + **3/3** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
 
 ---
 
@@ -30,6 +30,7 @@
 ### Отдельные плагины воркспейса
 | Плагин | Файл прогресса | Сервер | Автотесты |
 | :--- | :--- | :--- | :--- |
+| **FemaleGenderSyncPlugin** | `../FemaleGenderSyncPlugin/` | `nsk1` | `FemaleGenderSyncCheck` (PASS) |
 | **WinterWorldPlugin** | [../WinterWorldPlugin/PROGRESS.md](../WinterWorldPlugin/PROGRESS.md) | `nsk1` | `WinterWorldCheck` (PASS) |
 | **KolbidjonBeesPlugin** | [../KolbidjonBeesPlugin/PROGRESS.md](../KolbidjonBeesPlugin/PROGRESS.md) | `nsk1` | `BeekeepingCheck` (PASS) |
 | **KolbidjonLimboPlugin** | [../KolbidjonLimboPlugin/PROGRESS.md](../KolbidjonLimboPlugin/PROGRESS.md) | `hi4` | `LimboPingCheck`, `MinigamesCheck`, `BedWarsCheck` (PASS) |
@@ -37,6 +38,7 @@
 ---
 
 ## Последние обновления (кратко)
+- **2026-12-19:** Добавлен собственный Paper 26.2 плагин-релей **`FemaleGenderSyncPlugin v1.0.0`** для синхронизации `Female-Gender-Mod-5.1.1+mc26.2-fabric.jar` (`female_gender_mod:*`, протокол v2, Configuration-фаза hello + Play-фаза sync). Залит на `nsk1`, запущен безопасный 3-мин рестарт.
 - **2026-12-19:** Добавлена **Кремниевая долина** (`SiliconValleyModule`, `/silicon`, `/meme`): функциональные дата-центры (3 уровня, перегрев/охлаждение, режим `67°C`, режим `Пантеры`, вывод «Голды»), работающие маленькие жители-инженеры (`setBaby()` + `setAgeLock(true)`, 4 роли, XP, кофе-брейк), 5 новых предметов (`silicon_chip`, `silicon_golda`, `badge_67`, `panther_charm`, `kolbidjon_chip`) и мемы (`67 SIX SEVEEEN`, `Голда`, `Коч братан`, `Пантера`, `Колбиджон`). Автотесты: **32/32**.
 - **2026-12-17:** Крупное обновление справочника игроков на GitHub Pages (`docs/build_guide.py` → `site/index.html`): добавлены иллюстрации Nano Banana (главный баннер и арты для Нового года, Городов, Пасеки и Лимбо), раздел «Быстрый старт за 5 шагов», сводная таблица «Ключевые крафты и рецепты», таблицы управления жителями, 6 структур и 10 сортов мёда, актуализация `KolbidjonLimboPlugin v3.1` (8 мини-игр + Прятки `/hs`), scroll-spy и кнопка «Наверх».
 - **2026-12-16:** Настоящий Фермер (границы мотыгой до 32×32, сбор/пересадка, Костная мука из сундука), индивидуальный радиус помещения палкой (4–24 бл.), голосование игроков за рестарт (`/rvote delay|cancel`) и 3-минутный стандартный отсчёт. Залито на `nsk1`, сайт обновлён (`053a5ae`).
