@@ -191,8 +191,9 @@ silicon:
   min-dc-distance: 18
   max-dc-per-player: 5
   first-dc-free: true
-  second-dc-emeralds: 24
+  second-dc-emeralds: 32
   tick-seconds: 2
   chat-meme-reactions: true
   chat-meme-cooldown-seconds: 45
-  golda-per-emerald: 10
+  golda-per-emerald: 20
+  max-emeralds-per-day: 16

@@ -370,7 +370,9 @@ public class ClimateArmorModule implements Listener {
                         && (temp <= coldTemperature || b.getY() >= coldAltitude);
                 boolean nearNewYearTree = plugin.getNewYearModule() != null
                         && plugin.getNewYearModule().isNearRegisteredTree(player.getLocation());
-                boolean warmed = freezingBiome && (safeZone || holdingLantern || warmth >= 2 || isNearHeatSource(b) || nearNewYearTree);
+                boolean nearDataCenter = plugin.getSiliconValleyModule() != null
+                        && plugin.getSiliconValleyModule().isNearWarmDataCenter(player.getLocation());
+                boolean warmed = freezingBiome && (safeZone || holdingLantern || warmth >= 2 || isNearHeatSource(b) || nearNewYearTree || nearDataCenter);
                 boolean sheltered = !inSky && !player.isInWater();
 
                 if (freezingBiome && !warmed) {

@@ -447,11 +447,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("silicon.min-dc-distance", 18);
         getConfig().addDefault("silicon.max-dc-per-player", 5);
         getConfig().addDefault("silicon.first-dc-free", true);
-        getConfig().addDefault("silicon.second-dc-emeralds", 24);
+        getConfig().addDefault("silicon.second-dc-emeralds", 32);
         getConfig().addDefault("silicon.tick-seconds", 2);
         getConfig().addDefault("silicon.chat-meme-reactions", true);
         getConfig().addDefault("silicon.chat-meme-cooldown-seconds", 45);
-        getConfig().addDefault("silicon.golda-per-emerald", 10);
+        getConfig().addDefault("silicon.golda-per-emerald", 20);
+        getConfig().addDefault("silicon.max-emeralds-per-day", 16);
         getConfig().addDefault("transfer.enabled", true);
         getConfig().addDefault("transfer.limbo-host", "hi4.qwertyx.host");
         getConfig().addDefault("transfer.limbo-port", 27696);
