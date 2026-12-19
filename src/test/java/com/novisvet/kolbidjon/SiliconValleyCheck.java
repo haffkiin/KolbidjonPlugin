@@ -157,10 +157,11 @@ public final class SiliconValleyCheck {
         require(SiliconValleyModule.workerLevelBonus(5) > SiliconValleyModule.workerLevelBonus(1),
                 "Higher worker level must grant higher bonus");
 
-        // 8. Non-free-dupe protection check & naming/proximity
-        require(SiliconValleyModule.canClaimFreeDc(false, true), "First-ever DC may be free");
+        // 8. Paid-first-DC policy & non-free-dupe protection check & naming/proximity
+        require(!SiliconValleyModule.DEFAULT_FIRST_DC_FREE, "First DC must be paid by default");
+        require(SiliconValleyModule.canClaimFreeDc(false, true), "Explicit config first-dc-free=true allows 1st free DC");
         require(!SiliconValleyModule.canClaimFreeDc(true, true), "Rebuilding after dismantle MUST NOT be free");
-        require(!SiliconValleyModule.canClaimFreeDc(false, false), "Config first-dc-free=false disables free DC");
+        require(!SiliconValleyModule.canClaimFreeDc(false, false), "Config first-dc-free=false makes 1st DC paid");
 
         require(SiliconValleyModule.validateCampusName("Кремний-1") != null, "Valid Russian campus name accepted");
         require(SiliconValleyModule.validateCampusName("a") == null, "1-char campus name must be rejected");

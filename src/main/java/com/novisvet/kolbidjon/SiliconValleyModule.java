@@ -74,6 +74,7 @@ public class SiliconValleyModule implements Listener, CommandExecutor, TabComple
 
     public static final int MAX_FUEL_SECONDS = 7200; // 2 hours
     public static final int STARTER_FUEL_SECONDS = 1800; // 30 min starter buffer
+    public static final boolean DEFAULT_FIRST_DC_FREE = false;
 
     public enum WorkerRole {
         SYSADMIN("sysadmin", "Сисадмин", "§b", "Чинит стойки и сбрасывает сбои"),
@@ -1443,7 +1444,7 @@ public class SiliconValleyModule implements Listener, CommandExecutor, TabComple
                     )));
         }
         boolean canFree = canClaimFreeDc(claimedFreeDc.contains(p.getUniqueId()),
-                plugin.getConfig().getBoolean("silicon.first-dc-free", true));
+                plugin.getConfig().getBoolean("silicon.first-dc-free", DEFAULT_FIRST_DC_FREE));
         int price = plugin.getConfig().getInt("silicon.second-dc-emeralds", 32);
 
         if (mine.isEmpty()) {
@@ -2402,7 +2403,7 @@ public class SiliconValleyModule implements Listener, CommandExecutor, TabComple
 
         // Anti-dupe guard: each player can claim a free starter DC only ONCE ever!
         boolean free = canClaimFreeDc(claimedFreeDc.contains(p.getUniqueId()),
-                plugin.getConfig().getBoolean("silicon.first-dc-free", true));
+                plugin.getConfig().getBoolean("silicon.first-dc-free", DEFAULT_FIRST_DC_FREE));
         int price = plugin.getConfig().getInt("silicon.second-dc-emeralds", 32);
         if (!p.isOp() && !free && !takeEmeralds(p, price)) {
             p.sendMessage("§cДля нового дата-центра нужно §a" + price + " изумрудов§c.");

@@ -446,7 +446,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("silicon.enabled", true);
         getConfig().addDefault("silicon.min-dc-distance", 18);
         getConfig().addDefault("silicon.max-dc-per-player", 5);
-        getConfig().addDefault("silicon.first-dc-free", true);
+        getConfig().addDefault("silicon.first-dc-free", false);
         getConfig().addDefault("silicon.second-dc-emeralds", 32);
         getConfig().addDefault("silicon.tick-seconds", 2);
         getConfig().addDefault("silicon.chat-meme-reactions", true);

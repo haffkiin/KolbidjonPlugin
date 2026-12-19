@@ -190,7 +190,7 @@ silicon:
   enabled: true
   min-dc-distance: 18
   max-dc-per-player: 5
-  first-dc-free: true
+  first-dc-free: false
   second-dc-emeralds: 32
   tick-seconds: 2
   chat-meme-reactions: true
