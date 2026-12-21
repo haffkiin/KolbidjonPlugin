@@ -43,8 +43,6 @@ sultanate:
   visit-fee: 4
   income-interval-minutes: 15
   type-change-cost: 16
-
-cities:
   # Полное отключение приватов для игроков (false = никаких приватов блоков, сундуков, заборов и жителей)
   territory-protection: false
 

@@ -395,7 +395,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.visit-fee", 4);
         getConfig().addDefault("sultanate.income-interval-minutes", 15);
         getConfig().addDefault("sultanate.type-change-cost", 16);
-        getConfig().addDefault("cities.territory-protection", SultanateModule.DEFAULT_TERRITORY_PROTECTION);
+        getConfig().addDefault(SultanateModule.TERRITORY_PROTECTION_CONFIG_KEY, SultanateModule.DEFAULT_TERRITORY_PROTECTION);
         getConfig().addDefault("religion.new-player-grace-minutes", 30L);
         getConfig().addDefault("religion.neutral-days", 3L);
         getConfig().addDefault("climate.heat-temperature", 1.5);

@@ -31,8 +31,10 @@ public final class Wave4GameplayCheck {
         check(StructureModule.calculateTemperedDamage(50, 250) == 0, "cannot go negative");
         check(StructureModule.calculateTemperedDamage(0, 250) == 0, "undamaged stays 0");
 
-        // 5. No player privats by default (cities.territory-protection = false)
+        // 5. No player privats by default (sultanate.territory-protection = false, NEVER under cities.*)
         check(!SultanateModule.DEFAULT_TERRITORY_PROTECTION, "Player privats must be disabled by default");
+        check("sultanate.territory-protection".equals(SultanateModule.TERRITORY_PROTECTION_CONFIG_KEY),
+                "Territory protection key must live under sultanate.*, not cities.*");
         check(!SultanateModule.shouldEnforceTerritoryProtection(false, true), "Outsiders must NOT be blocked when privats are off");
         check(!SultanateModule.shouldEnforceTerritoryProtection(false, false), "Members must NOT be blocked when privats are off");
         check(SultanateModule.shouldEnforceTerritoryProtection(true, true), "Explicitly enabled protection blocks outsiders");

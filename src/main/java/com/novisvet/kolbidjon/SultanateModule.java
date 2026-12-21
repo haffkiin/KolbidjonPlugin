@@ -228,7 +228,15 @@ public class SultanateModule implements Listener, TabCompleter {
     public Set<String> getAllCityIds() {
         ConfigurationSection sec = plugin.getConfig().getConfigurationSection("cities");
         if (sec == null) return Collections.emptySet();
-        return new LinkedHashSet<>(sec.getKeys(false));
+        Set<String> valid = new LinkedHashSet<>();
+        for (String key : sec.getKeys(false)) {
+            if (plugin.getConfig().isConfigurationSection("cities." + key)
+                    && (plugin.getConfig().contains("cities." + key + ".center")
+                    || plugin.getConfig().contains("cities." + key + ".owner"))) {
+                valid.add(key);
+            }
+        }
+        return valid;
     }
 
     private boolean hasCity(String cityId) {
@@ -646,7 +654,22 @@ public class SultanateModule implements Listener, TabCompleter {
         ConfigurationSection sec = plugin.getConfig().getConfigurationSection("cities");
         if (sec == null) return;
         boolean dirty = false;
+        // Clean up any stray non-city flag accidentally placed under cities.*
+        if (plugin.getConfig().contains("cities.territory-protection")
+                && !plugin.getConfig().contains("cities.territory-protection.center")) {
+            plugin.getConfig().set("cities.territory-protection", null);
+            dirty = true;
+        }
+        sec = plugin.getConfig().getConfigurationSection("cities");
+        if (sec == null) {
+            if (dirty) plugin.saveConfig();
+            return;
+        }
         for (String cityId : sec.getKeys(false)) {
+            if (!plugin.getConfig().contains("cities." + cityId + ".center")
+                    && !plugin.getConfig().contains("cities." + cityId + ".owner")) {
+                continue;
+            }
             Object rawTreasury = plugin.getConfig().get("cities." + cityId + ".treasury");
             if (rawTreasury instanceof String s && s.contains(",")) {
                 migrateLegacyTreasuryChest(cityId);
@@ -793,6 +816,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return seen.size();
     }
 
+    public static final String TERRITORY_PROTECTION_CONFIG_KEY = "sultanate.territory-protection";
     public static final boolean DEFAULT_TERRITORY_PROTECTION = false;
 
     public static boolean shouldEnforceTerritoryProtection(boolean protectionEnabled, boolean isOutsider) {
@@ -800,7 +824,7 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     public boolean isTerritoryProtectionEnabled() {
-        return plugin.getConfig().getBoolean("cities.territory-protection", DEFAULT_TERRITORY_PROTECTION);
+        return plugin.getConfig().getBoolean(TERRITORY_PROTECTION_CONFIG_KEY, DEFAULT_TERRITORY_PROTECTION);
     }
 
     private boolean isOutsider(Player p, String cityId) {
