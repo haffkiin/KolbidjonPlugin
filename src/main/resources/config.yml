@@ -44,6 +44,10 @@ sultanate:
   income-interval-minutes: 15
   type-change-cost: 16
 
+cities:
+  # Полное отключение приватов для игроков (false = никаких приватов блоков, сундуков, заборов и жителей)
+  territory-protection: false
+
 religion:
   chapel-temptation-enabled: true
   # Сколько игровых суток новый игрок остаётся нейтральным и может подумать.

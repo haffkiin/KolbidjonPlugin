@@ -1252,8 +1252,8 @@ public class SiliconValleyModule implements Listener, CommandExecutor, TabComple
     private String checkBuildAreaSafety(Player p, Location loc) {
         World w = loc.getWorld();
         if (w == null) return "Недоступный мир.";
-        // Check foreign city claim (SultanateModule)
-        if (plugin.getSultanateModule() != null) {
+        // Check foreign city claim (only if territory protection is explicitly enabled)
+        if (plugin.getSultanateModule() != null && plugin.getSultanateModule().isTerritoryProtectionEnabled()) {
             SultanateModule sm = plugin.getSultanateModule();
             int cx = loc.getBlockX(), cz = loc.getBlockZ();
             int[][] corners = {{-5, -5}, {5, -5}, {-5, 5}, {5, 5}, {0, 0}};
@@ -2203,7 +2203,8 @@ public class SiliconValleyModule implements Listener, CommandExecutor, TabComple
         DataCenterRecord dc = findDcAtCore(event.getBlock().getLocation());
         if (dc == null) return;
         Player p = event.getPlayer();
-        if (!isOwnerOrOp(p, dc)) {
+        boolean protect = plugin.getSultanateModule() != null && plugin.getSultanateModule().isTerritoryProtectionEnabled();
+        if (protect && !isOwnerOrOp(p, dc)) {
             event.setCancelled(true);
             p.sendMessage("§cЭто ядро чужого дата-центра §e" + dc.name + "§c!");
             return;

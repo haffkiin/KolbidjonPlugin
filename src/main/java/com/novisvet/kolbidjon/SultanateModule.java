@@ -793,6 +793,16 @@ public class SultanateModule implements Listener, TabCompleter {
         return seen.size();
     }
 
+    public static final boolean DEFAULT_TERRITORY_PROTECTION = false;
+
+    public static boolean shouldEnforceTerritoryProtection(boolean protectionEnabled, boolean isOutsider) {
+        return protectionEnabled && isOutsider;
+    }
+
+    public boolean isTerritoryProtectionEnabled() {
+        return plugin.getConfig().getBoolean("cities.territory-protection", DEFAULT_TERRITORY_PROTECTION);
+    }
+
     private boolean isOutsider(Player p, String cityId) {
         if (p.hasPermission("kolbidjon.city.admin") || p.hasPermission("kolbidjon.admin")) return false;
         return !cityId.equals(getPlayerCity(p));
@@ -2413,6 +2423,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onStorageOpen(PlayerInteractEvent event) {
+        if (!isTerritoryProtectionEnabled()) return;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
         BlockState state = event.getClickedBlock().getState();
         Location loc = event.getClickedBlock().getLocation();
@@ -2428,7 +2439,7 @@ public class SultanateModule implements Listener, TabCompleter {
         }
         if (state instanceof Container) {
             String chunkCity = findCityAtChunk(loc);
-            if (chunkCity != null && isOutsider(event.getPlayer(), chunkCity)) {
+            if (chunkCity != null && shouldEnforceTerritoryProtection(true, isOutsider(event.getPlayer(), chunkCity))) {
                 event.setCancelled(true);
                 event.getPlayer().sendMessage("§c[Город] §fНельзя открывать контейнеры на территории чужого города.");
             }
@@ -2437,6 +2448,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onHopperMove(InventoryMoveItemEvent event) {
+        if (!isTerritoryProtectionEnabled()) return;
         Location source = event.getSource().getLocation();
         if (source != null && getStorageCity(source) != null) {
             event.setCancelled(true);
@@ -2447,7 +2459,7 @@ public class SultanateModule implements Listener, TabCompleter {
     public void onBlockBreakTrack(BlockBreakEvent event) {
         Location loc = event.getBlock().getLocation();
         String chunkCity = findCityAtChunk(loc);
-        if (chunkCity != null && isOutsider(event.getPlayer(), chunkCity)) {
+        if (chunkCity != null && shouldEnforceTerritoryProtection(isTerritoryProtectionEnabled(), isOutsider(event.getPlayer(), chunkCity))) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§c[Город] §fВы не можете ломать блоки на территории чужого города.");
             return;
@@ -2464,8 +2476,9 @@ public class SultanateModule implements Listener, TabCompleter {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlaceProtect(BlockPlaceEvent event) {
+        if (!isTerritoryProtectionEnabled()) return;
         String chunkCity = findCityAtChunk(event.getBlock().getLocation());
-        if (chunkCity != null && isOutsider(event.getPlayer(), chunkCity)) {
+        if (chunkCity != null && shouldEnforceTerritoryProtection(true, isOutsider(event.getPlayer(), chunkCity))) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§c[Город] §fВы не можете ставить блоки на территории чужого города.");
         }
@@ -2473,6 +2486,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onVillagerDamageProtect(EntityDamageByEntityEvent event) {
+        if (!isTerritoryProtectionEnabled()) return;
         if (!(event.getEntity() instanceof Villager v)) return;
         Player attacker = null;
         if (event.getDamager() instanceof Player p) {
@@ -2485,7 +2499,7 @@ public class SultanateModule implements Listener, TabCompleter {
         if (cityId == null) {
             cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
         }
-        if (cityId != null && isOutsider(attacker, cityId)) {
+        if (cityId != null && shouldEnforceTerritoryProtection(true, isOutsider(attacker, cityId))) {
             event.setCancelled(true);
             attacker.sendMessage("§c[Город] §fНельзя бить жителей чужого города.");
         }
@@ -2507,7 +2521,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
         // 1. Поводок для жителей (включая Магистра Тарика в своём городе!)
         if (handType == Material.LEAD) {
-            if (cityId != null && !canCommandCity(p, cityId) && !p.isOp()) {
+            if (isTerritoryProtectionEnabled() && cityId != null && !canCommandCity(p, cityId) && !p.isOp()) {
                 event.setCancelled(true);
                 p.sendMessage("§cНельзя уводить чужих городских жителей на поводке!");
                 return;
@@ -2536,7 +2550,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
         // 2. Привязка жителя (или Магистра Тарика) к конкретной кровати (ПКМ с любой кроватью в руке!)
         if (isBedMaterial(handType)) {
-            if (cityId != null && !isCityMember(cityId, p.getUniqueId()) && !canCommandCity(p, cityId) && !p.isOp()) {
+            if (isTerritoryProtectionEnabled() && cityId != null && !isCityMember(cityId, p.getUniqueId()) && !canCommandCity(p, cityId) && !p.isOp()) {
                 event.setCancelled(true);
                 p.sendMessage("§cПривязывать жителей к кроватям могут только участники этого города.");
                 return;
@@ -2561,7 +2575,7 @@ public class SultanateModule implements Listener, TabCompleter {
         if (cityId != null) {
             ensureCitizenIdentity(v, cityId);
             if (p.isSneaking() && handType == Material.AIR
-                    && (isCityMember(cityId, p.getUniqueId()) || canCommandCity(p, cityId) || p.isOp())) {
+                    && (!isTerritoryProtectionEnabled() || isCityMember(cityId, p.getUniqueId()) || canCommandCity(p, cityId) || p.isOp())) {
                 event.setCancelled(true);
                 if (plugin.getVillagerWorkModule() != null) {
                     plugin.getVillagerWorkModule().sendWorkCard(p, v);

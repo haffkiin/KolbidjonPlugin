@@ -884,10 +884,10 @@ public class FenceLeadModule implements Listener {
 
     private boolean canEditFenceAt(Player player, Location loc) {
         if (player == null || loc == null) return false;
+        if (sultanate == null || !sultanate.isTerritoryProtectionEnabled()) return true;
         if (player.isOp() || player.hasPermission("kolbidjon.city.admin") || player.hasPermission("kolbidjon.admin")) {
             return true;
         }
-        if (sultanate == null) return true;
         String cityId = sultanate.findCityAtChunk(loc);
         if (cityId == null) return true;
         return sultanate.isCityMember(cityId, player.getUniqueId()) || sultanate.canCommandCity(player, cityId);

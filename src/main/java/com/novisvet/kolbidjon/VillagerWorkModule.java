@@ -621,6 +621,7 @@ public class VillagerWorkModule implements Listener {
 
     private boolean canManageCityWorkers(Player p, String cityId) {
         if (p == null || cityId == null) return false;
+        if (sultanate == null || !sultanate.isTerritoryProtectionEnabled()) return true;
         if (p.isOp() || p.hasPermission("kolbidjon.city.admin") || p.hasPermission("kolbidjon.admin")) return true;
         return sultanate.isCityMember(cityId, p.getUniqueId()) || sultanate.canCommandCity(p, cityId);
     }

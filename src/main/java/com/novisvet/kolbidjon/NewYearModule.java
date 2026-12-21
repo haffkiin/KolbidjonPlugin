@@ -1425,7 +1425,8 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         } catch (IllegalArgumentException e) {
             return;
         }
-        if (!player.getUniqueId().equals(ownerId) && !player.hasPermission("kolbidjon.admin")) {
+        boolean protect = plugin.getSultanateModule() != null && plugin.getSultanateModule().isTerritoryProtectionEnabled();
+        if (protect && !player.getUniqueId().equals(ownerId) && !player.hasPermission("kolbidjon.admin")) {
             TreeRecord rec = trees.get(ownerId);
             String name = rec != null ? rec.ownerName : "другого игрока";
             player.sendMessage("§c❄ Это новогодний подарок для §e" + name + "§c! Нельзя открывать чужие подарки.");
