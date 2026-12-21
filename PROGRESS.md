@@ -1,6 +1,6 @@
 # PROGRESS.md — Сводка прогресса KolbidjonPlugin (Индекс)
 
-Последнее обновление: **2026-12-20**
+Последнее обновление: **2026-12-22**
 
 > **Модульная структура:** подробные журналы разнесены по категориям внутри `KolbidjonPlugin/progress/` и по отдельным `PROGRESS.md` соседних плагинов, чтобы этот файл оставался быстрым и читался за 15 секунд.
 
@@ -12,7 +12,7 @@
 - **Плагины (`nsk1`):** `KolbidjonPlugin v4.0.0`, `FemaleGenderSyncPlugin v1.0.0` (релей под `Female-Gender-Mod 5.1.1` / `female_gender_mod:*` v2), `WinterWorldPlugin v1.0.0` (`21,024` байт), `KolbidjonBeesPlugin v1.0.0`, `JEIRecipeFix v0.4.0`, `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
 - **Ресурспак:** `KolbidjonResourcePack.zip` **v12** (SHA-1 `74587b60090d72fd19704b57627454eed7307fe7`, POSIX-слеши, релиз `haffkiin/kolbidjon-resource-pack@v12`).
 - **Справочник игроков (GitHub Pages):** `https://haffkiin.github.io/novi-svet/` (генератор `docs/build_guide.py` → `site/index.html`).
-- **Автотесты:** **33/33** в `KolbidjonPlugin` + **1/1** в `FemaleGenderSyncPlugin` + **8/8** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
+- **Автотесты:** **34/34** в `KolbidjonPlugin` + **1/1** в `FemaleGenderSyncPlugin` + **8/8** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
 
 ---
 
@@ -38,6 +38,7 @@
 ---
 
 ## Последние обновления (кратко)
+- **2026-12-22:** Крупный фикс **Рыбака и Фермера** (`VillagerWorkModule`, `SultanateModule`) + новая механика **связывания заборов поводками** (`FenceLeadModule`, `fence_leads.yml`): `ПКМ бочкой` по любому жителю делает его Рыбаком (бочка работает и как резервный склад), безопасный подход к воде/кострам (без падений в воду и под лёд), синхронизация тега `[Рыбак]`/`[Фермер]` и `JOB_SITE`, засадка пустой пашни Фермером, защита от ванильного воровства грядок, честный трекинг пути и пауза при полном сундуке; связывание любых двух заборов поводком до `24` бл. (`Shift+ПКМ` — цепочка). Автотесты: **34/34**.
 - **2026-12-20:** **WinterWorldPlugin** — разноуровневый снежный покров (`vary-snow-layers: true`): вместо ровных 3 слоёв везде, каждая колонка `(x, z)` теперь детерминированно останавливается на **1, 2 или 3 слоях**. Автотест `WinterWorldCheck` — PASS.
 - **2026-12-20:** Переработан **Кокаин** (`CocaineModule`): теперь его нужно **выращивать**! Семена коки (`4%` с травы / `15%` в джунглях/саванне) → куст `0..3` (`coca_plants.yml`, без шипов, ускоряется костной мукой) → сбор `2–4` Листьев коки ПКМ → переработка `3× Лист + 1× Сахар → 2× Кокаин`. Команды `/cocaine [status|recipe|give|seeds|leaves|reload]`. Автотесты: **33/33**.
 - **2026-12-19:** Добавлен собственный Paper 26.2 плагин-релей **`FemaleGenderSyncPlugin v1.0.0`** для синхронизации `Female-Gender-Mod-5.1.1+mc26.2-fabric.jar` (`female_gender_mod:*`, протокол v2, Configuration-фаза hello + Play-фаза sync). Залит на `nsk1`, запущен безопасный 3-мин рестарт.

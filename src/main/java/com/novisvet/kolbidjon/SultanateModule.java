@@ -981,6 +981,16 @@ public class SultanateModule implements Listener, TabCompleter {
         return hasBarn && !fed;
     }
 
+    public void syncCitizenProfessionLabel(Villager v) {
+        if (v == null || isSpecialNpc(v)) return;
+        PersistentDataContainer pdc = v.getPersistentDataContainer();
+        CitizenJob job = CitizenJob.fromString(pdc.get(npcJobKey, PersistentDataType.STRING));
+        if (job != CitizenJob.JANISSARY && job != CitizenJob.CITIZEN) {
+            pdc.set(npcJobKey, PersistentDataType.STRING, CitizenJob.CITIZEN.name());
+        }
+        updateVillagerLabel(v);
+    }
+
     private void updateVillagerLabel(Villager v) {
         String name = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
         CitizenJob job = CitizenJob.fromString(v.getPersistentDataContainer().get(npcJobKey, PersistentDataType.STRING));
@@ -2526,7 +2536,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
         // 2. Привязка жителя (или Магистра Тарика) к конкретной кровати (ПКМ с любой кроватью в руке!)
         if (isBedMaterial(handType)) {
-            if (cityId != null && !canCommandCity(p, cityId) && !p.isOp()) {
+            if (cityId != null && !isCityMember(cityId, p.getUniqueId()) && !canCommandCity(p, cityId) && !p.isOp()) {
                 event.setCancelled(true);
                 p.sendMessage("§cПривязывать жителей к кроватям могут только участники этого города.");
                 return;
@@ -2550,7 +2560,8 @@ public class SultanateModule implements Listener, TabCompleter {
 
         if (cityId != null) {
             ensureCitizenIdentity(v, cityId);
-            if (p.isSneaking() && handType == Material.AIR && canCommandCity(p, cityId)) {
+            if (p.isSneaking() && handType == Material.AIR
+                    && (isCityMember(cityId, p.getUniqueId()) || canCommandCity(p, cityId) || p.isOp())) {
                 event.setCancelled(true);
                 if (plugin.getVillagerWorkModule() != null) {
                     plugin.getVillagerWorkModule().sendWorkCard(p, v);

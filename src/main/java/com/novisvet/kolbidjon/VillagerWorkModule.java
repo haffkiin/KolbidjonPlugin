@@ -9,16 +9,19 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
+import org.bukkit.entity.memory.MemoryKey;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -99,24 +103,46 @@ public class VillagerWorkModule implements Listener {
         FARM_TO_CROP,
         FARM_TO_BONEMEAL,
         FARM_FETCH_BONEMEAL,
+        FARM_FETCH_SEEDS,
+        FARM_TO_PLANT,
+        FARM_PATROL,
         FARM_DEPOSIT_HARVEST
     }
+
+    private record FarmScanResult(
+            Location nearestMature,
+            Location nearestEmptyFarmland,
+            Location nearestGrowing,
+            Material dominantCrop,
+            boolean hasAnyFarmBlock
+    ) {}
 
     private static final class WorkerState {
         Phase phase = Phase.TO_INTERIOR;
         Location targetLoc = null;
+        Location effectLoc = null;
         long phaseStartedAt = 0L;
         long phaseDurationMs = 0L;
+        long lastProgressAt = 0L;
+        Location lastProgressLoc = null;
         int interiorVisitsDone = 0;
         List<Location> cachedInterior = Collections.emptyList();
+        int cachedInteriorCount = 0;
         int cachedTier = 1;
         boolean cachedRoof = false;
         long lastScanAt = 0L;
+        long lastFarmScanAt = 0L;
+        boolean lastFarmHasBlocks = false;
+        int inWaterSeconds = 0;
         String status = "Готовится к смене";
         int producedToday = 0;
         final List<ItemStack> harvestBasket = new ArrayList<>();
         int bonemealPouch = 0;
+        Material seedPouchType = null;
+        int seedPouchCount = 0;
         int cropsHarvestedTrip = 0;
+        final Map<String, Long> unreachableUntil = new HashMap<>();
+        Location lastKnownChestLoc = null;
     }
 
     private static final Map<String, WorkProfile> PROFILES = buildProfiles();
@@ -153,6 +179,10 @@ public class VillagerWorkModule implements Listener {
         if (workTask != null) {
             workTask.cancel();
             workTask = null;
+        }
+        // Safely return any held farmer harvest/bonemeal/seeds to loaded chests on shutdown
+        for (WorkerState st : workerStates.values()) {
+            flushFarmerPouchesToChest(st, st.lastKnownChestLoc);
         }
         pendingBinds.clear();
         workerStates.clear();
@@ -251,7 +281,11 @@ public class VillagerWorkModule implements Listener {
 
         map.put("FISHERMAN", new WorkProfile(
                 "FISHERMAN", "Рыбак", Material.BARREL,
-                EnumSet.of(Material.WATER, Material.CAMPFIRE, Material.LANTERN, Material.BARREL),
+                EnumSet.of(
+                        Material.WATER, Material.CAMPFIRE, Material.SOUL_CAMPFIRE,
+                        Material.LANTERN, Material.SOUL_LANTERN, Material.BARREL,
+                        Material.DRIED_KELP_BLOCK, Material.WATER_CAULDRON
+                ),
                 List.of(
                         new RawOption(Material.STRING, 1, "1 Нить"),
                         new RawOption(Material.STICK, 1, "1 Палка")
@@ -486,7 +520,129 @@ public class VillagerWorkModule implements Listener {
         return WORK_RADIUS_PRESETS[0];
     }
 
+    public static boolean shouldBarrelBindStation(boolean sneaking) {
+        return !sneaking;
+    }
+
+    public static boolean canStationActAsFallbackChest(String profKey, Material stationMat) {
+        return "FISHERMAN".equalsIgnoreCase(profKey) && stationMat == Material.BARREL;
+    }
+
+    public static boolean isHazardousWalkBlock(Material mat) {
+        if (mat == null) return false;
+        return switch (mat) {
+            case WATER, LAVA, CAMPFIRE, SOUL_CAMPFIRE, LAVA_CAULDRON,
+                    MAGMA_BLOCK, FIRE, SOUL_FIRE, CACTUS, SWEET_BERRY_BUSH, POWDER_SNOW -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean isSafeStandSpot(Material floorMat, boolean floorSolid,
+                                          Material feetMat, boolean feetPassable,
+                                          Material headMat, boolean headPassable) {
+        if (floorMat == null || !floorSolid || isHazardousWalkBlock(floorMat)) return false;
+        if (feetMat != null && (!feetPassable || isHazardousWalkBlock(feetMat))) return false;
+        if (headMat != null && (!headPassable || isHazardousWalkBlock(headMat))) return false;
+        return true;
+    }
+
+    public static boolean isWithinReach(double ax, double ay, double az,
+                                        double bx, double by, double bz,
+                                        double maxHoriz, double maxVert) {
+        double dx = ax - bx;
+        double dz = az - bz;
+        return (dx * dx + dz * dz) <= maxHoriz * maxHoriz && Math.abs(ay - by) <= maxVert;
+    }
+
+    public static boolean shouldResetDailyProduction(long worldTime) {
+        long t = Math.floorMod(worldTime, 24000L);
+        return t >= 12000L;
+    }
+
+    public static boolean matchesExpectedStation(Material expected, Material clicked) {
+        if (expected == null) return true;
+        String expProf = professionKeyFromWorkstation(expected);
+        String clkProf = professionKeyFromWorkstation(clicked);
+        return expProf != null && expProf.equals(clkProf);
+    }
+
+    public static Material cropBlockForSeed(Material seed) {
+        if (seed == null) return null;
+        return switch (seed) {
+            case WHEAT_SEEDS -> Material.WHEAT;
+            case BEETROOT_SEEDS -> Material.BEETROOTS;
+            case CARROT -> Material.CARROTS;
+            case POTATO -> Material.POTATOES;
+            default -> null;
+        };
+    }
+
+    public static Material seedForCropBlock(Material crop) {
+        if (crop == null) return null;
+        return switch (crop) {
+            case WHEAT -> Material.WHEAT_SEEDS;
+            case BEETROOTS -> Material.BEETROOT_SEEDS;
+            case CARROTS -> Material.CARROT;
+            case POTATOES -> Material.POTATO;
+            default -> null;
+        };
+    }
+
+    public static Material pickBestSeedFromChest(Map<Material, Integer> counts, Material dominantCrop) {
+        if (counts == null || counts.isEmpty()) return null;
+        if (dominantCrop != null) {
+            Material domSeed = seedForCropBlock(dominantCrop);
+            if (domSeed != null && counts.getOrDefault(domSeed, 0) > 0) {
+                return domSeed;
+            }
+        }
+        Material[] order = {Material.WHEAT_SEEDS, Material.BEETROOT_SEEDS, Material.CARROT, Material.POTATO};
+        for (Material candidate : order) {
+            if (counts.getOrDefault(candidate, 0) > 0) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    public static boolean shouldUseRealFarmMode(boolean hasCustomBounds, boolean hasFarmBlocksInBounds) {
+        return hasCustomBounds || hasFarmBlocksInBounds;
+    }
+
+    public static boolean isMoveStuck(long elapsedMs, long stuckMs) {
+        return stuckMs >= 4500L || elapsedMs >= 18_000L;
+    }
+
+    public static boolean canReachAcrossGapWhenStuck(double distSq) {
+        return distSq <= 3.6 * 3.6;
+    }
+
     // ==================== Interaction: Binding Station, Chest & Inspect ====================
+
+    private boolean canManageCityWorkers(Player p, String cityId) {
+        if (p == null || cityId == null) return false;
+        if (p.isOp() || p.hasPermission("kolbidjon.city.admin") || p.hasPermission("kolbidjon.admin")) return true;
+        return sultanate.isCityMember(cityId, p.getUniqueId()) || sultanate.canCommandCity(p, cityId);
+    }
+
+    private boolean isBoundFarmer(Villager v) {
+        if (v == null) return false;
+        String stationRaw = v.getPersistentDataContainer().get(workStationKey, PersistentDataType.STRING);
+        if (stationRaw == null) return false;
+        if ("FARMER".equals(getVillagerProfKey(v))) return true;
+        Location loc = resolveLoadedLocation(stationRaw);
+        return loc != null && loc.getBlock().getType() == Material.COMPOSTER;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVillagerCropGrief(EntityChangeBlockEvent event) {
+        if (!(event.getEntity() instanceof Villager v)) return;
+        if (!isBoundFarmer(v)) return;
+        if (isHarvestableCrop(event.getBlock().getType()) || isHarvestableCrop(event.getTo())) {
+            // Prevent vanilla HarvestFarmland AI from stealing crops into hidden villager inventory
+            event.setCancelled(true);
+        }
+    }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onVillagerInteract(PlayerInteractEntityEvent event) {
@@ -508,7 +664,7 @@ public class VillagerWorkModule implements Listener {
 
         // Stick on any city villager -> adjust custom workshop/room radius (4..24 blocks)
         if (holdingStick && cityId != null) {
-            if (!sultanate.canCommandCity(p, cityId) && !p.isOp()) {
+            if (!canManageCityWorkers(p, cityId)) {
                 event.setCancelled(true);
                 p.sendMessage("§cНастраивать радиус мастерской могут только участники этого города.");
                 return;
@@ -539,8 +695,8 @@ public class VillagerWorkModule implements Listener {
         }
 
         // Hoe on Farmer -> set or reset custom farm boundaries
-        if (holdingHoe && cityId != null && "FARMER".equals(getVillagerProfKey(v))) {
-            if (!sultanate.canCommandCity(p, cityId) && !p.isOp()) {
+        if (holdingHoe && cityId != null && ("FARMER".equals(getVillagerProfKey(v)) || isBoundFarmer(v))) {
+            if (!canManageCityWorkers(p, cityId)) {
                 event.setCancelled(true);
                 p.sendMessage("§cРазмечать границы фермы могут только участники этого города.");
                 return;
@@ -549,6 +705,11 @@ public class VillagerWorkModule implements Listener {
             String vName = getVillagerDisplayName(v);
             if (p.isSneaking()) {
                 v.getPersistentDataContainer().remove(farmBoundsKey);
+                WorkerState st = workerStates.get(v.getUniqueId());
+                if (st != null) {
+                    st.lastFarmScanAt = 0L;
+                    st.unreachableUntil.clear();
+                }
                 p.playSound(v.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 0.9f);
                 p.sendMessage("§e[Ферма] §fГраницы фермы для §e" + vName + " §fсброшены (теперь стандартные ±10 бл. вокруг Компостницы).");
             } else {
@@ -561,11 +722,9 @@ public class VillagerWorkModule implements Listener {
             return;
         }
 
-        // Barrel disambiguation: Shift+ПКМ = chest; for Fisherman without station = station; otherwise chest
+        // Barrel disambiguation: plain RMB = Fisherman station (works for ANY villager!); Shift+RMB = chest/storage
         if (holdingBarrel) {
-            String currentProf = getVillagerProfKey(v);
-            boolean hasStation = v.getPersistentDataContainer().has(workStationKey, PersistentDataType.STRING);
-            if (!p.isSneaking() && ("FISHERMAN".equals(currentProf) || (!hasStation && "NONE".equals(currentProf)))) {
+            if (shouldBarrelBindStation(p.isSneaking())) {
                 holdingStation = true;
             } else {
                 holdingChest = true;
@@ -576,7 +735,7 @@ public class VillagerWorkModule implements Listener {
             if (cityId == null) {
                 return;
             }
-            if (!sultanate.canCommandCity(p, cityId) && !p.isOp()) {
+            if (!canManageCityWorkers(p, cityId)) {
                 event.setCancelled(true);
                 p.sendMessage("§cПривязывать рабочих жителей могут только участники этого города.");
                 return;
@@ -593,6 +752,9 @@ public class VillagerWorkModule implements Listener {
                 WorkProfile prof = profileFor(targetProf);
                 p.sendMessage("§a[Работа] §fВыбран §e" + vName + " §7(" + (prof != null ? prof.russianName() : targetProf)
                         + ")§f! Нажмите §eПКМ по нужному станку в здании §f(30 сек).");
+                if (holdingBarrel) {
+                    p.sendMessage("§7(Чтобы привязать бочку именно как склад — используй §fShift+ПКМ бочкой §7или §fПКМ сундуком§7.)");
+                }
             } else {
                 pendingBinds.put(p.getUniqueId(), new PendingBind(
                         v.getUniqueId(), BindKind.CHEST, null, null, System.currentTimeMillis() + 30_000L));
@@ -603,13 +765,13 @@ public class VillagerWorkModule implements Listener {
         }
 
         // Shift + ПКМ пустой рукой: показать полную рабочую карточку жителя
-        if (p.isSneaking() && handType == Material.AIR && cityId != null && sultanate.canCommandCity(p, cityId)) {
+        if (p.isSneaking() && handType == Material.AIR && cityId != null && canManageCityWorkers(p, cityId)) {
             event.setCancelled(true);
             sendWorkCard(p, v);
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.LOW)
     public void onBindBlockClick(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
@@ -628,6 +790,15 @@ public class VillagerWorkModule implements Listener {
         if (bind.kind() == BindKind.STATION) {
             String clickedProf = professionKeyFromWorkstation(clickedType);
             if (clickedProf == null) return;
+            if (!matchesExpectedStation(bind.expectedStation(), clickedType)) {
+                event.setCancelled(true);
+                WorkProfile expectedProf = profileFor(professionKeyFromWorkstation(bind.expectedStation()));
+                p.sendMessage("§e[Работа] §fВы выбрали станок для §e"
+                        + (expectedProf != null ? expectedProf.russianName() : bind.expectedStation().name())
+                        + "§f — нажмите ПКМ именно по этому станку.");
+                p.playSound(block.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+                return;
+            }
             event.setCancelled(true);
             pendingBinds.remove(p.getUniqueId());
 
@@ -638,16 +809,18 @@ public class VillagerWorkModule implements Listener {
             }
 
             String locKey = serializeBlockLoc(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
-            // Check if already claimed by another living villager
+            // Check if already claimed by another living villager whose PDC still points here
             if (isWorkstationClaimedByOther(locKey, v.getUniqueId(), workstationClaims)) {
                 UUID otherId = workstationClaims.get(locKey);
                 Entity other = otherId != null ? Bukkit.getEntity(otherId) : null;
-                if (other instanceof Villager ov && ov.isValid()) {
+                if (other instanceof Villager ov && ov.isValid()
+                        && locKey.equals(ov.getPersistentDataContainer().get(workStationKey, PersistentDataType.STRING))) {
                     p.sendMessage("§cЭтот станок уже занят жителем §e" + getVillagerDisplayName(ov)
                             + "§c! Поставь второй станок для второго работника.");
                     p.playSound(block.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.9f, 1.0f);
                     return;
                 }
+                workstationClaims.remove(locKey);
             }
 
             // Release old station claim if any
@@ -659,7 +832,7 @@ public class VillagerWorkModule implements Listener {
             v.getPersistentDataContainer().set(workStationKey, PersistentDataType.STRING, locKey);
             workstationClaims.put(locKey, v.getUniqueId());
 
-            // Sync villager profession to match station
+            // Sync villager profession, vanilla JOB_SITE memory, and overhead city nametag
             Villager.Profession bukkitProf = resolveBukkitProfession(clickedProf);
             if (bukkitProf != null) {
                 v.setProfession(bukkitProf);
@@ -670,11 +843,22 @@ public class VillagerWorkModule implements Listener {
                     v.setVillagerExperience(1);
                 }
             }
+            try {
+                v.setMemory(MemoryKey.JOB_SITE, block.getLocation());
+            } catch (Throwable ignored) {
+            }
+            if (sultanate != null) {
+                sultanate.syncCitizenProfessionLabel(v);
+            }
 
             WorkProfile profile = profileFor(clickedProf);
             WorkerState st = workerStates.computeIfAbsent(v.getUniqueId(), k -> new WorkerState());
             st.lastScanAt = 0L; // Force rescan of workshop interior
+            st.lastFarmScanAt = 0L;
+            st.unreachableUntil.clear();
             st.phase = Phase.TO_INTERIOR;
+            st.targetLoc = null;
+            st.effectLoc = null;
 
             Location fx = block.getLocation().add(0.5, 1.0, 0.5);
             block.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, fx, 14, 0.4, 0.3, 0.4, 0.02);
@@ -683,7 +867,11 @@ public class VillagerWorkModule implements Listener {
                     + (profile != null ? profile.russianName() : clickedProf) + " §7("
                     + block.getX() + ", " + block.getY() + ", " + block.getZ() + ")§a!");
             if (!v.getPersistentDataContainer().has(workChestKey, PersistentDataType.STRING)) {
-                p.sendMessage("§7Теперь привяжи ему рабочий сундук: §fПКМ сундуком по жителю → ПКМ по сундуку§7.");
+                if (canStationActAsFallbackChest(clickedProf, clickedType)) {
+                    p.sendMessage("§7Бочка Рыбака уже работает и как склад! Клади туда §e1 Нить или 1 Палку§7 (или привяжи отдельный сундук: §fПКМ сундуком / Shift+ПКМ бочкой§7).");
+                } else {
+                    p.sendMessage("§7Теперь привяжи ему рабочий сундук: §fПКМ сундуком по жителю → ПКМ по сундуку§7.");
+                }
             }
         } else if (bind.kind() == BindKind.CHEST) {
             if (!isWorkChestMaterial(clickedType)) return;
@@ -707,7 +895,11 @@ public class VillagerWorkModule implements Listener {
             p.sendMessage("§a✔ Рабочий сундук для §e" + getVillagerDisplayName(v) + " §aпривязан §7("
                     + block.getX() + ", " + block.getY() + ", " + block.getZ() + ")§a!");
             if (profile != null) {
-                p.sendMessage("§7Клади в этот сундук сырьё (§e" + profile.rawSummary() + "§7) — житель будет пахать весь день и складывать туда продукцию.");
+                if ("FARMER".equals(profile.professionKey())) {
+                    p.sendMessage("§7Клади туда §eКостную муку §7(для ускорения роста) и §eСемена §7(для засадки пустой пашни) — урожай Фермер сложит сюда же.");
+                } else {
+                    p.sendMessage("§7Клади в этот сундук сырьё (§e" + profile.rawSummary() + "§7) — житель будет пахать весь день и складывать туда продукцию.");
+                }
             }
         } else if (bind.kind() == BindKind.FARM_CORNER_1) {
             event.setCancelled(true);
@@ -741,12 +933,17 @@ public class VillagerWorkModule implements Listener {
                 return;
             }
             v.getPersistentDataContainer().set(farmBoundsKey, PersistentDataType.STRING, serializeFarmBounds(bounds));
+            WorkerState st = workerStates.get(v.getUniqueId());
+            if (st != null) {
+                st.lastFarmScanAt = 0L;
+                st.unreachableUntil.clear();
+            }
             p.playSound(c2, Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.25f);
             showFarmBoundsParticles(p, bounds);
             p.sendMessage("§a✔ Границы фермы для §e" + getVillagerDisplayName(v) + " §aзаданы: §f"
                     + bounds.widthX() + "×" + bounds.widthZ() + " бл. §7(["
                     + bounds.minX() + "," + bounds.minZ() + "] → [" + bounds.maxX() + "," + bounds.maxZ() + "])§a!");
-            p.sendMessage("§7Фермер будет сам собирать созревшие грядки, пересаживать их, удобрять §fКостной мукой §7из сундука и складывать урожай в сундук.");
+            p.sendMessage("§7Фермер будет собирать, пересаживать и засаживать пустую пашню семенами из сундука, удобрять §fКостной мукой §7и складывать урожай в сундук.");
         }
     }
 
@@ -757,17 +954,30 @@ public class VillagerWorkModule implements Listener {
         String stationRaw = v.getPersistentDataContainer().get(workStationKey, PersistentDataType.STRING);
         String chestRaw = v.getPersistentDataContainer().get(workChestKey, PersistentDataType.STRING);
         WorkerState st = workerStates.get(v.getUniqueId());
+        Location stationPreview = resolveLoadedLocation(stationRaw);
+
+        String chestLine;
+        if (chestRaw != null) {
+            chestLine = "§a" + formatCoords(chestRaw);
+        } else if (stationPreview != null && canStationActAsFallbackChest(profKey, stationPreview.getBlock().getType())) {
+            chestLine = "§a" + formatCoords(stationRaw) + " §7(бочка-станок; Shift+ПКМ бочкой — отдельный)";
+        } else {
+            chestLine = "§cне привязан §7(ПКМ сундуком по жителю)";
+        }
 
         p.sendMessage("§8§m----------------------------------------");
         p.sendMessage("§6§lРабочая карточка: §e" + name + " §7(" + (profile != null ? profile.russianName() : "Без профессии") + ")");
         p.sendMessage("§7• Станок: " + (stationRaw != null ? "§a" + formatCoords(stationRaw) : "§cне привязан §7(ПКМ станком по жителю)"));
-        p.sendMessage("§7• Рабочий сундук: " + (chestRaw != null ? "§a" + formatCoords(chestRaw) : "§cне привязан §7(ПКМ сундуком по жителю)"));
+        p.sendMessage("§7• Рабочий сундук: " + chestLine);
         if (profile != null) {
-            p.sendMessage("§7• Сырьё (класть в сундук): §f" + profile.rawSummary());
+            if ("FARMER".equals(profKey)) {
+                p.sendMessage("§7• Полевые припасы (в сундук): §fКостная мука (удобрение) и Семена (засадка пашни)");
+            } else {
+                p.sendMessage("§7• Сырьё (класть в сундук): §f" + profile.rawSummary());
+            }
         }
         int workRad = getWorkRadius(v);
         p.sendMessage("§7• Радиус помещения: §b±" + workRad + " бл. §8(ПКМ палкой по жителю — изменить)");
-        Location stationPreview = resolveLoadedLocation(stationRaw);
         if (stationPreview != null && !"FARMER".equals(profKey)) {
             showWorkRadiusParticles(p, stationPreview, workRad);
         }
@@ -779,10 +989,11 @@ public class VillagerWorkModule implements Listener {
             } else {
                 p.sendMessage("§7• Границы фермы: §f±10 бл. вокруг Компостницы §8(ПКМ мотыгой по фермеру — задать свои)");
             }
-            p.sendMessage("§7• Полевые работы: §aсобирает, пересаживает грядки и тратит Костную муку из сундука");
+            p.sendMessage("§7• Полевые работы: §aсобирает, пересаживает, сажает пустую пашню и удобряет Костной мукой");
         }
         if (st != null && stationRaw != null) {
-            p.sendMessage("§7• Мастерская: §bУр. " + st.cachedTier + " §7(интерьер: " + st.cachedInterior.size()
+            int interiorDisp = Math.max(st.cachedInteriorCount, st.cachedInterior.size());
+            p.sendMessage("§7• Мастерская: §bУр. " + st.cachedTier + " §7(интерьер: " + interiorDisp
                     + " бл., крыша: " + (st.cachedRoof ? "§aда" : "§cнет") + "§7)");
             p.sendMessage("§7• Статус: §f" + st.status + " §7| Сделано сегодня: §a" + st.producedToday);
         }
@@ -794,6 +1005,7 @@ public class VillagerWorkModule implements Listener {
     private void tickWorkers() {
         if (sultanate == null) return;
         long now = System.currentTimeMillis();
+        Set<UUID> tickedThisPass = new HashSet<>();
 
         for (String cityId : sultanate.getAllCityIds()) {
             Location center = sultanate.getCityCenter(cityId);
@@ -802,7 +1014,9 @@ public class VillagerWorkModule implements Listener {
 
             boolean playerNear = false;
             for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online.getWorld().equals(world) && online.getLocation().distanceSquared(center) < 180 * 180) {
+                if (online.getWorld().equals(world)
+                        && (online.getLocation().distanceSquared(center) < 180 * 180
+                        || sultanate.isInCityTerritory(cityId, online.getLocation()))) {
                     playerNear = true;
                     break;
                 }
@@ -810,9 +1024,10 @@ public class VillagerWorkModule implements Listener {
             if (!playerNear) continue;
 
             boolean workingHours = isWorkingTime(world.getTime(), world.isThundering());
+            boolean isNight = shouldResetDailyProduction(world.getTime());
 
-            for (Entity ent : world.getNearbyEntities(center, 128, 80, 128, e -> e instanceof Villager)) {
-                Villager v = (Villager) ent;
+            List<Villager> cityVillagers = collectCityVillagers(cityId, center, tickedThisPass);
+            for (Villager v : cityVillagers) {
                 if (sultanate.isSpecialNpc(v) || v.isLeashed()) continue;
 
                 PersistentDataContainer pdc = v.getPersistentDataContainer();
@@ -824,13 +1039,30 @@ public class VillagerWorkModule implements Listener {
                 workstationClaims.putIfAbsent(stationRaw, v.getUniqueId());
 
                 WorkerState st = workerStates.computeIfAbsent(v.getUniqueId(), k -> new WorkerState());
+
+                Location stationLoc = resolveLoadedLocation(stationRaw);
+                Location chestLoc = chestRaw != null ? resolveLoadedLocation(chestRaw) : null;
+                if (stationLoc != null) {
+                    String resolvedProf = professionKeyFromWorkstation(stationLoc.getBlock().getType());
+                    if (chestLoc == null && canStationActAsFallbackChest(resolvedProf, stationLoc.getBlock().getType())
+                            && stationLoc.getBlock().getState() instanceof Container) {
+                        chestLoc = stationLoc;
+                    }
+                }
+                if (chestLoc != null) {
+                    st.lastKnownChestLoc = chestLoc;
+                }
+
                 if (!workingHours) {
-                    st.status = "Отдыхает (ночь/гроза)";
-                    st.producedToday = 0;
+                    st.status = world.isThundering() ? "Пережидает грозу" : "Отдыхает (ночь)";
+                    if (isNight) {
+                        st.producedToday = 0;
+                    }
+                    // Safely flush farmer harvest/pouches on dusk/storm so nothing is lost
+                    flushFarmerPouchesToChest(st, chestLoc != null ? chestLoc : st.lastKnownChestLoc);
                     continue;
                 }
 
-                Location stationLoc = resolveLoadedLocation(stationRaw);
                 if (stationLoc == null) continue;
 
                 String profKey = professionKeyFromWorkstation(stationLoc.getBlock().getType());
@@ -841,7 +1073,33 @@ public class VillagerWorkModule implements Listener {
                 WorkProfile profile = profileFor(profKey);
                 if (profile == null) continue;
 
-                Location chestLoc = chestRaw != null ? resolveLoadedLocation(chestRaw) : null;
+                // Keep villager profession & vanilla JOB_SITE synced with bound workstation
+                if (!profKey.equals(getVillagerProfKey(v))) {
+                    Villager.Profession bukkitProf = resolveBukkitProfession(profKey);
+                    if (bukkitProf != null) {
+                        v.setProfession(bukkitProf);
+                        if (v.getVillagerExperience() <= 0) v.setVillagerExperience(1);
+                        sultanate.syncCitizenProfessionLabel(v);
+                    }
+                }
+
+                // Water rescue guard: if a Fisherman (or any worker) falls into water, guide/lift back to dry dock!
+                if (v.isInWater()) {
+                    st.inWaterSeconds++;
+                    Location dryHome = resolveSafeApproach(stationLoc, v.getLocation());
+                    if (dryHome != null) {
+                        moveVillagerTo(v, dryHome, 0.95);
+                        if (st.inWaterSeconds >= 5) {
+                            v.teleport(dryHome.clone().add(0.5, 0.1, 0.5));
+                            v.getPathfinder().stopPathfinding();
+                            st.inWaterSeconds = 0;
+                        }
+                    }
+                    continue;
+                } else {
+                    st.inWaterSeconds = 0;
+                }
+
                 if (chestLoc == null || !(chestLoc.getBlock().getState() instanceof Container)) {
                     st.status = "§eНет рабочего сундука";
                     continue;
@@ -862,6 +1120,35 @@ public class VillagerWorkModule implements Listener {
         }
     }
 
+    private List<Villager> collectCityVillagers(String cityId, Location center, Set<UUID> seen) {
+        List<Villager> out = new ArrayList<>();
+        World world = center.getWorld();
+        if (world == null) return out;
+        for (Entity ent : world.getNearbyEntities(center, 128, 80, 128, e -> e instanceof Villager)) {
+            if (ent instanceof Villager v && seen.add(v.getUniqueId())) {
+                out.add(v);
+            }
+        }
+        for (String raw : sultanate.getCityChunks(cityId)) {
+            String[] parts = raw.split(":");
+            if (parts.length != 3) continue;
+            World cw = Bukkit.getWorld(parts[0]);
+            if (cw == null) continue;
+            try {
+                int cx = Integer.parseInt(parts[1]);
+                int cz = Integer.parseInt(parts[2]);
+                if (!cw.isChunkLoaded(cx, cz)) continue;
+                for (Entity ent : cw.getChunkAt(cx, cz).getEntities()) {
+                    if (ent instanceof Villager v && seen.add(v.getUniqueId())) {
+                        out.add(v);
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
     private void scanWorkshop(Location stationLoc, String profKey, int radius, WorkerState st) {
         World w = stationLoc.getWorld();
         if (w == null) return;
@@ -869,18 +1156,59 @@ public class VillagerWorkModule implements Listener {
         int sy = stationLoc.getBlockY();
         int sz = stationLoc.getBlockZ();
 
+        boolean isFisherman = "FISHERMAN".equals(profKey);
+        int minDy = isFisherman ? -3 : -2;
+        int maxDy = 3;
+
         List<Location> found = new ArrayList<>();
+        Set<Long> countedWaterCols = isFisherman ? new HashSet<>() : null;
+        int interiorCount = 0;
+        int waterTierPoints = 0;
         int r = clampWorkRadius(radius);
+
         for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -2; dy <= 3; dy++) {
-                for (int dz = -r; dz <= r; dz++) {
+            for (int dz = -r; dz <= r; dz++) {
+                int bx = sx + dx;
+                int bz = sz + dz;
+                if (!w.isChunkLoaded(bx >> 4, bz >> 4)) continue;
+                for (int dy = maxDy; dy >= minDy; dy--) {
                     if (dx == 0 && dy == 0 && dz == 0) continue;
-                    int bx = sx + dx;
-                    int bz = sz + dz;
-                    if (!w.isChunkLoaded(bx >> 4, bz >> 4)) continue;
-                    Block b = w.getBlockAt(bx, sy + dy, bz);
-                    if (isInteriorBlock(profKey, b.getType())) {
-                        found.add(b.getLocation());
+                    int by = sy + dy;
+                    if (by < w.getMinHeight() || by >= w.getMaxHeight()) continue;
+                    Block b = w.getBlockAt(bx, by, bz);
+                    Material mat = b.getType();
+
+                    boolean isWaterSpot = false;
+                    if (isFisherman) {
+                        if (mat == Material.WATER) {
+                            isWaterSpot = true;
+                        } else if ((mat == Material.ICE || mat == Material.FROSTED_ICE)
+                                && by - 1 >= w.getMinHeight()
+                                && w.getBlockAt(bx, by - 1, bz).getType() == Material.WATER) {
+                            // WinterWorld frozen river/lake surface counts as a fishing spot!
+                            isWaterSpot = true;
+                        }
+                    }
+
+                    if (isWaterSpot) {
+                        long colKey = (((long) bx) << 32) ^ (bz & 0xffffffffL);
+                        if (!countedWaterCols.add(colKey)) continue;
+                        if (waterTierPoints < 8) {
+                            waterTierPoints++;
+                            interiorCount++;
+                        }
+                        // Only add water spots that have a safe dry dock/shore spot adjacent to fish from!
+                        if (found.size() < 48 && resolveSafeApproach(b.getLocation(), stationLoc) != null) {
+                            found.add(b.getLocation());
+                        }
+                        continue;
+                    }
+
+                    if (isInteriorBlock(profKey, mat)) {
+                        interiorCount++;
+                        if (found.size() < 48) {
+                            found.add(b.getLocation());
+                        }
                     }
                 }
             }
@@ -895,8 +1223,9 @@ public class VillagerWorkModule implements Listener {
         }
 
         st.cachedInterior = found;
+        st.cachedInteriorCount = interiorCount;
         st.cachedRoof = hasRoof;
-        st.cachedTier = workshopTier(found.size(), hasRoof);
+        st.cachedTier = workshopTier(interiorCount, hasRoof);
     }
 
     private void stepWorkerStateMachine(Villager v, WorkProfile profile, Location stationLoc,
@@ -910,32 +1239,49 @@ public class VillagerWorkModule implements Listener {
                 if (elapsed >= 8000L) {
                     st.phase = Phase.TO_INTERIOR;
                     st.targetLoc = null;
+                    st.effectLoc = null;
                     st.phaseStartedAt = now;
                 }
             }
             case TO_INTERIOR -> {
                 if (st.targetLoc == null) {
-                    st.targetLoc = pickInteriorTarget(stationLoc, st.cachedInterior);
+                    Location workBlock = pickInteriorTarget(stationLoc, st.cachedInterior);
+                    Location standSpot = resolveSafeApproach(workBlock, v.getLocation());
+                    if (standSpot == null) {
+                        standSpot = resolveSafeApproach(stationLoc, v.getLocation());
+                    }
+                    st.effectLoc = workBlock;
+                    st.targetLoc = standSpot != null ? standSpot : stationLoc.clone();
                     st.phaseStartedAt = now;
-                    st.status = "Обходит мастерскую";
+                    st.status = "FISHERMAN".equals(profile.professionKey()) && isWaterOrIceBlock(workBlock)
+                            ? "Идёт к воде на рыбалку"
+                            : "Обходит мастерскую";
+                    moveVillagerTo(v, st.targetLoc, 0.72);
+                    return;
                 }
                 moveVillagerTo(v, st.targetLoc, 0.72);
-                if (isCloseEnough(v.getLocation(), st.targetLoc, 2.4) || elapsed >= 7500L) {
+                if (isCloseEnough(v.getLocation(), st.targetLoc, 2.4, 3.2) || elapsed >= 8000L) {
                     st.phase = Phase.AT_INTERIOR;
                     st.phaseStartedAt = now;
                     st.phaseDurationMs = workStepMs;
                 }
             }
             case AT_INTERIOR -> {
+                Location fxSource = st.effectLoc != null ? st.effectLoc : (st.targetLoc != null ? st.targetLoc : v.getLocation());
+                faceTarget(v, fxSource);
                 v.swingMainHand();
-                Location fxLoc = (st.targetLoc != null ? st.targetLoc : v.getLocation()).clone().add(0.5, 1.1, 0.5);
-                v.getWorld().spawnParticle(profile.workParticle(), fxLoc, 4, 0.3, 0.3, 0.3, 0.02);
+                Location fxLoc = fxSource.clone().add(0.5, 1.05, 0.5);
+                v.getWorld().spawnParticle(profile.workParticle(), fxLoc, 5, 0.3, 0.25, 0.3, 0.02);
+                if ("FISHERMAN".equals(profile.professionKey()) && isWaterOrIceBlock(fxSource)) {
+                    v.getWorld().spawnParticle(Particle.FISHING, fxLoc, 5, 0.35, 0.15, 0.35, 0.02);
+                }
                 if (elapsed < 1200L) {
-                    playWorkSound(v.getLocation(), profile.workSoundKey(), 0.45f, 1.05f);
+                    playWorkSound(fxLoc, profile.workSoundKey(), 0.45f, 1.05f);
                 }
                 if (elapsed >= st.phaseDurationMs) {
                     st.interiorVisitsDone++;
                     st.targetLoc = null;
+                    st.effectLoc = null;
                     if (st.interiorVisitsDone < 2 && !st.cachedInterior.isEmpty()) {
                         st.phase = Phase.TO_INTERIOR;
                     } else {
@@ -947,14 +1293,19 @@ public class VillagerWorkModule implements Listener {
                 }
             }
             case TO_STATION -> {
-                moveVillagerTo(v, stationLoc, 0.75);
-                if (isCloseEnough(v.getLocation(), stationLoc, 2.3) || elapsed >= 7500L) {
+                Location approach = resolveSafeApproach(stationLoc, v.getLocation());
+                Location dest = approach != null ? approach : stationLoc;
+                moveVillagerTo(v, dest, 0.75);
+                if (isCloseEnough(v.getLocation(), stationLoc, 2.5, 2.5)
+                        || isCloseEnough(v.getLocation(), dest, 2.0, 2.5)
+                        || elapsed >= 8000L) {
                     st.phase = Phase.AT_STATION;
                     st.phaseStartedAt = now;
                     st.phaseDurationMs = Math.max(3500L, workStepMs + 1000L);
                 }
             }
             case AT_STATION -> {
+                faceTarget(v, stationLoc);
                 v.swingMainHand();
                 Location fxLoc = stationLoc.clone().add(0.5, 1.15, 0.5);
                 v.getWorld().spawnParticle(profile.workParticle(), fxLoc, 6, 0.25, 0.25, 0.25, 0.03);
@@ -968,103 +1319,154 @@ public class VillagerWorkModule implements Listener {
                 }
             }
             case TO_CHEST -> {
-                moveVillagerTo(v, chestLoc, 0.75);
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.4) || elapsed >= 7500L) {
+                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
+                Location dest = approach != null ? approach : chestLoc;
+                moveVillagerTo(v, dest, 0.75);
+                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5)
+                        || isCloseEnough(v.getLocation(), dest, 2.0, 2.5)
+                        || elapsed >= 8000L) {
                     st.phase = Phase.AT_CHEST;
                     st.phaseStartedAt = now;
                 }
             }
             case AT_CHEST -> {
+                faceTarget(v, chestLoc);
                 v.swingMainHand();
                 performChestExchange(v, profile, chestLoc, st, now);
             }
             default -> {
                 st.phase = Phase.TO_INTERIOR;
                 st.targetLoc = null;
+                st.effectLoc = null;
                 st.phaseStartedAt = now;
             }
         }
     }
 
-    // ==================== Real Farmer Field Work (Harvest + Replant + Bonemeal) ====================
+    // ==================== Real Farmer Field Work (Harvest + Plant + Replant + Bonemeal) ====================
 
     private boolean stepFarmerRealWork(Villager v, Location stationLoc, Location chestLoc, WorkerState st, long now) {
-        FarmBounds bounds = resolveFarmBounds(v, stationLoc);
+        FarmBounds customBounds = parseFarmBounds(v.getPersistentDataContainer().get(farmBoundsKey, PersistentDataType.STRING));
+        FarmBounds bounds = customBounds != null ? customBounds : resolveFarmBounds(v, stationLoc);
         if (bounds == null) return false;
         World world = stationLoc.getWorld();
         if (world == null || !world.getName().equals(bounds.worldName())) return false;
 
-        long elapsed = now - st.phaseStartedAt;
+        // Clean expired unreachable-block markers
+        if (!st.unreachableUntil.isEmpty()) {
+            st.unreachableUntil.entrySet().removeIf(e -> now > e.getValue());
+        }
 
-        // 1. Continue an active farmer phase
+        // Respect quiet IDLE_WAIT (e.g. chest full pause — prevents 1-second spam loop!)
+        if (st.phase == Phase.IDLE_WAIT) {
+            if (now - st.phaseStartedAt < 8000L) {
+                return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks) || !st.harvestBasket.isEmpty();
+            }
+            st.phase = Phase.FARM_PATROL;
+            st.targetLoc = null;
+            st.phaseStartedAt = now;
+        }
+
         switch (st.phase) {
             case FARM_TO_CROP -> {
                 if (st.targetLoc == null || !isMatureCropBlock(st.targetLoc.getBlock())) {
-                    Location nextMature = findNearestCrop(world, bounds, v.getLocation(), true);
-                    if (nextMature != null && st.cropsHarvestedTrip < 6) {
-                        st.targetLoc = nextMature;
-                        st.phaseStartedAt = now;
-                        st.status = "Собирает урожай на ферме";
-                    } else if (!st.harvestBasket.isEmpty()) {
-                        st.phase = Phase.FARM_DEPOSIT_HARVEST;
-                        st.targetLoc = chestLoc;
-                        st.phaseStartedAt = now;
-                        st.status = "Несёт урожай в сундук";
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (scan.nearestMature() != null && st.cropsHarvestedTrip < 6) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
                         return true;
-                    } else {
-                        st.phase = Phase.TO_INTERIOR;
-                        st.targetLoc = null;
-                        st.phaseStartedAt = now;
-                        return false;
                     }
+                    if (st.bonemealPouch > 0 && st.cropsHarvestedTrip < 6 && scan.nearestGrowing() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                        return true;
+                    }
+                    if (!st.harvestBasket.isEmpty()) {
+                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        return true;
+                    }
+                    st.phase = Phase.FARM_PATROL;
+                    st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                    return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
-                moveVillagerTo(v, st.targetLoc, 0.82);
-                if (isCloseEnough(v.getLocation(), st.targetLoc, 2.3) || elapsed >= 7000L) {
+
+                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
+                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+
+                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
+                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                    markUnreachable(st, st.targetLoc, now);
+                    st.targetLoc = null;
+                    return true;
+                }
+
+                if (arrived || stuck) {
+                    faceTarget(v, st.targetLoc);
                     harvestCropAndReplant(v, st.targetLoc.getBlock(), st);
                     st.cropsHarvestedTrip++;
                     st.targetLoc = null;
-                    Location nextMature = st.cropsHarvestedTrip < 6 ? findNearestCrop(world, bounds, v.getLocation(), true) : null;
-                    if (nextMature != null) {
-                        st.targetLoc = nextMature;
-                        st.phaseStartedAt = now;
+
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (st.cropsHarvestedTrip < 6 && scan.nearestMature() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
+                    } else if (st.cropsHarvestedTrip < 6 && st.bonemealPouch > 0 && scan.nearestGrowing() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
                     } else {
-                        st.phase = Phase.FARM_DEPOSIT_HARVEST;
-                        st.targetLoc = chestLoc;
-                        st.phaseStartedAt = now;
-                        st.status = "Несёт урожай в сундук";
+                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                     }
                 }
                 return true;
             }
             case FARM_DEPOSIT_HARVEST -> {
-                moveVillagerTo(v, chestLoc, 0.8);
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.4) || elapsed >= 7500L) {
+                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
+                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                    faceTarget(v, chestLoc);
                     v.swingMainHand();
-                    depositHarvestBasket(v, chestLoc, st);
+                    boolean deposited = depositHarvestBasket(v, chestLoc, st);
                     st.cropsHarvestedTrip = 0;
-                    st.phase = Phase.TO_INTERIOR;
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
+                    if (!deposited && !st.harvestBasket.isEmpty()) {
+                        // Chest full: pause 8s cleanly instead of spamming every second!
+                        st.phase = Phase.IDLE_WAIT;
+                    } else {
+                        st.phase = Phase.FARM_PATROL;
+                    }
                 }
                 return true;
             }
             case FARM_FETCH_BONEMEAL -> {
-                moveVillagerTo(v, chestLoc, 0.8);
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.4) || elapsed >= 7500L) {
+                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
+                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                    faceTarget(v, chestLoc);
                     v.swingMainHand();
                     int taken = fetchBonemealFromChest(chestLoc, 4 - st.bonemealPouch);
                     st.bonemealPouch += taken;
                     if (st.bonemealPouch > 0) {
-                        Location growing = findNearestCrop(world, bounds, v.getLocation(), false);
-                        if (growing != null) {
-                            st.phase = Phase.FARM_TO_BONEMEAL;
-                            st.targetLoc = growing;
-                            st.phaseStartedAt = now;
-                            st.status = "Удобряет грядки костной мукой";
+                        FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                        st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                        st.lastFarmScanAt = now;
+                        if (scan.nearestGrowing() != null) {
+                            beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
                             return true;
                         }
                     }
-                    st.phase = Phase.TO_INTERIOR;
+                    st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
                 }
@@ -1072,86 +1474,243 @@ public class VillagerWorkModule implements Listener {
             }
             case FARM_TO_BONEMEAL -> {
                 if (st.bonemealPouch <= 0) {
-                    st.phase = Phase.TO_INTERIOR;
+                    if (!st.harvestBasket.isEmpty()) {
+                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        return true;
+                    }
+                    st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
-                    return false;
+                    return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
                 if (st.targetLoc == null || !isGrowingCropBlock(st.targetLoc.getBlock())) {
-                    Location nextGrowing = findNearestCrop(world, bounds, v.getLocation(), false);
-                    if (nextGrowing != null) {
-                        st.targetLoc = nextGrowing;
-                        st.phaseStartedAt = now;
-                    } else {
-                        st.phase = Phase.TO_INTERIOR;
-                        st.targetLoc = null;
-                        st.phaseStartedAt = now;
-                        return false;
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (scan.nearestGrowing() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                        return true;
                     }
-                }
-                moveVillagerTo(v, st.targetLoc, 0.82);
-                if (isCloseEnough(v.getLocation(), st.targetLoc, 2.3) || elapsed >= 7000L) {
-                    applyBonemealToCrop(v, st.targetLoc.getBlock(), st);
+                    if (!st.harvestBasket.isEmpty()) {
+                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        return true;
+                    }
+                    st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
-                    // Check if any crop is now mature to harvest immediately!
-                    Location mature = findNearestCrop(world, bounds, v.getLocation(), true);
-                    if (mature != null) {
-                        st.phase = Phase.FARM_TO_CROP;
-                        st.targetLoc = mature;
-                        st.phaseStartedAt = now;
-                        st.status = "Собирает урожай на ферме";
-                    } else if (st.bonemealPouch > 0) {
-                        Location nextGrowing = findNearestCrop(world, bounds, v.getLocation(), false);
-                        if (nextGrowing != null) {
-                            st.targetLoc = nextGrowing;
-                            st.phaseStartedAt = now;
-                        } else {
-                            st.phase = Phase.TO_INTERIOR;
-                            st.phaseStartedAt = now;
-                        }
+                    st.phaseStartedAt = now;
+                    return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
+                }
+
+                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
+                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+
+                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
+                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                    markUnreachable(st, st.targetLoc, now);
+                    st.targetLoc = null;
+                    return true;
+                }
+
+                if (arrived || stuck) {
+                    faceTarget(v, st.targetLoc);
+                    applyBonemealToCrop(v, st.targetLoc.getBlock(), st);
+                    Block bonemealed = st.targetLoc.getBlock();
+                    st.targetLoc = null;
+
+                    if (isMatureCropBlock(bonemealed)) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, bonemealed.getLocation(), now, "Собирает урожай на ферме");
+                        return true;
+                    }
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (scan.nearestMature() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
+                    } else if (st.bonemealPouch > 0 && scan.nearestGrowing() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                    } else if (!st.harvestBasket.isEmpty()) {
+                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                     } else {
-                        st.phase = Phase.TO_INTERIOR;
+                        st.phase = Phase.FARM_PATROL;
                         st.phaseStartedAt = now;
                     }
                 }
                 return true;
             }
+            case FARM_FETCH_SEEDS -> {
+                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
+                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                    faceTarget(v, chestLoc);
+                    v.swingMainHand();
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (fetchSeedsFromChest(chestLoc, scan.dominantCrop(), st) > 0 && scan.nearestEmptyFarmland() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                        return true;
+                    }
+                    st.phase = Phase.FARM_PATROL;
+                    st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                }
+                return true;
+            }
+            case FARM_TO_PLANT -> {
+                if (st.seedPouchCount <= 0 || st.seedPouchType == null) {
+                    st.phase = Phase.FARM_PATROL;
+                    st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                    return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
+                }
+                if (st.targetLoc == null || !isEmptyFarmlandBlock(st.targetLoc.getBlock())) {
+                    FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                    st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                    st.lastFarmScanAt = now;
+                    if (scan.nearestEmptyFarmland() != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                        return true;
+                    }
+                    st.phase = Phase.FARM_PATROL;
+                    st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                    return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
+                }
+
+                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
+                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                updateMoveProgress(v, st, now);
+                long elapsed = now - st.phaseStartedAt;
+                long stuckMs = now - st.lastProgressAt;
+
+                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
+                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                    markUnreachable(st, st.targetLoc, now);
+                    st.targetLoc = null;
+                    return true;
+                }
+
+                if (arrived || stuck) {
+                    faceTarget(v, st.targetLoc);
+                    plantSeedOnFarmland(v, st.targetLoc.getBlock(), st);
+                    st.targetLoc = null;
+                    if (st.seedPouchCount > 0) {
+                        FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                        st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                        st.lastFarmScanAt = now;
+                        if (scan.nearestEmptyFarmland() != null) {
+                            beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                            return true;
+                        }
+                    }
+                    st.phase = Phase.FARM_PATROL;
+                    st.phaseStartedAt = now;
+                }
+                return true;
+            }
             default -> {
-                // Not currently in a farmer field phase: check if there's real field work waiting!
+                // Idle or patrol: check real field priorities (throttled scan every 3s when waiting!)
                 if (!st.harvestBasket.isEmpty()) {
-                    st.phase = Phase.FARM_DEPOSIT_HARVEST;
-                    st.targetLoc = chestLoc;
-                    st.phaseStartedAt = now;
-                    st.status = "Несёт урожай в сундук";
+                    beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                     return true;
                 }
-                Location mature = findNearestCrop(world, bounds, v.getLocation(), true);
-                if (mature != null) {
-                    st.phase = Phase.FARM_TO_CROP;
-                    st.targetLoc = mature;
+
+                boolean needScan = (now - st.lastFarmScanAt >= 3000L) || st.lastFarmScanAt == 0L;
+                if (!needScan) {
+                    if (shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks)) {
+                        stepFarmerPatrol(v, stationLoc, st, now);
+                        return true;
+                    }
+                    return false;
+                }
+
+                FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
+                st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
+                st.lastFarmScanAt = now;
+
+                if (scan.nearestMature() != null) {
                     st.cropsHarvestedTrip = 0;
-                    st.phaseStartedAt = now;
-                    st.status = "Собирает урожай на ферме";
+                    beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
                     return true;
                 }
-                Location growing = findNearestCrop(world, bounds, v.getLocation(), false);
-                if (growing != null) {
+                if (scan.nearestEmptyFarmland() != null) {
+                    if (st.seedPouchCount > 0 && st.seedPouchType != null) {
+                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                        return true;
+                    }
+                    if (chestHasPlantableSeed(chestLoc, scan.dominantCrop())) {
+                        beginFarmerMove(v, st, Phase.FARM_FETCH_SEEDS, chestLoc, now, "Идёт за семенами в сундук");
+                        return true;
+                    }
+                }
+                if (scan.nearestGrowing() != null) {
                     if (st.bonemealPouch > 0) {
-                        st.phase = Phase.FARM_TO_BONEMEAL;
-                        st.targetLoc = growing;
-                        st.phaseStartedAt = now;
-                        st.status = "Удобряет грядки костной мукой";
+                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
                         return true;
                     }
                     if (chestHasMaterial(chestLoc, Material.BONE_MEAL)) {
-                        st.phase = Phase.FARM_FETCH_BONEMEAL;
-                        st.targetLoc = chestLoc;
-                        st.phaseStartedAt = now;
-                        st.status = "Идёт за костной мукой";
+                        beginFarmerMove(v, st, Phase.FARM_FETCH_BONEMEAL, chestLoc, now, "Идёт за костной мукой");
                         return true;
                     }
                 }
+
+                if (shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks)) {
+                    st.phase = Phase.FARM_PATROL;
+                    stepFarmerPatrol(v, stationLoc, st, now);
+                    return true;
+                }
                 return false;
+            }
+        }
+    }
+
+    private void beginFarmerMove(Villager v, WorkerState st, Phase phase, Location target, long now, String status) {
+        st.phase = phase;
+        st.targetLoc = target != null ? target.clone() : null;
+        st.phaseStartedAt = now;
+        st.lastProgressAt = now;
+        st.lastProgressLoc = v.getLocation().clone();
+        st.status = status;
+        if (target != null) {
+            Location dest = resolveSafeApproach(target, v.getLocation());
+            moveVillagerTo(v, dest != null ? dest : target, 0.84);
+        }
+    }
+
+    private void updateMoveProgress(Villager v, WorkerState st, long now) {
+        Location cur = v.getLocation();
+        if (st.lastProgressLoc == null || !cur.getWorld().equals(st.lastProgressLoc.getWorld())) {
+            st.lastProgressLoc = cur.clone();
+            st.lastProgressAt = now;
+            return;
+        }
+        if (cur.distanceSquared(st.lastProgressLoc) >= 0.25) {
+            st.lastProgressLoc = cur.clone();
+            st.lastProgressAt = now;
+        }
+    }
+
+    private void markUnreachable(WorkerState st, Location loc, long now) {
+        if (loc == null || loc.getWorld() == null) return;
+        String key = serializeBlockLoc(loc.getWorld().getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+        st.unreachableUntil.put(key, now + 30_000L);
+    }
+
+    private void stepFarmerPatrol(Villager v, Location stationLoc, WorkerState st, long now) {
+        st.status = "Ухаживает за полем (ждёт созревания)";
+        if (now - st.phaseStartedAt >= 6000L) {
+            st.phaseStartedAt = now;
+            Location dest = resolveSafeApproach(stationLoc, v.getLocation());
+            if (dest != null && horizontalDistSq(v.getLocation(), dest) > 9.0) {
+                moveVillagerTo(v, dest, 0.65);
             }
         }
     }
@@ -1184,26 +1743,158 @@ public class VillagerWorkModule implements Listener {
         return b.getBlockData() instanceof Ageable ageable && ageable.getAge() < ageable.getMaximumAge();
     }
 
-    private Location findNearestCrop(World world, FarmBounds bounds, Location from, boolean mature) {
-        Location best = null;
-        double bestDistSq = Double.MAX_VALUE;
+    private boolean isEmptyFarmlandBlock(Block b) {
+        if (b == null || b.getType() != Material.FARMLAND) return false;
+        Block above = b.getRelative(BlockFace.UP);
+        return above.getType().isAir();
+    }
+
+    private FarmScanResult scanFarm(World world, FarmBounds bounds, Location from, Map<String, Long> unreachableUntil, long now) {
+        Location bestMature = null;
+        double bestMatureDist = Double.MAX_VALUE;
+        Location bestEmpty = null;
+        double bestEmptyDist = Double.MAX_VALUE;
+        Location bestGrowing = null;
+        double bestGrowingDist = Double.MAX_VALUE;
+        Map<Material, Integer> cropCounts = new HashMap<>();
+        boolean hasAny = false;
+        String wName = world.getName();
+
+        int minY = Math.max(world.getMinHeight(), bounds.minY());
+        int maxY = Math.min(world.getMaxHeight() - 1, bounds.maxY());
+
         for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
             for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
                 if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
-                for (int y = bounds.minY(); y <= bounds.maxY(); y++) {
+                for (int y = minY; y <= maxY; y++) {
                     Block b = world.getBlockAt(x, y, z);
-                    if (!isHarvestableCrop(b.getType())) continue;
-                    boolean ok = mature ? isMatureCropBlock(b) : isGrowingCropBlock(b);
-                    if (!ok) continue;
+                    Material mat = b.getType();
+                    if (mat == Material.FARMLAND) {
+                        hasAny = true;
+                        if (isEmptyFarmlandBlock(b)) {
+                            String key = serializeBlockLoc(wName, x, y, z);
+                            if (unreachableUntil.getOrDefault(key, 0L) <= now) {
+                                double dSq = b.getLocation().distanceSquared(from);
+                                if (dSq < bestEmptyDist) {
+                                    bestEmptyDist = dSq;
+                                    bestEmpty = b.getLocation();
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if (!isHarvestableCrop(mat)) continue;
+                    hasAny = true;
+                    cropCounts.merge(mat, 1, Integer::sum);
+                    String key = serializeBlockLoc(wName, x, y, z);
+                    if (unreachableUntil.getOrDefault(key, 0L) > now) continue;
                     double dSq = b.getLocation().distanceSquared(from);
-                    if (dSq < bestDistSq) {
-                        bestDistSq = dSq;
-                        best = b.getLocation();
+                    if (isMatureCropBlock(b)) {
+                        if (dSq < bestMatureDist) {
+                            bestMatureDist = dSq;
+                            bestMature = b.getLocation();
+                        }
+                    } else if (isGrowingCropBlock(b)) {
+                        if (dSq < bestGrowingDist) {
+                            bestGrowingDist = dSq;
+                            bestGrowing = b.getLocation();
+                        }
                     }
                 }
             }
         }
-        return best;
+
+        Material dominant = null;
+        int dominantCount = 0;
+        for (Map.Entry<Material, Integer> entry : cropCounts.entrySet()) {
+            if (entry.getValue() > dominantCount) {
+                dominantCount = entry.getValue();
+                dominant = entry.getKey();
+            }
+        }
+        return new FarmScanResult(bestMature, bestEmpty, bestGrowing, dominant, hasAny);
+    }
+
+    private void plantSeedOnFarmland(Villager v, Block farmlandBlock, WorkerState st) {
+        if (st.seedPouchCount <= 0 || st.seedPouchType == null || !isEmptyFarmlandBlock(farmlandBlock)) return;
+        Material cropMat = cropBlockForSeed(st.seedPouchType);
+        if (cropMat == null) return;
+
+        Block cropBlock = farmlandBlock.getRelative(BlockFace.UP);
+        cropBlock.setType(cropMat, false);
+        if (cropBlock.getBlockData() instanceof Ageable ageable) {
+            ageable.setAge(0);
+            cropBlock.setBlockData(ageable, false);
+        }
+        st.seedPouchCount--;
+        if (st.seedPouchCount <= 0) {
+            st.seedPouchType = null;
+        }
+
+        v.swingMainHand();
+        Location fx = cropBlock.getLocation().add(0.5, 0.35, 0.5);
+        cropBlock.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, fx, 6, 0.25, 0.15, 0.25, 0.02);
+        cropBlock.getWorld().playSound(fx, Sound.ITEM_CROP_PLANT, 0.7f, 1.05f);
+    }
+
+    private boolean chestHasPlantableSeed(Location chestLoc, Material dominantCrop) {
+        if (chestLoc == null || !(chestLoc.getBlock().getState() instanceof Container container)) return false;
+        return pickBestSeedFromChest(countMaterials(container.getInventory()), dominantCrop) != null;
+    }
+
+    private int fetchSeedsFromChest(Location chestLoc, Material dominantCrop, WorkerState st) {
+        if (chestLoc == null || !(chestLoc.getBlock().getState() instanceof Container container)) return 0;
+        Inventory inv = container.getInventory();
+        Map<Material, Integer> counts = countMaterials(inv);
+        Material chosen = st.seedPouchCount > 0 && st.seedPouchType != null
+                ? st.seedPouchType
+                : pickBestSeedFromChest(counts, dominantCrop);
+        if (chosen == null) return 0;
+        int want = Math.max(0, 8 - st.seedPouchCount);
+        int take = Math.min(want, counts.getOrDefault(chosen, 0));
+        if (take > 0) {
+            consumeMaterial(inv, chosen, take);
+            st.seedPouchType = chosen;
+            st.seedPouchCount += take;
+            Sound chestSound = chestLoc.getBlock().getType() == Material.BARREL ? Sound.BLOCK_BARREL_OPEN : Sound.BLOCK_CHEST_OPEN;
+            chestLoc.getWorld().playSound(chestLoc, chestSound, 0.45f, 1.2f);
+        }
+        return take;
+    }
+
+    private void flushFarmerPouchesToChest(WorkerState st, Location chestLoc) {
+        if (st == null || chestLoc == null || chestLoc.getWorld() == null) return;
+        if (!chestLoc.getWorld().isChunkLoaded(chestLoc.getBlockX() >> 4, chestLoc.getBlockZ() >> 4)) return;
+        if (!(chestLoc.getBlock().getState() instanceof Container container)) return;
+        Inventory inv = container.getInventory();
+
+        if (!st.harvestBasket.isEmpty()) {
+            List<ItemStack> remaining = new ArrayList<>();
+            for (ItemStack item : st.harvestBasket) {
+                if (hasSpaceFor(inv, item)) {
+                    inv.addItem(item);
+                } else {
+                    remaining.add(item);
+                }
+            }
+            st.harvestBasket.clear();
+            st.harvestBasket.addAll(remaining);
+        }
+        if (st.bonemealPouch > 0) {
+            ItemStack bm = new ItemStack(Material.BONE_MEAL, st.bonemealPouch);
+            if (hasSpaceFor(inv, bm)) {
+                inv.addItem(bm);
+                st.bonemealPouch = 0;
+            }
+        }
+        if (st.seedPouchCount > 0 && st.seedPouchType != null) {
+            ItemStack seeds = new ItemStack(st.seedPouchType, st.seedPouchCount);
+            if (hasSpaceFor(inv, seeds)) {
+                inv.addItem(seeds);
+                st.seedPouchCount = 0;
+                st.seedPouchType = null;
+            }
+        }
     }
 
     private void harvestCropAndReplant(Villager v, Block block, WorkerState st) {
@@ -1250,11 +1941,11 @@ public class VillagerWorkModule implements Listener {
         block.getWorld().playSound(fx, Sound.ITEM_BONE_MEAL_USE, 0.7f, 1.1f);
     }
 
-    private void depositHarvestBasket(Villager v, Location chestLoc, WorkerState st) {
-        if (st.harvestBasket.isEmpty()) return;
+    private boolean depositHarvestBasket(Villager v, Location chestLoc, WorkerState st) {
+        if (st.harvestBasket.isEmpty()) return true;
         if (!(chestLoc.getBlock().getState() instanceof Container container)) {
             st.status = "§eСундук не найден";
-            return;
+            return false;
         }
         Inventory inv = container.getInventory();
         boolean depositedAny = false;
@@ -1277,9 +1968,11 @@ public class VillagerWorkModule implements Listener {
             v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, fx, 8, 0.35, 0.25, 0.35, 0.02);
             Sound chestSound = chestLoc.getBlock().getType() == Material.BARREL ? Sound.BLOCK_BARREL_OPEN : Sound.BLOCK_CHEST_OPEN;
             v.getWorld().playSound(chestLoc, chestSound, 0.5f, 1.15f);
+            return true;
         } else {
             st.status = "§cРабочий сундук полон!";
             v.getWorld().spawnParticle(Particle.ANGRY_VILLAGER, chestLoc.clone().add(0.5, 1.2, 0.5), 4, 0.3, 0.2, 0.3, 0.01);
+            return false;
         }
     }
 
@@ -1532,6 +2225,88 @@ public class VillagerWorkModule implements Listener {
         return stationLoc.clone().add(dx, 0, dz);
     }
 
+    private boolean isWaterOrIceBlock(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        Material m = loc.getBlock().getType();
+        return m == Material.WATER || m == Material.ICE || m == Material.FROSTED_ICE;
+    }
+
+    private boolean isSafeStandBlock(Block feetBlock) {
+        if (feetBlock == null || feetBlock.getWorld() == null) return false;
+        World w = feetBlock.getWorld();
+        int y = feetBlock.getY();
+        if (y - 1 < w.getMinHeight() || y + 1 >= w.getMaxHeight()) return false;
+        Block floor = feetBlock.getRelative(BlockFace.DOWN);
+        Block head = feetBlock.getRelative(BlockFace.UP);
+        return isSafeStandSpot(
+                floor.getType(), floor.getType().isSolid(),
+                feetBlock.getType(), feetBlock.isPassable(),
+                head.getType(), head.isPassable()
+        );
+    }
+
+    /**
+     * Finds the nearest dry, non-hazardous standable block adjacent to a work block
+     * (prevents Fishermen from jumping into water and Butchers/Armorers from stepping onto campfires/lava!).
+     */
+    private Location resolveSafeApproach(Location workBlock, Location referenceLoc) {
+        if (workBlock == null || workBlock.getWorld() == null) return null;
+        World w = workBlock.getWorld();
+        int bx = workBlock.getBlockX();
+        int by = workBlock.getBlockY();
+        int bz = workBlock.getBlockZ();
+        if (!w.isChunkLoaded(bx >> 4, bz >> 4)) return null;
+
+        // If standing directly on this tile is already safe (e.g. a crop block on farmland)
+        Block direct = w.getBlockAt(bx, by, bz);
+        if (isSafeStandBlock(direct)) {
+            return direct.getLocation();
+        }
+        // If target is farmland itself, standing on the air/crop block directly above it is ideal
+        if (direct.getType() == Material.FARMLAND && by + 1 < w.getMaxHeight()) {
+            Block above = w.getBlockAt(bx, by + 1, bz);
+            if (isSafeStandBlock(above)) {
+                return above.getLocation();
+            }
+        }
+
+        Location ref = (referenceLoc != null && w.equals(referenceLoc.getWorld())) ? referenceLoc : workBlock;
+        Location best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                int x = bx + dx;
+                int z = bz + dz;
+                if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
+                for (int dy = -3; dy <= 2; dy++) {
+                    int y = by + dy;
+                    if (y - 1 < w.getMinHeight() || y + 1 >= w.getMaxHeight()) continue;
+                    Block candidate = w.getBlockAt(x, y, z);
+                    if (!isSafeStandBlock(candidate)) continue;
+                    double targetPenalty = (dx * dx + dz * dz) * 1.5 + Math.abs(dy) * 0.8;
+                    double refDist = candidate.getLocation().add(0.5, 0.0, 0.5).distanceSquared(ref);
+                    double score = targetPenalty + refDist * 0.15;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = candidate.getLocation();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private void faceTarget(Villager v, Location target) {
+        if (v == null || target == null || target.getWorld() == null || !target.getWorld().equals(v.getWorld())) return;
+        Location vLoc = v.getLocation();
+        double dx = (target.getBlockX() + 0.5) - vLoc.getX();
+        double dz = (target.getBlockZ() + 0.5) - vLoc.getZ();
+        if (dx * dx + dz * dz < 0.01) return;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        v.setRotation(yaw, 0.0f);
+    }
+
     private void moveVillagerTo(Villager v, Location target, double speed) {
         if (target == null || target.getWorld() == null || !target.getWorld().equals(v.getWorld())) return;
         try {
@@ -1540,9 +2315,16 @@ public class VillagerWorkModule implements Listener {
         }
     }
 
-    private boolean isCloseEnough(Location a, Location b, double dist) {
+    private double horizontalDistSq(Location a, Location b) {
+        if (a == null || b == null || a.getWorld() == null || !a.getWorld().equals(b.getWorld())) return Double.MAX_VALUE;
+        double dx = a.getX() - (b.getBlockX() + 0.5);
+        double dz = a.getZ() - (b.getBlockZ() + 0.5);
+        return dx * dx + dz * dz;
+    }
+
+    private boolean isCloseEnough(Location a, Location b, double maxHoriz, double maxVert) {
         if (a == null || b == null || a.getWorld() == null || !a.getWorld().equals(b.getWorld())) return false;
-        return a.distanceSquared(b.clone().add(0.5, 0.0, 0.5)) <= dist * dist;
+        return isWithinReach(a.getX(), a.getY(), a.getZ(), b.getBlockX() + 0.5, b.getBlockY(), b.getBlockZ() + 0.5, maxHoriz, maxVert);
     }
 
     private Location resolveLoadedLocation(String raw) {

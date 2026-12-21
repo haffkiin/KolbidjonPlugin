@@ -162,6 +162,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private NewYearModule newYearModule;
     private SiliconValleyModule siliconValleyModule;
     private CocaineModule cocaineModule;
+    private FenceLeadModule fenceLeadModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -183,6 +184,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public NewYearModule getNewYearModule() { return newYearModule; }
     public SiliconValleyModule getSiliconValleyModule() { return siliconValleyModule; }
     public CocaineModule getCocaineModule() { return cocaineModule; }
+    public FenceLeadModule getFenceLeadModule() { return fenceLeadModule; }
     public void adjustIman(Player player, int delta) {
         if (player == null || delta == 0) return;
         addInt(player, imanKey, delta);
@@ -460,6 +462,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("silicon.chat-meme-cooldown-seconds", 45);
         getConfig().addDefault("silicon.golda-per-emerald", 20);
         getConfig().addDefault("silicon.max-emeralds-per-day", 16);
+        getConfig().addDefault("fence-leads.enabled", true);
+        getConfig().addDefault("fence-leads.max-distance", 24.0);
         getConfig().addDefault("transfer.enabled", true);
         getConfig().addDefault("transfer.limbo-host", "hi4.qwertyx.host");
         getConfig().addDefault("transfer.limbo-port", 27696);
@@ -522,6 +526,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         newYearModule = new NewYearModule(this);
         siliconValleyModule = new SiliconValleyModule(this);
         cocaineModule = new CocaineModule(this);
+        fenceLeadModule = new FenceLeadModule(this, sultanateModule);
         itemsModule.registerRecipes();
         craftingQolModule.registerRecipes();
         siliconValleyModule.registerRecipes();
@@ -548,6 +553,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         Bukkit.getPluginManager().registerEvents(cocaineModule, this);
         cocaineModule.startTasks();
+        Bukkit.getPluginManager().registerEvents(fenceLeadModule, this);
+        fenceLeadModule.startTasks();
         if (getCommand("cocaine") != null) {
             getCommand("cocaine").setExecutor(cocaineModule);
             getCommand("cocaine").setTabCompleter(cocaineModule);
@@ -749,6 +756,10 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (cocaineModule != null) {
             cocaineModule.stopTasks();
             cocaineModule.savePlants();
+        }
+        if (fenceLeadModule != null) {
+            fenceLeadModule.stopTasks();
+            fenceLeadModule.saveData();
         }
         for (UUID id : prayingVillagers) {
             Entity e = Bukkit.getEntity(id);

@@ -19,6 +19,8 @@ public class VillagerWorkCheck {
         testFarmBoundsAndHoe();
         testCropHarvestAndBonemeal();
         testWorkRadiusPresets();
+        testFishermanBarrelAndSafetyHelpers();
+        testFarmerPlantingRealModeAndStuckGuard();
         System.out.println("VillagerWorkCheck PASSED!");
     }
 
@@ -173,6 +175,97 @@ public class VillagerWorkCheck {
         assertEquals(4, VillagerWorkModule.nextWorkRadiusPreset(24), "24 wraps to 4");
         assertEquals(6, VillagerWorkModule.nextWorkRadiusPreset(4), "4 -> 6");
         assertEquals(8, VillagerWorkModule.nextWorkRadiusPreset(6), "6 -> 8");
+    }
+
+    private static void testFishermanBarrelAndSafetyHelpers() {
+        // Barrel without Shift ALWAYS binds Fisherman workstation (even for already-employed/recruited villagers!)
+        assertTrue(VillagerWorkModule.shouldBarrelBindStation(false), "Plain RMB barrel binds Fisherman station");
+        assertTrue(!VillagerWorkModule.shouldBarrelBindStation(true), "Shift+RMB barrel binds work chest/storage");
+
+        // Fisherman's own Barrel can act as fallback chest if no separate chest is bound
+        assertTrue(VillagerWorkModule.canStationActAsFallbackChest("FISHERMAN", Material.BARREL),
+                "Fisherman BARREL acts as fallback work chest");
+        assertTrue(!VillagerWorkModule.canStationActAsFallbackChest("LIBRARIAN", Material.LECTERN),
+                "Librarian LECTERN is not a container");
+        assertTrue(!VillagerWorkModule.canStationActAsFallbackChest("FARMER", Material.COMPOSTER),
+                "Farmer COMPOSTER is not a container");
+
+        // Expanded Fisherman interior blocks (winter & dock friendly)
+        assertTrue(VillagerWorkModule.isInteriorBlock("FISHERMAN", Material.WATER), "Fisherman uses WATER");
+        assertTrue(VillagerWorkModule.isInteriorBlock("FISHERMAN", Material.SOUL_CAMPFIRE), "Fisherman uses SOUL_CAMPFIRE");
+        assertTrue(VillagerWorkModule.isInteriorBlock("FISHERMAN", Material.SOUL_LANTERN), "Fisherman uses SOUL_LANTERN");
+        assertTrue(VillagerWorkModule.isInteriorBlock("FISHERMAN", Material.DRIED_KELP_BLOCK), "Fisherman uses DRIED_KELP_BLOCK");
+        assertTrue(VillagerWorkModule.isInteriorBlock("FISHERMAN", Material.WATER_CAULDRON), "Fisherman uses WATER_CAULDRON");
+
+        // Hazardous walk blocks must NEVER be walked directly onto
+        assertTrue(VillagerWorkModule.isHazardousWalkBlock(Material.WATER), "WATER is hazardous to walk into");
+        assertTrue(VillagerWorkModule.isHazardousWalkBlock(Material.CAMPFIRE), "CAMPFIRE is hazardous to walk onto");
+        assertTrue(VillagerWorkModule.isHazardousWalkBlock(Material.SOUL_CAMPFIRE), "SOUL_CAMPFIRE is hazardous");
+        assertTrue(VillagerWorkModule.isHazardousWalkBlock(Material.LAVA_CAULDRON), "LAVA_CAULDRON is hazardous");
+        assertTrue(!VillagerWorkModule.isHazardousWalkBlock(Material.OAK_PLANKS), "OAK_PLANKS is safe floor");
+        assertTrue(!VillagerWorkModule.isHazardousWalkBlock(Material.FARMLAND), "FARMLAND is safe floor");
+
+        // Safe stand spot check
+        assertTrue(VillagerWorkModule.isSafeStandSpot(Material.OAK_PLANKS, true, Material.AIR, true, Material.AIR, true),
+                "Dry dock plank with 2 air blocks is safe stand spot");
+        assertTrue(!VillagerWorkModule.isSafeStandSpot(Material.WATER, false, Material.AIR, true, Material.AIR, true),
+                "Water floor is NOT safe stand spot");
+        assertTrue(!VillagerWorkModule.isSafeStandSpot(Material.CAMPFIRE, true, Material.AIR, true, Material.AIR, true),
+                "Campfire floor is NOT safe stand spot");
+        assertTrue(!VillagerWorkModule.isSafeStandSpot(Material.OAK_PLANKS, true, Material.WATER, true, Material.AIR, true),
+                "Flooded feet is NOT safe stand spot");
+
+        // Vertical reach tolerance (hanging lanterns / elevated piers)
+        assertTrue(VillagerWorkModule.isWithinReach(10.5, 64.0, 10.5, 11.5, 67.0, 10.5, 2.5, 3.2),
+                "Hanging lantern 3 blocks above is within reach");
+        assertTrue(!VillagerWorkModule.isWithinReach(10.5, 64.0, 10.5, 15.5, 64.0, 10.5, 2.5, 3.2),
+                "5 blocks away horizontally is NOT within reach");
+
+        // Daytime thunder pauses work but must NOT reset producedToday (only night resets it)
+        assertTrue(VillagerWorkModule.shouldResetDailyProduction(12500L), "Night resets daily production");
+        assertTrue(!VillagerWorkModule.shouldResetDailyProduction(6000L), "Daytime (even during thunder) does NOT reset daily production");
+
+        // Expected station matching prevents accidental wrong-station binding
+        assertTrue(VillagerWorkModule.matchesExpectedStation(Material.COMPOSTER, Material.COMPOSTER), "Composter matches Composter");
+        assertTrue(VillagerWorkModule.matchesExpectedStation(Material.CAULDRON, Material.WATER_CAULDRON), "Cauldron matches Water Cauldron");
+        assertTrue(!VillagerWorkModule.matchesExpectedStation(Material.COMPOSTER, Material.BARREL), "Composter does NOT match Barrel");
+        assertTrue(VillagerWorkModule.matchesExpectedStation(null, Material.BARREL), "Null expected allows any station");
+    }
+
+    private static void testFarmerPlantingRealModeAndStuckGuard() {
+        // Seed <-> Crop mapping
+        assertEquals(Material.WHEAT, VillagerWorkModule.cropBlockForSeed(Material.WHEAT_SEEDS), "WHEAT_SEEDS -> WHEAT");
+        assertEquals(Material.BEETROOTS, VillagerWorkModule.cropBlockForSeed(Material.BEETROOT_SEEDS), "BEETROOT_SEEDS -> BEETROOTS");
+        assertEquals(Material.CARROTS, VillagerWorkModule.cropBlockForSeed(Material.CARROT), "CARROT -> CARROTS");
+        assertEquals(Material.POTATOES, VillagerWorkModule.cropBlockForSeed(Material.POTATO), "POTATO -> POTATOES");
+        assertEquals(null, VillagerWorkModule.cropBlockForSeed(Material.BREAD), "BREAD is not a seed");
+
+        // Best seed selection prefers dominant farm crop, then wheat/beetroot seeds before food crops
+        assertEquals(Material.CARROT,
+                VillagerWorkModule.pickBestSeedFromChest(Map.of(Material.WHEAT_SEEDS, 10, Material.CARROT, 5), Material.CARROTS),
+                "Prefers dominant crop seed (CARROT)");
+        assertEquals(Material.WHEAT_SEEDS,
+                VillagerWorkModule.pickBestSeedFromChest(Map.of(Material.CARROT, 10, Material.WHEAT_SEEDS, 4), null),
+                "Without dominant crop, prefers WHEAT_SEEDS first");
+        assertEquals(Material.POTATO,
+                VillagerWorkModule.pickBestSeedFromChest(Map.of(Material.POTATO, 8), Material.WHEAT),
+                "Falls back to available seed if dominant seed missing");
+        assertEquals(null,
+                VillagerWorkModule.pickBestSeedFromChest(Map.of(Material.BREAD, 16, Material.BONE_MEAL, 8), Material.WHEAT),
+                "No seeds in chest -> null");
+
+        // Real farm mode prevents fake chest exchange from eating seeds/bonemeal on real fields
+        assertTrue(VillagerWorkModule.shouldUseRealFarmMode(true, false), "Custom farm bounds -> real farm mode");
+        assertTrue(VillagerWorkModule.shouldUseRealFarmMode(false, true), "Crops/farmland present -> real farm mode");
+        assertTrue(!VillagerWorkModule.shouldUseRealFarmMode(false, false), "No bounds and no farmland -> indoor workshop fallback");
+
+        // Stuck-move guard: no instant telekinesis on large 32x32 farms, skip truly blocked distant crops
+        assertTrue(!VillagerWorkModule.isMoveStuck(2000L, 1000L), "2s moving is not stuck");
+        assertTrue(!VillagerWorkModule.isMoveStuck(10000L, 2000L), "10s still walking across 32x32 farm is NOT stuck");
+        assertTrue(VillagerWorkModule.isMoveStuck(6000L, 4600L), "4.6s without moving IS stuck");
+        assertTrue(VillagerWorkModule.isMoveStuck(18500L, 500L), "Over 18s total timeout IS stuck");
+        assertTrue(VillagerWorkModule.canReachAcrossGapWhenStuck(3.2 * 3.2), "Within 3.6 blocks can reach across trench");
+        assertTrue(!VillagerWorkModule.canReachAcrossGapWhenStuck(8.0 * 8.0), "8 blocks away behind wall cannot telekinetically harvest");
     }
 
     private static void assertTrue(boolean cond, String msg) {
