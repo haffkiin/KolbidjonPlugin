@@ -110,6 +110,66 @@ public final class NewYearCheck {
         require(NewYearModule.isTopperMaterial(Material.GOLD_BLOCK), "GOLD_BLOCK must count as topper");
         require(!NewYearModule.isTopperMaterial(Material.DIRT), "DIRT must not count as topper");
 
-        System.out.println("PASS: NewYearCheck (tree anti-abuse, 3 tiers, milk+cookie, morning rotation, rarity, starfall replacement)");
+        // 11. Selectable TreeSize presets (SMALL, MEDIUM, LARGE, GIANT)
+        require(NewYearModule.TreeSize.parse("small") == NewYearModule.TreeSize.SMALL, "parse 'small' -> SMALL");
+        require(NewYearModule.TreeSize.parse("маленькая") == NewYearModule.TreeSize.SMALL, "parse 'маленькая' -> SMALL");
+        require(NewYearModule.TreeSize.parse("малая") == NewYearModule.TreeSize.SMALL, "parse 'малая' -> SMALL");
+        require(NewYearModule.TreeSize.parse("medium") == NewYearModule.TreeSize.MEDIUM, "parse 'medium' -> MEDIUM");
+        require(NewYearModule.TreeSize.parse("средняя") == NewYearModule.TreeSize.MEDIUM, "parse 'средняя' -> MEDIUM");
+        require(NewYearModule.TreeSize.parse("large") == NewYearModule.TreeSize.LARGE, "parse 'large' -> LARGE");
+        require(NewYearModule.TreeSize.parse("большая") == NewYearModule.TreeSize.LARGE, "parse 'большая' -> LARGE");
+        require(NewYearModule.TreeSize.parse("giant") == NewYearModule.TreeSize.GIANT, "parse 'giant' -> GIANT");
+        require(NewYearModule.TreeSize.parse("гигантская") == NewYearModule.TreeSize.GIANT, "parse 'гигантская' -> GIANT");
+        require(NewYearModule.TreeSize.parse("огромная") == NewYearModule.TreeSize.GIANT, "parse 'огромная' -> GIANT");
+        require(NewYearModule.TreeSize.parse("unknown") == null, "unknown size must return null");
+
+        // Cycle order
+        require(NewYearModule.TreeSize.SMALL.next() == NewYearModule.TreeSize.MEDIUM, "SMALL -> MEDIUM");
+        require(NewYearModule.TreeSize.MEDIUM.next() == NewYearModule.TreeSize.LARGE, "MEDIUM -> LARGE");
+        require(NewYearModule.TreeSize.LARGE.next() == NewYearModule.TreeSize.GIANT, "LARGE -> GIANT");
+        require(NewYearModule.TreeSize.GIANT.next() == NewYearModule.TreeSize.SMALL, "GIANT -> SMALL");
+
+        // Scan radii strictly increase with size
+        require(NewYearModule.TreeSize.SMALL.scanRadius < NewYearModule.TreeSize.MEDIUM.scanRadius, "SMALL radius < MEDIUM");
+        require(NewYearModule.TreeSize.MEDIUM.scanRadius < NewYearModule.TreeSize.LARGE.scanRadius, "MEDIUM radius < LARGE");
+        require(NewYearModule.TreeSize.LARGE.scanRadius < NewYearModule.TreeSize.GIANT.scanRadius, "LARGE radius < GIANT");
+
+        // Compact indoor SMALL tree can reach Tier 1 and Tier 3
+        NewYearModule.TreeAssessment smallT1 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.SMALL, 3, 12, 8, 2, 2, 1, 5, 2, true);
+        require(smallT1.valid() && smallT1.tier() == 1, "Minimal SMALL tree must be Tier 1, got " + smallT1);
+
+        NewYearModule.TreeAssessment smallT3 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.SMALL, 5, 26, 20, 4, 4, 6, 18, 5, true);
+        require(smallT3.valid() && smallT3.tier() == 3, "Well-decorated SMALL tree must reach Tier 3, got " + smallT3);
+
+        // Same SMALL tree fails MEDIUM baseline (needs 4+ trunk, 18+ leaves, etc.)
+        NewYearModule.TreeAssessment smallAsMedium = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.MEDIUM, 3, 12, 8, 2, 2, 1, 5, 2, true);
+        require(!smallAsMedium.valid(), "SMALL minimal tree must fail MEDIUM requirements");
+
+        // Anti-abuse still enforced on SMALL (wild tree with 0 persistent leaves fails)
+        NewYearModule.TreeAssessment smallWild = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.SMALL, 5, 26, 0, 4, 4, 6, 18, 5, true);
+        require(!smallWild.valid(), "Wild SMALL tree with 0 persistent leaves must fail");
+
+        // LARGE and GIANT tiers
+        NewYearModule.TreeAssessment largeT1 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.LARGE, 6, 32, 20, 3, 3, 3, 10, 2, true);
+        require(largeT1.valid() && largeT1.tier() == 1, "Minimal LARGE tree must be Tier 1, got " + largeT1);
+
+        NewYearModule.TreeAssessment largeT3 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.LARGE, 12, 95, 60, 8, 6, 12, 34, 5, true);
+        require(largeT3.valid() && largeT3.tier() == 3, "Grand LARGE tree must be Tier 3, got " + largeT3);
+
+        NewYearModule.TreeAssessment giantT1 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.GIANT, 10, 60, 36, 4, 4, 6, 16, 3, true);
+        require(giantT1.valid() && giantT1.tier() == 1, "Minimal GIANT tree must be Tier 1, got " + giantT1);
+
+        NewYearModule.TreeAssessment giantT3 = NewYearModule.evaluateTree(
+                NewYearModule.TreeSize.GIANT, 18, 170, 100, 12, 8, 18, 48, 5, true);
+        require(giantT3.valid() && giantT3.tier() == 3, "Grand GIANT tree must be Tier 3, got " + giantT3);
+
+        System.out.println("PASS: NewYearCheck (tree anti-abuse, 4 sizes, 3 tiers, milk+cookie, morning rotation, rarity, starfall replacement)");
     }
 }

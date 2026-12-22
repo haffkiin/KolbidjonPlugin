@@ -88,6 +88,119 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
+    public enum TreeSize {
+        SMALL(
+                "small", "Маленькая (домашняя)", "Маленькая",
+                3, 10, 12, 3, 1.8,
+                3, 12, 8, 2, 2, 3, 5, 2,
+                4, 18, 6, 10, 3,
+                5, 26, 10, 18, 5
+        ),
+        MEDIUM(
+                "medium", "Средняя (стандартная)", "Средняя",
+                4, 20, 18, 4, 2.6,
+                4, 18, 12, 2, 2, 4, 6, 2,
+                6, 32, 8, 14, 3,
+                8, 50, 12, 24, 5
+        ),
+        LARGE(
+                "large", "Большая (уличная)", "Большая",
+                6, 40, 28, 5, 3.6,
+                6, 32, 20, 3, 3, 6, 10, 2,
+                9, 60, 12, 20, 3,
+                12, 95, 18, 34, 5
+        ),
+        GIANT(
+                "giant", "Гигантская (площадная)", "Гигантская",
+                9, 85, 42, 6, 4.8,
+                10, 60, 36, 4, 4, 10, 16, 3,
+                14, 110, 18, 30, 4,
+                18, 170, 26, 48, 5
+        );
+
+        public final String id;
+        public final String displayName;
+        public final String shortName;
+        public final int scanRadius;
+        public final int scanRadiusSq;
+        public final int maxTrunkScan;
+        public final int topExtraY;
+        public final double garlandRadius;
+
+        public final int minTrunkLogs;
+        public final int minLeaves;
+        public final int minPersistentLeaves;
+        public final int minLeafLevels;
+        public final int minLanterns;
+        public final int minLights;
+        public final int minOrnaments;
+        public final int minOrnamentVariety;
+
+        public final int t2Trunk;
+        public final int t2Leaves;
+        public final int t2Lights;
+        public final int t2Ornaments;
+        public final int t2Variety;
+
+        public final int t3Trunk;
+        public final int t3Leaves;
+        public final int t3Lights;
+        public final int t3Ornaments;
+        public final int t3Variety;
+
+        TreeSize(
+                String id, String displayName, String shortName,
+                int scanRadius, int scanRadiusSq, int maxTrunkScan, int topExtraY, double garlandRadius,
+                int minTrunkLogs, int minLeaves, int minPersistentLeaves, int minLeafLevels,
+                int minLanterns, int minLights, int minOrnaments, int minOrnamentVariety,
+                int t2Trunk, int t2Leaves, int t2Lights, int t2Ornaments, int t2Variety,
+                int t3Trunk, int t3Leaves, int t3Lights, int t3Ornaments, int t3Variety
+        ) {
+            this.id = id;
+            this.displayName = displayName;
+            this.shortName = shortName;
+            this.scanRadius = scanRadius;
+            this.scanRadiusSq = scanRadiusSq;
+            this.maxTrunkScan = maxTrunkScan;
+            this.topExtraY = topExtraY;
+            this.garlandRadius = garlandRadius;
+            this.minTrunkLogs = minTrunkLogs;
+            this.minLeaves = minLeaves;
+            this.minPersistentLeaves = minPersistentLeaves;
+            this.minLeafLevels = minLeafLevels;
+            this.minLanterns = minLanterns;
+            this.minLights = minLights;
+            this.minOrnaments = minOrnaments;
+            this.minOrnamentVariety = minOrnamentVariety;
+            this.t2Trunk = t2Trunk;
+            this.t2Leaves = t2Leaves;
+            this.t2Lights = t2Lights;
+            this.t2Ornaments = t2Ornaments;
+            this.t2Variety = t2Variety;
+            this.t3Trunk = t3Trunk;
+            this.t3Leaves = t3Leaves;
+            this.t3Lights = t3Lights;
+            this.t3Ornaments = t3Ornaments;
+            this.t3Variety = t3Variety;
+        }
+
+        public TreeSize next() {
+            TreeSize[] vals = values();
+            return vals[(ordinal() + 1) % vals.length];
+        }
+
+        public static TreeSize parse(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "small", "s", "mini", "home", "маленькая", "малая", "домашняя", "мини" -> SMALL;
+                case "medium", "m", "normal", "default", "std", "средняя", "обычная", "стандартная" -> MEDIUM;
+                case "large", "l", "big", "большая", "уличная" -> LARGE;
+                case "giant", "xl", "huge", "mega", "гигантская", "огромная", "площадная" -> GIANT;
+                default -> null;
+            };
+        }
+    }
+
     public record TreeAssessment(
             boolean valid,
             int tier,
@@ -109,6 +222,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         public String worldName;
         public int x, y, z;
         public int tier;
+        public TreeSize size = TreeSize.MEDIUM;
         public long lastGiftDay = -1L;
         public int totalGifts = 0;
 
@@ -152,6 +266,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
     private final NamespacedKey giftRarityKey;
     private final File dataFile;
     private final Map<UUID, TreeRecord> trees = new LinkedHashMap<>();
+    private final Map<UUID, TreeSize> preferredSizes = new HashMap<>();
     private final Map<UUID, Long> sparklerCooldown = new HashMap<>();
     private final Map<UUID, Long> fireworkCooldown = new HashMap<>();
     private final Map<UUID, Long> giftSendCooldown = new HashMap<>();
@@ -257,32 +372,49 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             int ornamentVariety,
             boolean hasTopper
     ) {
+        return evaluateTree(TreeSize.MEDIUM, trunkLogs, leavesCount, persistentLeaves,
+                leafLevels, lanternCount, lightBlocksCount, ornamentCount, ornamentVariety, hasTopper);
+    }
+
+    public static TreeAssessment evaluateTree(
+            TreeSize size,
+            int trunkLogs,
+            int leavesCount,
+            int persistentLeaves,
+            int leafLevels,
+            int lanternCount,
+            int lightBlocksCount,
+            int ornamentCount,
+            int ornamentVariety,
+            boolean hasTopper
+    ) {
+        TreeSize s = size != null ? size : TreeSize.MEDIUM;
         int totalLights = lanternCount + lightBlocksCount;
         List<String> missing = new ArrayList<>();
 
-        if (trunkLogs < 4) {
-            missing.add("Ствол из ели: " + trunkLogs + "/4 брёвен вверх");
+        if (trunkLogs < s.minTrunkLogs) {
+            missing.add("Ствол из ели: " + trunkLogs + "/" + s.minTrunkLogs + " брёвен вверх");
         }
-        if (leavesCount < 18) {
-            missing.add("Еловая хвоя: " + leavesCount + "/18 блоков");
+        if (leavesCount < s.minLeaves) {
+            missing.add("Еловая хвоя: " + leavesCount + "/" + s.minLeaves + " блоков");
         }
-        if (leafLevels < 2) {
-            missing.add("Ярусов хвои: " + leafLevels + "/2 (ёлка должна быть пышной)");
+        if (leafLevels < s.minLeafLevels) {
+            missing.add("Ярусов хвои: " + leafLevels + "/" + s.minLeafLevels + " (ёлка должна быть пышной)");
         }
-        if (persistentLeaves < 12) {
-            missing.add("Построенная вручную хвоя: " + persistentLeaves + "/12 (дикие ели не засчитываются — поставь листву ножницами сам!)");
+        if (persistentLeaves < s.minPersistentLeaves) {
+            missing.add("Построенная вручную хвоя: " + persistentLeaves + "/" + s.minPersistentLeaves + " (дикие ели не засчитываются — поставь листву ножницами сам!)");
         }
-        if (lanternCount < 2) {
-            missing.add("Фонари на ёлке: " + lanternCount + "/2 (нужны обычные или фонари душ)");
+        if (lanternCount < s.minLanterns) {
+            missing.add("Фонари на ёлке: " + lanternCount + "/" + s.minLanterns + " (нужны обычные или фонари душ)");
         }
-        if (totalLights < 4) {
-            missing.add("Огоньки гирлянды (фонари/светящиеся блоки): " + totalLights + "/4");
+        if (totalLights < s.minLights) {
+            missing.add("Огоньки гирлянды (фонари/светящиеся блоки): " + totalLights + "/" + s.minLights);
         }
-        if (ornamentCount < 6) {
-            missing.add("Новогодние украшения (шары/шерсть/стекло/свечи): " + ornamentCount + "/6");
+        if (ornamentCount < s.minOrnaments) {
+            missing.add("Новогодние украшения (шары/шерсть/стекло/свечи): " + ornamentCount + "/" + s.minOrnaments);
         }
-        if (ornamentVariety < 2) {
-            missing.add("Разнообразие украшений: " + ornamentVariety + "/2 разных цветов или видов");
+        if (ornamentVariety < s.minOrnamentVariety) {
+            missing.add("Разнообразие украшений: " + ornamentVariety + "/" + s.minOrnamentVariety + " разных цветов или видов");
         }
         if (!hasTopper) {
             missing.add("Звезда / верхушка на макушке (золотой блок, фонарь, светокамень, аметист, стержень Энда и т.п.)");
@@ -294,9 +426,11 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         int tier = 1;
-        if (trunkLogs >= 8 && leavesCount >= 50 && totalLights >= 12 && ornamentCount >= 24 && ornamentVariety >= 5) {
+        if (trunkLogs >= s.t3Trunk && leavesCount >= s.t3Leaves && totalLights >= s.t3Lights
+                && ornamentCount >= s.t3Ornaments && ornamentVariety >= s.t3Variety) {
             tier = 3;
-        } else if (trunkLogs >= 6 && leavesCount >= 32 && totalLights >= 8 && ornamentCount >= 14 && ornamentVariety >= 3) {
+        } else if (trunkLogs >= s.t2Trunk && leavesCount >= s.t2Leaves && totalLights >= s.t2Lights
+                && ornamentCount >= s.t2Ornaments && ornamentVariety >= s.t2Variety) {
             tier = 2;
         }
 
@@ -466,16 +600,20 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             if (!viewerNearby) continue;
 
             // Colorful garland particles around the tree
+            TreeSize sz = rec.size != null ? rec.size : TreeSize.MEDIUM;
             int count = rec.tier >= 3 ? 8 : (rec.tier == 2 ? 5 : 3);
+            double maxHeight = Math.max(3.5, sz.t3Trunk + 1.5);
             for (int i = 0; i < count; i++) {
                 double angle = random.nextDouble() * Math.PI * 2;
-                double height = 1.5 + random.nextDouble() * (3.5 + rec.tier * 1.4);
-                double radius = Math.max(0.5, 2.6 - height * 0.25);
+                double height = 1.2 + random.nextDouble() * maxHeight;
+                double frac = Math.min(1.0, height / (maxHeight + 1.0));
+                double radius = Math.max(0.5, sz.garlandRadius * (1.0 - frac * 0.7));
                 Location pt = base.clone().add(0.5 + Math.cos(angle) * radius, height, 0.5 + Math.sin(angle) * radius);
                 Color col = GARLAND_COLORS[random.nextInt(GARLAND_COLORS.length)];
                 w.spawnParticle(Particle.DUST, pt, 1, 0.05, 0.05, 0.05, new Particle.DustOptions(col, 1.15f));
             }
-            w.spawnParticle(Particle.SNOWFLAKE, base.clone().add(0.5, 4.0 + rec.tier, 0.5), 3, 2.0, 1.5, 2.0, 0.01);
+            w.spawnParticle(Particle.SNOWFLAKE, base.clone().add(0.5, Math.min(14.0, sz.t3Trunk * 0.75 + 2.0), 0.5),
+                    3, sz.garlandRadius * 0.8, 1.5, sz.garlandRadius * 0.8, 0.01);
 
             // Unopened gift beacon sparkles
             if (rec.hasActiveGift) {
@@ -505,10 +643,10 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             Location base = rec.baseLocation();
             if (base == null || base.getWorld() == null) return false;
             if (!base.getWorld().isChunkLoaded(rec.x >> 4, rec.z >> 4)) return false;
-            TreeAssessment assessment = scanTreeFromBase(base.getBlock());
+            TreeAssessment assessment = scanTreeFromBase(base.getBlock(), rec.size);
             if (!assessment.valid()) return false;
             rec.tier = assessment.tier();
-            if (!forced && findTreatChest(base) == null) return false;
+            if (!forced && findTreatChest(base, rec.size) == null) return false;
             if (rec.hasActiveGift) return false;
             eligible.add(rec);
         } else {
@@ -526,11 +664,11 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                 if (!base.getWorld().equals(overworld)) continue;
                 if (!overworld.isChunkLoaded(rec.x >> 4, rec.z >> 4)) continue;
 
-                TreeAssessment assessment = scanTreeFromBase(base.getBlock());
+                TreeAssessment assessment = scanTreeFromBase(base.getBlock(), rec.size);
                 if (!assessment.valid()) continue;
                 rec.tier = assessment.tier();
 
-                Inventory treatInv = findTreatChest(base);
+                Inventory treatInv = findTreatChest(base, rec.size);
                 if (treatInv == null) continue;
 
                 eligible.add(rec);
@@ -561,10 +699,10 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             Location base = chosen.baseLocation();
             if (base == null) continue;
 
-            Inventory treatInv = findTreatChest(base);
+            Inventory treatInv = findTreatChest(base, chosen.size);
             if (!forced && treatInv == null) continue;
 
-            Location giftSpot = findGiftSpotNearTree(base);
+            Location giftSpot = findGiftSpotNearTree(base, chosen.size);
             if (giftSpot == null) continue;
 
             // Consume 1 cookie & drink 1 milk bucket (leaving empty bucket!)
@@ -720,6 +858,11 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     public TreeAssessment scanTreeFromBase(Block baseTrunk) {
+        return scanTreeFromBase(baseTrunk, TreeSize.MEDIUM);
+    }
+
+    public TreeAssessment scanTreeFromBase(Block baseTrunk, TreeSize size) {
+        TreeSize s = size != null ? size : TreeSize.MEDIUM;
         World w = baseTrunk.getWorld();
         int bx = baseTrunk.getX();
         int by = baseTrunk.getY();
@@ -727,7 +870,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
 
         int trunkLogs = 0;
         int topTrunkY = by;
-        for (int dy = 0; dy < 18; dy++) {
+        for (int dy = 0; dy < s.maxTrunkScan; dy++) {
             Block b = w.getBlockAt(bx, by + dy, bz);
             if (isSpruceTrunkMaterial(b.getType())) {
                 trunkLogs++;
@@ -746,13 +889,14 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         Set<Material> ornamentTypes = new HashSet<>();
         boolean hasTopper = false;
 
-        int maxScanY = Math.min(w.getMaxHeight() - 1, topTrunkY + 4);
+        int maxScanY = Math.min(w.getMaxHeight() - 1, topTrunkY + s.topExtraY);
         int minScanY = Math.max(w.getMinHeight(), by);
+        int topperRadius = (s == TreeSize.GIANT) ? 2 : 1;
 
         for (int y = minScanY; y <= maxScanY; y++) {
-            for (int dx = -4; dx <= 4; dx++) {
-                for (int dz = -4; dz <= 4; dz++) {
-                    if (dx * dx + dz * dz > 20) continue;
+            for (int dx = -s.scanRadius; dx <= s.scanRadius; dx++) {
+                for (int dz = -s.scanRadius; dz <= s.scanRadius; dz++) {
+                    if (dx * dx + dz * dz > s.scanRadiusSq) continue;
                     Block b = w.getBlockAt(bx + dx, y, bz + dz);
                     Material mat = b.getType();
                     if (mat.isAir()) continue;
@@ -772,8 +916,9 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                         ornamentTypes.add(mat);
                     }
 
-                    // Topper check: above the trunk top within radius 1
-                    if (y >= topTrunkY + 1 && y <= topTrunkY + 3 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+                    // Topper check: above the trunk top within topperRadius
+                    if (y >= topTrunkY + 1 && y <= topTrunkY + s.topExtraY
+                            && Math.abs(dx) <= topperRadius && Math.abs(dz) <= topperRadius) {
                         if (isTopperMaterial(mat)) {
                             hasTopper = true;
                         }
@@ -783,6 +928,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         return evaluateTree(
+                s,
                 trunkLogs,
                 leavesCount,
                 persistentLeaves,
@@ -796,14 +942,20 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     public Inventory findTreatChest(Location treeBase) {
+        return findTreatChest(treeBase, TreeSize.MEDIUM);
+    }
+
+    public Inventory findTreatChest(Location treeBase, TreeSize size) {
         if (treeBase == null || treeBase.getWorld() == null) return null;
+        TreeSize s = size != null ? size : TreeSize.MEDIUM;
+        int r = Math.max(5, s.scanRadius + 1);
         World w = treeBase.getWorld();
         int bx = treeBase.getBlockX();
         int by = treeBase.getBlockY();
         int bz = treeBase.getBlockZ();
 
-        for (int dx = -5; dx <= 5; dx++) {
-            for (int dz = -5; dz <= 5; dz++) {
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
                 for (int dy = -1; dy <= 3; dy++) {
                     Block b = w.getBlockAt(bx + dx, by + dy, bz + dz);
                     Inventory inv = null;
@@ -860,18 +1012,21 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         return true;
     }
 
-    private Location findGiftSpotNearTree(Location base) {
+    private Location findGiftSpotNearTree(Location base, TreeSize size) {
         World w = base.getWorld();
         if (w == null) return null;
+        TreeSize s = size != null ? size : TreeSize.MEDIUM;
+        int maxR = Math.max(3, Math.min(6, s.scanRadius - 1));
+        int maxRSq = maxR * maxR + 1;
         int bx = base.getBlockX();
         int by = base.getBlockY();
         int bz = base.getBlockZ();
 
         List<Location> spots = new ArrayList<>();
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
+        for (int dx = -maxR; dx <= maxR; dx++) {
+            for (int dz = -maxR; dz <= maxR; dz++) {
                 int distSq = dx * dx + dz * dz;
-                if (distSq < 1 || distSq > 10) continue;
+                if (distSq < 1 || distSq > maxRSq) continue;
                 for (int dy = -1; dy <= 1; dy++) {
                     Block spot = w.getBlockAt(bx + dx, by + dy, bz + dz);
                     Block below = spot.getRelative(0, -1, 0);
@@ -1157,7 +1312,45 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
-    // ==================== Tree Registration ====================
+    // ==================== Tree Size & Registration ====================
+
+    public TreeSize getPreferredSize(UUID playerId) {
+        TreeSize pref = preferredSizes.get(playerId);
+        if (pref != null) return pref;
+        TreeRecord rec = trees.get(playerId);
+        if (rec != null && rec.size != null) return rec.size;
+        return TreeSize.MEDIUM;
+    }
+
+    public void setPreferredSize(Player player, TreeSize newSize, boolean silentRefresh) {
+        if (player == null || newSize == null) return;
+        preferredSizes.put(player.getUniqueId(), newSize);
+        TreeRecord rec = trees.get(player.getUniqueId());
+        String reevalNote = "";
+        if (rec != null) {
+            rec.size = newSize;
+            Location base = rec.baseLocation();
+            if (base != null && base.getWorld() != null && base.getWorld().isChunkLoaded(rec.x >> 4, rec.z >> 4)) {
+                TreeAssessment a = scanTreeFromBase(base.getBlock(), newSize);
+                if (a.valid()) {
+                    rec.tier = a.tier();
+                    reevalNote = " §a(ёлка пересчитана: Ур." + rec.tier + "/3!)";
+                } else {
+                    reevalNote = " §e(текущая ёлка пока не подходит под этот размер — проверь §f/ny tree§e)";
+                }
+            }
+        }
+        saveData();
+        if (!silentRefresh) {
+            player.sendMessage("§b❄ §fВыбран размер ёлки: §e" + newSize.displayName
+                    + " §7(радиус скана: §f" + newSize.scanRadius + " бл.§7)" + reevalNote);
+            player.sendMessage("§7Ур.1: ствол §f" + newSize.minTrunkLogs + "§7, хвоя §f" + newSize.minLeaves
+                    + "§7, огни §f" + newSize.minLights + "§7, декор §f" + newSize.minOrnaments
+                    + " §8| §6Ур.3: ствол §f" + newSize.t3Trunk + "§7, хвоя §f" + newSize.t3Leaves
+                    + "§7, огни §f" + newSize.t3Lights + "§7, декор §f" + newSize.t3Ornaments + " (" + newSize.t3Variety + " вид.)");
+            playJingleChime(player);
+        }
+    }
 
     public void tryRegisterTree(Player player, Block explicitTrunk) {
         if (!isEnabled()) {
@@ -1169,9 +1362,10 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
 
+        TreeSize size = getPreferredSize(player.getUniqueId());
         Block base = explicitTrunk != null
                 ? descendToTrunkBase(explicitTrunk)
-                : findNearbySpruceTrunkBase(player.getLocation(), 6);
+                : findNearbySpruceTrunkBase(player.getLocation(), Math.max(6, size.scanRadius));
 
         if (base == null) {
             player.sendMessage("§c❄ Рядом не найдено елового ствола!");
@@ -1191,14 +1385,15 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             }
         }
 
-        TreeAssessment assessment = scanTreeFromBase(base);
+        TreeAssessment assessment = scanTreeFromBase(base, size);
         if (!assessment.valid()) {
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§c❄ §lЁлка пока не готова к приходу Деда Мороза!");
+            player.sendMessage("§7Выбранный размер: §e" + size.displayName + " §7(радиус §f" + size.scanRadius + " бл.§7)");
             for (String reason : assessment.missingReasons()) {
                 player.sendMessage("  §c✖ §7" + reason);
             }
-            player.sendMessage("§7Когда достроишь и украсишь — нажми §e/ny tree§7 ещё раз!");
+            player.sendMessage("§7Когда достроишь — нажми §e/ny tree§7, или смени размер: §f/ny size <small|medium|large|giant>");
             player.sendMessage("§8§m----------------------------------------");
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
             return;
@@ -1220,6 +1415,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                 base.getZ(),
                 assessment.tier()
         );
+        rec.size = size;
         if (existing != null) {
             rec.lastGiftDay = existing.lastGiftDay;
             rec.totalGifts = existing.totalGifts;
@@ -1227,7 +1423,8 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         trees.put(player.getUniqueId(), rec);
         saveData();
 
-        boolean hasTreat = findTreatChest(base.getLocation()) != null;
+        int treatR = Math.max(5, size.scanRadius + 1);
+        boolean hasTreat = findTreatChest(base.getLocation(), size) != null;
         String tierName = switch (assessment.tier()) {
             case 3 -> "§6§lУровень 3 — Царская Ёлка! §7(макс. шанс легендарных подарков!)";
             case 2 -> "§a§lУровень 2 — Нарядная Ёлка!";
@@ -1236,14 +1433,28 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
 
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§b❄ §a§lНовогодняя ёлка зарегистрирована!");
-        player.sendMessage("§7Оценка: " + tierName);
+        player.sendMessage("§7Размер: §e" + size.displayName + " §8(радиус " + size.scanRadius + " бл.) §8| §7Оценка: " + tierName);
         player.sendMessage("§7Ствол: §f" + assessment.trunkLogs + " §8| §7Хвоя: §f" + assessment.leavesCount
                 + " §8| §7Фонари/огни: §f" + assessment.totalLights
                 + " §8| §7Украшения: §f" + assessment.ornamentCount + " (" + assessment.ornamentVariety + " вид.)");
+        if (assessment.tier() < 3) {
+            int nextTier = assessment.tier() + 1;
+            int reqTrunk = nextTier == 2 ? size.t2Trunk : size.t3Trunk;
+            int reqLeaves = nextTier == 2 ? size.t2Leaves : size.t3Leaves;
+            int reqLights = nextTier == 2 ? size.t2Lights : size.t3Lights;
+            int reqOrn = nextTier == 2 ? size.t2Ornaments : size.t3Ornaments;
+            int reqVar = nextTier == 2 ? size.t2Variety : size.t3Variety;
+            player.sendMessage("§7До §6Ур." + nextTier + "§7 (" + size.shortName + "): ствол §f"
+                    + assessment.trunkLogs + "/" + reqTrunk
+                    + "§7, хвоя §f" + assessment.leavesCount + "/" + reqLeaves
+                    + "§7, огни §f" + assessment.totalLights + "/" + reqLights
+                    + "§7, декор §f" + assessment.ornamentCount + "/" + reqOrn
+                    + " (" + assessment.ornamentVariety + "/" + reqVar + " вид.)");
+        }
         if (hasTreat) {
             player.sendMessage("§a✔ Сундук с печенькой и молоком найден! Дед Мороз может заглянуть любым утром.");
         } else {
-            player.sendMessage("§e⚠ Поставь рядом с ёлкой (до 5 блоков) сундук или бочку и положи туда §fПеченьку + Ведро молока§e!");
+            player.sendMessage("§e⚠ Поставь рядом с ёлкой (до " + treatR + " блоков) сундук или бочку и положи туда §fПеченьку + Ведро молока§e!");
         }
         player.sendMessage("§8§m----------------------------------------");
         playJingleChime(player);
@@ -1261,13 +1472,16 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         TreeRecord rec = trees.get(player.getUniqueId());
+        TreeSize prefSize = getPreferredSize(player.getUniqueId());
         if (rec != null) {
+            TreeSize recSize = rec.size != null ? rec.size : prefSize;
             Location base = rec.baseLocation();
             boolean treatReady = base != null && base.getWorld() != null
                     && base.getWorld().isChunkLoaded(rec.x >> 4, rec.z >> 4)
-                    && findTreatChest(base) != null;
+                    && findTreatChest(base, recSize) != null;
             inv.setItem(10, plugin.menuIcon(Material.SPRUCE_SAPLING, "§a§lТвоя Новогодняя Ёлка",
                     "§7Координаты: §f" + rec.x + ", " + rec.y + ", " + rec.z,
+                    "§7Размер: §e" + recSize.displayName + " §8(радиус " + recSize.scanRadius + " бл.)",
                     "§7Уровень красоты: §e" + rec.tier + "/3",
                     "§7Сундук с печеньем и молоком: " + (treatReady ? "§a✔ Готов!" : "§c✖ Не найден / пуст"),
                     "§7Активный подарок: " + (rec.hasActiveGift ? "§6🎁 Ждёт под ёлкой!" : "§7Пока нет"),
@@ -1276,13 +1490,13 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                     "§e▶ Клик — перепроверить / обновить ёлку здесь"));
         } else {
             inv.setItem(10, plugin.menuIcon(Material.SPRUCE_SAPLING, "§e§lЗарегистрировать Ёлку",
+                    "§7Размер: §e" + prefSize.displayName + " §8(радиус " + prefSize.scanRadius + " бл.)",
                     "§7Построй ёлку сам (не дикую!):",
-                    "§7• Ствол из ели (4+ бревна вверх)",
-                    "§7• Хвоя ели, поставленная вручную (18+, 12+ свои)",
-                    "§7• Фонари (2+ фонаря, 4+ огней всего)",
-                    "§7• Украшения (6+ блоков, 2+ разных вида)",
-                    "§7• Звезда / верхушка на макушке",
-                    "§7• Сундук рядом с §fПеченькой + Молоком",
+                    "§7• Ствол из ели (" + prefSize.minTrunkLogs + "+ брёвен вверх)",
+                    "§7• Хвоя ели вручную (" + prefSize.minLeaves + "+, " + prefSize.minPersistentLeaves + "+ свои)",
+                    "§7• Фонари (" + prefSize.minLanterns + "+ фонарей, " + prefSize.minLights + "+ огней)",
+                    "§7• Украшения (" + prefSize.minOrnaments + "+ блоков, " + prefSize.minOrnamentVariety + "+ вида)",
+                    "§7• Звезда / верхушка + Сундук с Печенькой и Молоком",
                     "",
                     "§a▶ Клик — проверить и привязать ёлку рядом"));
         }
@@ -1313,7 +1527,19 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                 "",
                 "§e▶ Клик — запустить салют!"));
 
-        inv.setItem(22, plugin.menuIcon(Material.CHEST, "§d§lТайный Санта (/ny gift <ник>)",
+        inv.setItem(20, plugin.menuIcon(Material.SPRUCE_LOG, "§a§lРазмер Ёлки: §e" + prefSize.shortName,
+                "§7Текущий режим: §f" + prefSize.displayName,
+                "§7Зона сканирования: §fрадиус " + prefSize.scanRadius + " бл. §7(ствол до " + prefSize.maxTrunkScan + " бл.)",
+                "",
+                "§7База (Ур.1): §fствол " + prefSize.minTrunkLogs + ", хвоя " + prefSize.minLeaves
+                        + ", огни " + prefSize.minLights + ", декор " + prefSize.minOrnaments,
+                "§6Царская (Ур.3): §fствол " + prefSize.t3Trunk + ", хвоя " + prefSize.t3Leaves
+                        + ", огни " + prefSize.t3Lights + ", декор " + prefSize.t3Ornaments + " (" + prefSize.t3Variety + " вид.)",
+                "",
+                "§7Команда: §f/ny size <small|medium|large|giant>",
+                "§e▶ Клик — переключить размер по кругу"));
+
+        inv.setItem(24, plugin.menuIcon(Material.CHEST, "§d§lТайный Санта (/ny gift <ник>)",
                 "§7Возьми любой предмет в руку и напиши:",
                 "§e/ny gift <ник игрока>",
                 "§7Дед Мороз доставит подарок другу",
@@ -1353,7 +1579,13 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                 playJingleChime(player);
                 Bukkit.broadcastMessage("§c❄ §e" + player.getName() + " §fзапустил новогодний салют! С наступающим!");
             }
-            case 22 -> {
+            case 20 -> {
+                TreeSize next = getPreferredSize(player.getUniqueId()).next();
+                setPreferredSize(player, next, true);
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 1.25f);
+                openMainMenu(player);
+            }
+            case 24 -> {
                 player.closeInventory();
                 player.sendMessage("§d❄ [Почта Деда Мороза] §fВозьми предмет в руку и напиши §e/ny gift <ник>§f, чтобы отправить подарок другу!");
             }
@@ -1601,7 +1833,39 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         switch (sub) {
             case "tree", "ёлка", "елка", "register", "check" -> {
                 if (!(sender instanceof Player p)) return true;
+                if (args.length >= 2) {
+                    TreeSize parsed = TreeSize.parse(args[1]);
+                    if (parsed == null) {
+                        p.sendMessage("§cНеизвестный размер: §e" + args[1] + "§c. Доступно: §fsmall, medium, large, giant");
+                        return true;
+                    }
+                    setPreferredSize(p, parsed, true);
+                }
                 tryRegisterTree(p, null);
+                return true;
+            }
+            case "size", "размер" -> {
+                if (!(sender instanceof Player p)) return true;
+                if (args.length < 2) {
+                    TreeSize cur = getPreferredSize(p.getUniqueId());
+                    p.sendMessage("§8§m----------------------------------------");
+                    p.sendMessage("§b❄ §6§lРазмеры Новогодней Ёлки §7(сейчас: §e" + cur.displayName + "§7):");
+                    for (TreeSize s : TreeSize.values()) {
+                        String mark = (s == cur) ? "§a▶ " : "§7• ";
+                        p.sendMessage(mark + "§e" + s.id + " §7(" + s.displayName + ") — радиус §f" + s.scanRadius
+                                + " бл. §8| §7Ур.1: §f" + s.minTrunkLogs + "/" + s.minLeaves + "/" + s.minLights + "/" + s.minOrnaments
+                                + " §8| §6Ур.3: §f" + s.t3Trunk + "/" + s.t3Leaves + "/" + s.t3Lights + "/" + s.t3Ornaments);
+                    }
+                    p.sendMessage("§7Сменить: §e/ny size <small|medium|large|giant> §7или в меню §e/ny");
+                    p.sendMessage("§8§m----------------------------------------");
+                    return true;
+                }
+                TreeSize parsed = TreeSize.parse(args[1]);
+                if (parsed == null) {
+                    p.sendMessage("§cНеизвестный размер: §e" + args[1] + "§c. Доступно: §fsmall, medium, large, giant");
+                    return true;
+                }
+                setPreferredSize(p, parsed, false);
                 return true;
             }
             case "gift", "send", "подарить" -> {
@@ -1616,7 +1880,9 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             case "list", "status", "статус" -> {
                 sender.sendMessage("§b❄ §6§lНовогодние ёлки сервера (" + trees.size() + "):");
                 for (TreeRecord rec : trees.values()) {
+                    TreeSize sz = rec.size != null ? rec.size : TreeSize.MEDIUM;
                     sender.sendMessage(" §7• §e" + rec.ownerName + " §8— §fУр." + rec.tier
+                            + " §b[" + sz.shortName + "]"
                             + " §7(" + rec.x + "," + rec.y + "," + rec.z + ")"
                             + (rec.hasActiveGift ? " §6[🎁 Подарок]" : "")
                             + " §8(всего: " + rec.totalGifts + ")");
@@ -1720,13 +1986,20 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> opts = new ArrayList<>(Arrays.asList("tree", "gift", "status"));
+            List<String> opts = new ArrayList<>(Arrays.asList("tree", "size", "gift", "status"));
             if (sender.hasPermission("kolbidjon.admin")) {
                 opts.addAll(Arrays.asList("spawn", "items", "toggle"));
             }
             String p = args[0].toLowerCase(Locale.ROOT);
             opts.removeIf(s -> !s.startsWith(p));
             return opts;
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("size") || args[0].equalsIgnoreCase("размер")
+                || args[0].equalsIgnoreCase("tree") || args[0].equalsIgnoreCase("check"))) {
+            List<String> sizes = new ArrayList<>(Arrays.asList("small", "medium", "large", "giant"));
+            String p = args[1].toLowerCase(Locale.ROOT);
+            sizes.removeIf(s -> !s.startsWith(p));
+            return sizes;
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("gift") || args[0].equalsIgnoreCase("spawn"))) {
             List<String> names = new ArrayList<>();
@@ -1745,6 +2018,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
 
     private void loadData() {
         trees.clear();
+        preferredSizes.clear();
         if (!dataFile.exists()) return;
         YamlConfiguration yml = YamlConfiguration.loadConfiguration(dataFile);
         lastCheckedDay = yml.getLong("state.lastCheckedDay", -1L);
@@ -1754,6 +2028,18 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             try {
                 lastWinnerUuid = UUID.fromString(lastWinnerStr);
             } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        ConfigurationSection prefSec = yml.getConfigurationSection("preferences");
+        if (prefSec != null) {
+            for (String key : prefSec.getKeys(false)) {
+                try {
+                    UUID uid = UUID.fromString(key);
+                    TreeSize sz = TreeSize.parse(prefSec.getString(key));
+                    if (sz != null) preferredSizes.put(uid, sz);
+                } catch (IllegalArgumentException ignored) {
+                }
             }
         }
 
@@ -1773,6 +2059,9 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
                         t.getInt("z"),
                         t.getInt("tier", 1)
                 );
+                TreeSize loadedSize = TreeSize.parse(t.getString("size", "medium"));
+                rec.size = loadedSize != null ? loadedSize : TreeSize.MEDIUM;
+                preferredSizes.putIfAbsent(uid, rec.size);
                 rec.lastGiftDay = t.getLong("lastGiftDay", -1L);
                 rec.totalGifts = t.getInt("totalGifts", 0);
                 rec.hasActiveGift = t.getBoolean("gift.active", false);
@@ -1806,6 +2095,11 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         if (lastWinnerUuid != null) {
             yml.set("state.lastWinnerUuid", lastWinnerUuid.toString());
         }
+        for (Map.Entry<UUID, TreeSize> entry : preferredSizes.entrySet()) {
+            if (entry.getValue() != null) {
+                yml.set("preferences." + entry.getKey(), entry.getValue().id);
+            }
+        }
         for (TreeRecord rec : trees.values()) {
             String base = "trees." + rec.ownerId;
             yml.set(base + ".ownerName", rec.ownerName);
@@ -1814,6 +2108,7 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
             yml.set(base + ".y", rec.y);
             yml.set(base + ".z", rec.z);
             yml.set(base + ".tier", rec.tier);
+            yml.set(base + ".size", (rec.size != null ? rec.size : TreeSize.MEDIUM).id);
             yml.set(base + ".lastGiftDay", rec.lastGiftDay);
             yml.set(base + ".totalGifts", rec.totalGifts);
             yml.set(base + ".gift.active", rec.hasActiveGift);
