@@ -1068,6 +1068,16 @@ public class NewYearModule implements Listener, CommandExecutor, TabCompleter {
         return plugin.getItemsModule() != null && "santa_hat".equals(plugin.getItemsModule().detectModelId(helmet));
     }
 
+    public boolean hasRegisteredTree(UUID playerId) {
+        return playerId != null && trees.containsKey(playerId);
+    }
+
+    public Location getRegisteredTreeLocation(UUID playerId) {
+        if (playerId == null) return null;
+        TreeRecord rec = trees.get(playerId);
+        return rec == null ? null : rec.baseLocation();
+    }
+
     // ==================== Custom New Year Items (5 items) ====================
 
     public ItemStack createSantaHat() {

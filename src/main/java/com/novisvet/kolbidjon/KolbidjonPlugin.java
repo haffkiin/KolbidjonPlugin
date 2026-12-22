@@ -160,6 +160,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private ServerTransferModule serverTransferModule;
     private VanishModule vanishModule;
     private NewYearModule newYearModule;
+    private DedMorozModule dedMorozModule;
     private SiliconValleyModule siliconValleyModule;
     private CocaineModule cocaineModule;
     private FenceLeadModule fenceLeadModule;
@@ -182,6 +183,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public KolbidjonItemsModule getItemsModule() { return itemsModule; }
     public BloodMoonModule getBloodMoonModule() { return bloodMoonModule; }
     public NewYearModule getNewYearModule() { return newYearModule; }
+    public DedMorozModule getDedMorozModule() { return dedMorozModule; }
     public SiliconValleyModule getSiliconValleyModule() { return siliconValleyModule; }
     public CocaineModule getCocaineModule() { return cocaineModule; }
     public FenceLeadModule getFenceLeadModule() { return fenceLeadModule; }
@@ -408,6 +410,14 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("buddhism.meditation-cooldown-seconds", 120);
         getConfig().addDefault("buddhism.karma-per-meditation", 5);
         getConfig().addDefault("freedom.unbound-can-grief", true);
+        getConfig().addDefault("ded-moroz.enabled", true);
+        getConfig().addDefault("ded-moroz.auto-visits", true);
+        getConfig().addDefault("ded-moroz.min-visit-interval-minutes", 45);
+        getConfig().addDefault("ded-moroz.max-visit-interval-minutes", 75);
+        getConfig().addDefault("ded-moroz.visit-duration-seconds", 600);
+        getConfig().addDefault("ded-moroz.naughty-duration-seconds", 300);
+        getConfig().addDefault("ded-moroz.guard-spawn-count", 4);
+        getConfig().addDefault("ded-moroz.max-snowman-guards", 8);
         getConfig().addDefault("mystery.starfall.min-days", 3.0);
         getConfig().addDefault("mystery.starfall.max-days", 30.0);
         getConfig().addDefault("mystery.starfall.active-seconds", 300);
@@ -525,6 +535,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         serverTransferModule = new ServerTransferModule(this);
         vanishModule = new VanishModule(this);
         newYearModule = new NewYearModule(this);
+        dedMorozModule = new DedMorozModule(this);
         siliconValleyModule = new SiliconValleyModule(this);
         cocaineModule = new CocaineModule(this);
         fenceLeadModule = new FenceLeadModule(this, sultanateModule);
@@ -541,6 +552,12 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         if (getCommand("newyear") != null) {
             getCommand("newyear").setExecutor(newYearModule);
             getCommand("newyear").setTabCompleter(newYearModule);
+        }
+        Bukkit.getPluginManager().registerEvents(dedMorozModule, this);
+        dedMorozModule.startTasks();
+        if (getCommand("dedmoroz") != null) {
+            getCommand("dedmoroz").setExecutor(dedMorozModule);
+            getCommand("dedmoroz").setTabCompleter(dedMorozModule);
         }
         Bukkit.getPluginManager().registerEvents(siliconValleyModule, this);
         siliconValleyModule.startTasks();
@@ -749,6 +766,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (newYearModule != null) {
             newYearModule.saveData();
+        }
+        if (dedMorozModule != null) {
+            dedMorozModule.stopTasks();
         }
         if (siliconValleyModule != null) {
             siliconValleyModule.stopTasks();
@@ -1573,6 +1593,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 registerConfigDefaults();
                 if (cocaineModule != null) {
                     cocaineModule.reloadSettings();
+                }
+                if (dedMorozModule != null) {
+                    dedMorozModule.reloadSettings();
                 }
                 sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");
                 return true;

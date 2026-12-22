@@ -137,6 +137,11 @@ commands:
     usage: /cocaine [status|recipe|give|seeds|leaves|reload]
     aliases: [coke, кокаин, порошок]
 
+  dedmoroz:
+    description: Живой Дед Мороз — статус визита, ручной призыв и управление
+    usage: /dedmoroz [status|spawn|dismiss|reload]
+    aliases: [santa, дедмороз, мороз, санта]
+
 permissions:
   kolbidjon.vanish:
     description: Использование стелс-ваниша

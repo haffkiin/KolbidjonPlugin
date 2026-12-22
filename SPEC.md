@@ -66,11 +66,11 @@
 
 ---
 
-## 6. Карта исходников (41 класс) и автотестов (34 проверки)
+## 6. Карта исходников (42 класса) и автотестов (35 проверок)
 
 - **Ядро и инфраструктура (7):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`), `FenceLeadModule` (`FenceLeadCheck`)
 - **Города и экономика (10):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
-- **Предметы и Новый год (3):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`), `CocaineModule` (`CocaineCheck`)
+- **Предметы и Новый год (4):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`), `DedMorozModule` (`DedMorozCheck`), `CocaineModule` (`CocaineCheck`)
 - **Религии (4):** `ReligionModule`, `PathBalance` (`PathBalanceCheck`), `PathAid`, `ChapelTemptation` (`ChapelTemptationCheck`)
 - **Постройки мира (6):** `StructureModule` (`LandmarkCheck`, `StructureWinterAndCleanCheck`), `CaravanseraiLayout`, `CaravanseraiTrail` (`CaravanseraiCheck`), `ChapelLayout`, `ShrineLayout` (`ShrineLayoutLoreCheck`), `OasisTemplate`
 - **ИИ NPC и мобов (4):** `NpcAiModule`, `NpcDialogueText`, `NpcDialogueTransport` (`NpcDialogueCheck`), `SmartMobAiModule` (`SmartMobAiCheck`)
