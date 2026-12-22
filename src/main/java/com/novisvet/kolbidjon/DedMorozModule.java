@@ -19,9 +19,11 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Firework;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Snowman;
@@ -70,6 +72,14 @@ import java.util.UUID;
  */
 public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
 
+    public enum AuraEffect {
+        NONE,
+        WARM_BLESSING,
+        FROST_WARNING
+    }
+
+    public static final String VISUAL_MODEL_KEY = "ded_moroz_npc";
+
     private static final class DedMorozMenuHolder implements InventoryHolder {
         final UUID santaEntityId;
 
@@ -85,6 +95,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
 
     private record ActiveSanta(
             UUID entityId,
+            UUID visualEntityId,
             String hostName,
             long expiresAtMillis,
             Set<UUID> giftedPlayers,
@@ -115,6 +126,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
 
     private final KolbidjonPlugin plugin;
     private final NamespacedKey dedMorozKey;
+    private final NamespacedKey visualKey;
     private final NamespacedKey guardKey;
     private final Random random = new Random();
 
@@ -123,13 +135,17 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
     private final Map<UUID, Long> naughtyUntil = new HashMap<>();
     private final Map<UUID, Long> lastFrostRetaliation = new HashMap<>();
     private final Map<UUID, Long> lastGuardSummon = new HashMap<>();
+    private final Map<UUID, Long> lastAuraNotice = new HashMap<>();
 
     private long nextAutoVisitAtMillis = 0L;
+    private int auraStep = 0;
     private BukkitTask tickTask;
+    private BukkitTask visualTask;
 
     public DedMorozModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
         this.dedMorozKey = new NamespacedKey(plugin, "ded_moroz_npc");
+        this.visualKey = new NamespacedKey(plugin, "ded_moroz_visual");
         this.guardKey = new NamespacedKey(plugin, "ded_moroz_guard");
         scheduleNextAutoVisit(System.currentTimeMillis());
     }
@@ -220,17 +236,38 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         };
     }
 
+    public static double computeVisualOffsetY(boolean moving, double phaseRad) {
+        if (!moving) return 0.5;
+        return 0.5 + Math.abs(Math.sin(phaseRad)) * 0.06;
+    }
+
+    public static AuraEffect classifyAuraEffect(double distanceSquared, double auraRadius, boolean onNaughtyList) {
+        if (auraRadius <= 0.0 || distanceSquared < 0.0 || distanceSquared > auraRadius * auraRadius) {
+            return AuraEffect.NONE;
+        }
+        return onNaughtyList ? AuraEffect.FROST_WARNING : AuraEffect.WARM_BLESSING;
+    }
+
+    public static double[] computeAuraRingPoint(double angleRad, double radius) {
+        return new double[] { Math.cos(angleRad) * radius, Math.sin(angleRad) * radius };
+    }
+
     // ==================== Lifecycle & Scheduler ====================
 
     public void startTasks() {
         stopTasks();
         tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 40L, 20L);
+        visualTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickVisualsAndAura, 10L, 2L);
     }
 
     public void stopTasks() {
         if (tickTask != null) {
             tickTask.cancel();
             tickTask = null;
+        }
+        if (visualTask != null) {
+            visualTask.cancel();
+            visualTask = null;
         }
         dismissAll(false);
     }
@@ -254,27 +291,24 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
     private void tick() {
         long now = System.currentTimeMillis();
 
-        // 1. Tick active Santas: particles, gentle regen, departure timer
+        // 1. Tick active Santas: gameplay aura (10m warmth / frost warning), departure timer
+        double auraRadius = Math.max(2.0, plugin.getConfig().getDouble("ded-moroz.aura-radius", 10.0));
         Iterator<Map.Entry<UUID, ActiveSanta>> santaIt = activeSantas.entrySet().iterator();
         while (santaIt.hasNext()) {
             Map.Entry<UUID, ActiveSanta> entry = santaIt.next();
             ActiveSanta data = entry.getValue();
             Entity entity = Bukkit.getEntity(data.entityId());
             if (!(entity instanceof WanderingTrader santa) || !santa.isValid() || santa.isDead()) {
+                removeVisualEntity(data.visualEntityId());
                 santaIt.remove();
                 continue;
             }
             if (now >= data.expiresAtMillis()) {
-                departSanta(santa, true);
+                departSanta(santa, data.visualEntityId(), true);
                 santaIt.remove();
                 continue;
             }
-            // Festive aura particles
-            Location loc = santa.getLocation().add(0.0, 1.2, 0.0);
-            santa.getWorld().spawnParticle(Particle.SNOWFLAKE, loc, 6, 0.55, 0.7, 0.55, 0.015);
-            if (random.nextInt(3) == 0) {
-                santa.getWorld().spawnParticle(Particle.END_ROD, loc.clone().add(0.0, 0.4, 0.0), 2, 0.35, 0.35, 0.35, 0.01);
-            }
+            applyGameplayAura(santa, auraRadius, now);
         }
 
         // 2. Tick temporary snowman bodyguards
@@ -356,6 +390,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         WanderingTrader santa = (WanderingTrader) world.spawnEntity(loc, EntityType.WANDERING_TRADER);
         santa.setCustomName("§c§l❄ Дед Мороз ❄");
         santa.setCustomNameVisible(true);
+        santa.setInvisible(true);
         santa.setRemoveWhenFarAway(false);
         santa.setCanPickupItems(false);
         santa.setDespawnDelay(durationSec * 20 + 200);
@@ -370,10 +405,12 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         santa.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, durationSec * 20, 1, false, false));
 
         equipSanta(santa);
+        ItemDisplay visual = spawnSantaVisual(loc);
 
         long expiresAt = System.currentTimeMillis() + durationSec * 1000L;
         activeSantas.put(santa.getUniqueId(), new ActiveSanta(
                 santa.getUniqueId(),
+                visual != null ? visual.getUniqueId() : null,
                 hostName != null ? hostName : "Новый Свет",
                 expiresAt,
                 new HashSet<>(),
@@ -439,12 +476,124 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         return item;
     }
 
-    private void departSanta(WanderingTrader santa, boolean announce) {
+    private ItemStack createDedMorozVisualItem() {
+        ItemStack item = new ItemStack(Material.PAPER);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§c§lДед Мороз");
+            meta.setItemModel(new NamespacedKey("kolbidjon", VISUAL_MODEL_KEY));
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemDisplay spawnSantaVisual(Location loc) {
+        if (loc == null || loc.getWorld() == null) return null;
+        Location vLoc = loc.clone().add(0.0, 0.5, 0.0);
+        vLoc.setPitch(0.0f);
+        ItemDisplay display = (ItemDisplay) loc.getWorld().spawnEntity(vLoc, EntityType.ITEM_DISPLAY);
+        display.setItemStack(createDedMorozVisualItem());
+        display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+        display.setTeleportDuration(2);
+        display.setInterpolationDuration(2);
+        display.setGlowing(true);
+        display.setGlowColorOverride(Color.fromRGB(255, 224, 120));
+        display.setBrightness(new Display.Brightness(15, 15));
+        display.setPersistent(false);
+        display.getPersistentDataContainer().set(visualKey, PersistentDataType.BYTE, (byte) 1);
+        return display;
+    }
+
+    private void removeVisualEntity(UUID visualId) {
+        if (visualId == null) return;
+        Entity e = Bukkit.getEntity(visualId);
+        if (e != null && e.isValid()) {
+            e.remove();
+        }
+    }
+
+    private void tickVisualsAndAura() {
+        if (activeSantas.isEmpty()) return;
+        auraStep = (auraStep + 1) % 3600;
+        double phase = auraStep * 0.35;
+        boolean emitParticles = (auraStep % 2 == 0);
+        Particle.DustOptions iceDust = new Particle.DustOptions(Color.fromRGB(130, 225, 255), 1.05f);
+        Particle.DustOptions goldDust = new Particle.DustOptions(Color.fromRGB(255, 215, 85), 0.95f);
+
+        for (ActiveSanta data : activeSantas.values()) {
+            Entity se = Bukkit.getEntity(data.entityId());
+            if (!(se instanceof WanderingTrader santa) || !santa.isValid() || santa.isDead()) continue;
+
+            Location sLoc = santa.getLocation();
+            boolean moving = santa.getVelocity().lengthSquared() > 0.0025;
+            double offsetY = computeVisualOffsetY(moving, phase);
+
+            if (data.visualEntityId() != null) {
+                Entity ve = Bukkit.getEntity(data.visualEntityId());
+                if (ve instanceof ItemDisplay visual && visual.isValid()) {
+                    Location targetLoc = sLoc.clone().add(0.0, offsetY, 0.0);
+                    targetLoc.setYaw(sLoc.getYaw());
+                    targetLoc.setPitch(0.0f);
+                    visual.teleport(targetLoc);
+                }
+            }
+
+            if (emitParticles) {
+                World world = santa.getWorld();
+                double baseAngle = auraStep * 0.22;
+                // Rotating frost & gold ring at Ded Moroz's feet
+                double[] p1 = computeAuraRingPoint(baseAngle, 1.35);
+                double[] p2 = computeAuraRingPoint(baseAngle + Math.PI, 1.35);
+                world.spawnParticle(Particle.DUST, sLoc.getX() + p1[0], sLoc.getY() + 0.15, sLoc.getZ() + p1[1], 1, 0, 0, 0, 0, iceDust);
+                world.spawnParticle(Particle.DUST, sLoc.getX() + p2[0], sLoc.getY() + 0.15, sLoc.getZ() + p2[1], 1, 0, 0, 0, 0, goldDust);
+
+                // Ascending snowflake spiral + golden staff sparkles
+                double[] sp = computeAuraRingPoint(-baseAngle * 1.4, 0.85);
+                double spiralY = (auraStep % 20) * 0.11;
+                world.spawnParticle(Particle.SNOWFLAKE, sLoc.getX() + sp[0], sLoc.getY() + 0.3 + spiralY, sLoc.getZ() + sp[1], 1, 0.05, 0.05, 0.05, 0.005);
+                if (auraStep % 6 == 0) {
+                    world.spawnParticle(Particle.END_ROD, sLoc.getX(), sLoc.getY() + 1.9, sLoc.getZ(), 2, 0.45, 0.35, 0.45, 0.01);
+                }
+            }
+        }
+    }
+
+    private void applyGameplayAura(WanderingTrader santa, double auraRadius, long now) {
+        Location sLoc = santa.getLocation();
+        World world = santa.getWorld();
+        for (Player player : world.getPlayers()) {
+            double distSq = player.getLocation().distanceSquared(sLoc);
+            boolean naughty = isOnNaughtyList(now, naughtyUntil.getOrDefault(player.getUniqueId(), 0L));
+            AuraEffect effect = classifyAuraEffect(distSq, auraRadius, naughty);
+            if (effect == AuraEffect.WARM_BLESSING) {
+                if (player.getFreezeTicks() > 0) {
+                    player.setFreezeTicks(0);
+                }
+                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 60, 0, true, false, false));
+                long lastNotice = lastAuraNotice.getOrDefault(player.getUniqueId(), 0L);
+                if (canTriggerCooldown(now, lastNotice, 6_000L)) {
+                    lastAuraNotice.put(player.getUniqueId(), now);
+                    player.sendActionBar("§b❄ §fАура Деда Мороза согревает вас §e✦");
+                }
+            } else if (effect == AuraEffect.FROST_WARNING) {
+                player.setFreezeTicks(Math.min(200, player.getFreezeTicks() + 40));
+                world.spawnParticle(Particle.SNOWFLAKE, player.getLocation().add(0.0, 1.0, 0.0), 6, 0.4, 0.5, 0.4, 0.02);
+                long lastNotice = lastAuraNotice.getOrDefault(player.getUniqueId(), 0L);
+                if (canTriggerCooldown(now, lastNotice, 4_000L)) {
+                    lastAuraNotice.put(player.getUniqueId(), now);
+                    player.sendActionBar("§b❄ §cЛедяная аура Деда Мороза! Принеси Печеньку, чтобы помириться.");
+                }
+            }
+        }
+    }
+
+    private void departSanta(WanderingTrader santa, UUID visualId, boolean announce) {
         Location loc = santa.getLocation();
         World world = santa.getWorld();
         launchFestiveFirework(loc.clone().add(0.0, 1.5, 0.0), Color.AQUA, Color.WHITE);
         world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0.0, 1.2, 0.0), 45, 1.3, 1.1, 1.3, 0.06);
         world.playSound(loc, Sound.ENTITY_FIREWORK_ROCKET_TWINKLE, 1.0f, 1.2f);
+        removeVisualEntity(visualId);
         santa.remove();
         if (announce) {
             Bukkit.broadcastMessage("§b❄ §c§l[Дед Мороз] §fДед Мороз попрощался и улетел на санях дальше! До новых встреч!");
@@ -456,8 +605,10 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         for (ActiveSanta data : new ArrayList<>(activeSantas.values())) {
             Entity e = Bukkit.getEntity(data.entityId());
             if (e instanceof WanderingTrader santa && santa.isValid()) {
-                departSanta(santa, announce && count == 0);
+                departSanta(santa, data.visualEntityId(), announce && count == 0);
                 count++;
+            } else {
+                removeVisualEntity(data.visualEntityId());
             }
         }
         activeSantas.clear();
@@ -795,7 +946,10 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         if (isDedMoroz(event.getEntity())) {
             event.getDrops().clear();
             event.setDroppedExp(0);
-            activeSantas.remove(event.getEntity().getUniqueId());
+            ActiveSanta removed = activeSantas.remove(event.getEntity().getUniqueId());
+            if (removed != null) {
+                removeVisualEntity(removed.visualEntityId());
+            }
         } else if (event.getEntity().getPersistentDataContainer().has(guardKey, PersistentDataType.BYTE)) {
             activeGuards.remove(event.getEntity().getUniqueId());
         }

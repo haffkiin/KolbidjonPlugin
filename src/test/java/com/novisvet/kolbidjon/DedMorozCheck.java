@@ -72,6 +72,23 @@ public final class DedMorozCheck {
         check("reload".equals(DedMorozModule.normalizeSubcommand("перезагрузка")), "russian reload alias");
         check("status".equals(DedMorozModule.normalizeSubcommand("")), "empty defaults to status");
 
-        System.out.println("PASS: DedMorozCheck (self-defense, naughty list, guard cap, gift rarity, visit schedule, shop, aliases)");
+        // 7. 3D visual offset & festive aura classification
+        check(DedMorozModule.VISUAL_MODEL_KEY.equals("ded_moroz_npc"), "resource pack model key matches v13");
+        check(Math.abs(DedMorozModule.computeVisualOffsetY(false, 1.0) - 0.5) < 1e-6, "idle visual stands flush on ground");
+        double bob = DedMorozModule.computeVisualOffsetY(true, Math.PI / 2.0);
+        check(bob > 0.5 && bob <= 0.57, "walking visual adds gentle bobbing");
+
+        check(DedMorozModule.classifyAuraEffect(25.0, 10.0, false) == DedMorozModule.AuraEffect.WARM_BLESSING,
+                "good player inside 10m gets warm aura");
+        check(DedMorozModule.classifyAuraEffect(25.0, 10.0, true) == DedMorozModule.AuraEffect.FROST_WARNING,
+                "naughty player inside 10m gets frost warning aura");
+        check(DedMorozModule.classifyAuraEffect(121.0, 10.0, false) == DedMorozModule.AuraEffect.NONE,
+                "player outside aura radius gets none");
+
+        double[] ringPt = DedMorozModule.computeAuraRingPoint(Math.PI / 3.0, 1.35);
+        double ringDist = Math.hypot(ringPt[0], ringPt[1]);
+        check(Math.abs(ringDist - 1.35) < 1e-6, "aura ring point lies on exact radius");
+
+        System.out.println("PASS: DedMorozCheck (self-defense, naughty list, guard cap, gift rarity, visit schedule, shop, aliases, 3D visual, aura)");
     }
 }
