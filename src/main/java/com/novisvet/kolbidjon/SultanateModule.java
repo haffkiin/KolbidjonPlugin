@@ -138,6 +138,7 @@ public class SultanateModule implements Listener, TabCompleter {
         final String directionRu;
         final int maxSabotageBlocks;
         int currentWave = 1;
+        long waveStartedAt;
         int waveRemaining = 0;
         int totalKilled = 0;
         int brokenBlocks = 0;
@@ -155,6 +156,7 @@ public class SultanateModule implements Listener, TabCompleter {
             this.plan = plan;
             this.bossBar = bossBar;
             this.startedAt = startedAt;
+            this.waveStartedAt = startedAt;
             this.attackAngle = attackAngle;
             this.directionRu = directionRu;
             this.maxSabotageBlocks = maxSabotageBlocks;
@@ -207,6 +209,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<String, Integer> activeRaidTotal = new HashMap<>();
     private final Map<String, ActiveRaidState> activeRaids = new HashMap<>();
     private final Map<String, TrackedDoor> villagerTrackedDoors = new HashMap<>();
+    private final Map<String, Long> lastBellRingAt = new HashMap<>();
     private final Random random = new Random();
     private CityDistrictModule districtModule;
     private CityDiplomacyAndEventsModule diplomacyModule;
@@ -494,6 +497,13 @@ public class SultanateModule implements Listener, TabCompleter {
                                                 boolean leashed, boolean raidActive) {
         if (!raidActive || leashed || isGuard) return false;
         return isAdvisor || (!isSpecialNpc && isCitizen);
+    }
+
+    public static final int BELL_GLOW_DURATION_TICKS = 20 * 15;
+    public static final double BELL_GLOW_RADIUS = 128.0;
+
+    public static boolean shouldAutoGlowRaiders(int aliveInWave, long waveElapsedMs) {
+        return aliveInWave > 0 && (aliveInWave <= 2 || waveElapsedMs >= 90_000L);
     }
 
     public static double guardAggroRadius(boolean raidActive) {
@@ -1942,6 +1952,7 @@ public class SultanateModule implements Listener, TabCompleter {
         if (count <= 0) return;
 
         state.currentWave = wave;
+        state.waveStartedAt = System.currentTimeMillis();
         state.nextWaveScheduled = false;
         double baseDist = estimateRaidSpawnDistance(state.cityId, state.center);
         int spawned = 0;
@@ -2087,6 +2098,16 @@ public class SultanateModule implements Listener, TabCompleter {
             state.waveRemaining = aliveCount;
             activeRaidRemaining.put(cityId, aliveCount);
             updateRaidBossBar(state);
+
+            // Auto-highlight last 1-2 stragglers (or if wave drags past 90s) just like vanilla raids!
+            if (shouldAutoGlowRaiders(aliveCount, now - state.waveStartedAt)) {
+                for (UUID rid : state.raiderIds) {
+                    Entity ent = Bukkit.getEntity(rid);
+                    if (ent instanceof LivingEntity le && le.isValid() && !le.isDead()) {
+                        le.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 50, 0, false, false));
+                    }
+                }
+            }
 
             if (aliveCount <= 0 && !state.nextWaveScheduled) {
                 if (state.currentWave < state.plan.waves()) {
@@ -3572,6 +3593,45 @@ public class SultanateModule implements Listener, TabCompleter {
         p.sendMessage("§a✔ Житель §e" + vName + " §aпривязан к этой кровати (§f"
                 + bedLoc.getBlockX() + ", " + bedLoc.getBlockY() + ", " + bedLoc.getBlockZ()
                 + "§a)! Ночью он всегда будет возвращаться именно сюда.");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRaidBellRing(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        if (event.getClickedBlock().getType() != Material.BELL) return;
+        if (activeRaids.isEmpty()) return;
+
+        Player player = event.getPlayer();
+        Location bellLoc = event.getClickedBlock().getLocation();
+        String cityId = findCityNear(bellLoc);
+        if (cityId == null || !activeRaids.containsKey(cityId)) {
+            String pCity = getPlayerCity(player);
+            if (pCity != null && activeRaids.containsKey(pCity)) {
+                cityId = pCity;
+            }
+        }
+        if (cityId == null) return;
+        ActiveRaidState state = activeRaids.get(cityId);
+        if (state == null || state.center.getWorld() == null || !state.center.getWorld().equals(bellLoc.getWorld())) return;
+        if (bellLoc.distanceSquared(state.center) > BELL_GLOW_RADIUS * BELL_GLOW_RADIUS) return;
+
+        long now = System.currentTimeMillis();
+        if (now - lastBellRingAt.getOrDefault(cityId, 0L) < 3000L) return;
+        lastBellRingAt.put(cityId, now);
+
+        int highlighted = 0;
+        for (UUID rid : state.raiderIds) {
+            Entity ent = Bukkit.getEntity(rid);
+            if (ent instanceof LivingEntity le && le.isValid() && !le.isDead()) {
+                le.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, BELL_GLOW_DURATION_TICKS, 0, false, false));
+                highlighted++;
+            }
+        }
+        if (highlighted > 0) {
+            bellLoc.getWorld().playSound(bellLoc, Sound.BLOCK_BELL_RESONATE, 1.0f, 1.0f);
+            notifyCity(cityId, "§6[Колокол тревоги] §fЗвон колокола подсветил врагов штурма (§e" + highlighted + "§f) на 15 сек!");
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

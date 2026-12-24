@@ -10,6 +10,7 @@ public class CityRaidAndDoorsCheck {
         testRaidCompassAndSpawnSafety();
         testRaidSabotageAndLootWhitelists();
         testRaidEvacuationAndGuardAggro();
+        testRaidGlowHelpers();
         System.out.println("CityRaidAndDoorsCheck PASSED!");
     }
 
@@ -132,6 +133,16 @@ public class CityRaidAndDoorsCheck {
         assertTrue(SultanateModule.guardAggroRadius(false) >= 24.0, "Guard patrols with generous peacetime radius");
         assertTrue(SultanateModule.guardAggroRadius(true) > SultanateModule.guardAggroRadius(false),
                 "Raid aggro radius > peacetime aggro radius");
+    }
+
+    private static void testRaidGlowHelpers() {
+        assertTrue(SultanateModule.BELL_GLOW_DURATION_TICKS >= 20 * 10, "Bell glow lasts at least 10 seconds");
+        assertTrue(SultanateModule.BELL_GLOW_RADIUS >= 100.0, "Bell glow covers whole city");
+        assertTrue(SultanateModule.shouldAutoGlowRaiders(1, 5_000L), "Last 1 raider auto-glows immediately");
+        assertTrue(SultanateModule.shouldAutoGlowRaiders(2, 5_000L), "Last 2 raiders auto-glow");
+        assertTrue(!SultanateModule.shouldAutoGlowRaiders(5, 10_000L), "Fresh full wave does not auto-glow yet");
+        assertTrue(SultanateModule.shouldAutoGlowRaiders(5, 95_000L), "Wave dragging past 90s auto-glows all remaining");
+        assertTrue(!SultanateModule.shouldAutoGlowRaiders(0, 120_000L), "Zero alive -> no glow");
     }
 
     private static void assertTrue(boolean cond, String msg) {
