@@ -217,8 +217,8 @@ public class NpcAiModule implements Listener {
             }
             player.playSound(v.getLocation(), Sound.ENTITY_VILLAGER_YES, 0.9f, 1.0f);
             openAdvisorShop(player);
-            player.sendMessage("§b§l[Магистр Тарик] §fПриветствую! Я веду летописи Султаната и снаряжаю путников.");
-            player.sendMessage("§7Подсказка: §eShift + ПКМ §7по мне или напиши в чат §f«Тарик, ...» §7для живой беседы.");
+            player.sendMessage("§b§l[Магистр Тарик] §fПриветствую! Я веду летописи, снаряжаю путников и знаю §eвсе механики сервера§f.");
+            player.sendMessage("§7Спроси меня о чём угодно: §eShift + ПКМ §7или напиши в чат §f«Тарик, как работает фермер/штурм/долина...» §7| Полный гид: §e/guide");
             if (plugin.getSultanateModule() != null) {
                 String summary = plugin.getSultanateModule().getCitySummaryForAi(player);
                 if (!summary.isEmpty()) {
@@ -353,7 +353,7 @@ public class NpcAiModule implements Listener {
             }
             if (!enabled || now > session.expiresAt) {
                 activeSessions.remove(id, session);
-                if (!enabled) offline(player, session.persona, session.npcName);
+                if (!enabled) offline(player, session.persona, session.npcName, msg);
                 player.sendMessage(enabled
                         ? "§7[Беседа завершена] Время истекло. Это сообщение не отправлено. Следующее пойдёт в общий чат."
                         : "§7Живой диалог отключён. Это сообщение не отправлено. Следующие сообщения идут в общий чат.");
@@ -372,7 +372,7 @@ public class NpcAiModule implements Listener {
         } else {
             NpcPersona explicit = detectExplicitPersona(msg);
             if (!enabled) {
-                if (explicit != null) offline(player, explicit, explicit.getDefaultName());
+                if (explicit != null) offline(player, explicit, explicit.getDefaultName(), msg);
                 return;
             }
             var city = plugin.getSultanateModule();
@@ -404,7 +404,7 @@ public class NpcAiModule implements Listener {
         if (key == null || key.isBlank()) {
             if (privateMode && activeSessions.remove(id, routed))
                 player.sendMessage("§7Живой диалог недоступен. Это сообщение не отправлено. Следующее пойдёт в общий чат.");
-            offline(player, persona, displayName);
+            offline(player, persona, displayName, msg);
             return;
         }
         long cooldown = Math.clamp(plugin.getConfig().getLong("ai.cooldown_seconds", 5L), 0L, 120L) * 1000L;
@@ -420,7 +420,7 @@ public class NpcAiModule implements Listener {
         }
         if (!reserve()) {
             inFlight.remove(id, ticket);
-            offline(player, persona, displayName);
+            offline(player, persona, displayName, msg);
             return;
         }
 
@@ -434,7 +434,7 @@ public class NpcAiModule implements Listener {
         try {
             var config = plugin.getConfig();
             transport.ask(config.getString("ai.endpoint"), key, config.getInt("ai.timeout_seconds", 15),
-                    config.getString("ai.model", "deepseek-v4.1-flash"), buildSystemPrompt(player, npc, persona),
+                    config.getString("ai.model", "deepseek-v4.1-flash"), buildSystemPrompt(player, npc, persona, question),
                     List.copyOf(history), question, config.getInt("ai.max_tokens", 220))
                     .whenComplete((result, failure) -> {
                         activeRequests.decrementAndGet();
@@ -447,12 +447,12 @@ public class NpcAiModule implements Listener {
                                 if (!plugin.getConfig().getBoolean("ai.enabled", true)) {
                                     if (privateMode && activeSessions.remove(id, routed))
                                         player.sendMessage("§7Живой диалог отключён. Следующее сообщение пойдёт в общий чат.");
-                                    offline(player, persona, displayName);
+                                    offline(player, persona, displayName, question);
                                     return;
                                 }
                                 if (failure != null || result == null || result.status() != NpcDialogueTransport.Status.OK) {
                                     reportFailure(result);
-                                    offline(player, persona, displayName);
+                                    offline(player, persona, displayName, question);
                                     return;
                                 }
                                 history.addLast(new NpcDialogueTransport.Turn("user", question));
@@ -468,7 +468,7 @@ public class NpcAiModule implements Listener {
             activeRequests.decrementAndGet();
             inFlight.remove(id, ticket);
             reportFailure(null);
-            offline(player, persona, displayName);
+            offline(player, persona, displayName, question);
         }
     }
 
@@ -509,8 +509,15 @@ public class NpcAiModule implements Listener {
         };
     }
 
-    private void offline(Player player, NpcPersona persona, String name) {
-        player.sendMessage(persona.getColor() + "[" + name + "] §7Сейчас не могу ответить. " + guide(persona));
+    private void offline(Player player, NpcPersona persona, String name, String question) {
+        ServerGuideCatalog.Topic matched = ServerGuideCatalog.findTopic(question);
+        if (matched != null) {
+            player.sendMessage(persona.getColor() + "[" + name + "] §f" + matched.npcSummary()
+                    + " §7(Подробнее: §e/guide " + matched.id() + "§7)");
+            return;
+        }
+        player.sendMessage(persona.getColor() + "[" + name + "] §7Сейчас не могу ответить подробно. "
+                + guide(persona) + " Полная энциклопедия: §e/guide");
     }
 
     private void reportFailure(NpcDialogueTransport.Result result) {
@@ -594,23 +601,28 @@ public class NpcAiModule implements Listener {
         return "в кварталах Султаната";
     }
 
-    private String buildSystemPrompt(Player player, Villager npc, NpcPersona persona) {
+    private String buildSystemPrompt(Player player, Villager npc, NpcPersona persona, String playerQuestion) {
         var rm = plugin.getReligionModule();
         var faith = rm.getFaith(player);
         String role = switch (persona) {
             case KOLBIDJON -> "Колбиджон, добрый караванщик и наставник Ислама. Когда-то оставил воровство; теперь ведёт честную лавку и хранит следы старых караванов. Оживляй ответ притчей о дороге или торговле.";
             case PRIEST -> "Отец Серафим, православный священник из северной обители. Кроток, против насилия и сделок с бесами; учит милосердию, молитве и покаянию. Бес Искуситель и Отступник Иблиса разные персонажи. После разгадки колоколов у часовни уместна подсказка /prayer trial.";
-            case ADVISOR -> "Магистр Тарик, светский летописец и картограф. Ценит ремесло, честный договор и жизнь города. Советы практичные: ремесленники, амбар, казна, первый обоз и защита от климата.";
+            case ADVISOR -> "Магистр Тарик, главный летописец, картограф и знаток всех механик сервера. Объясняй игрокам понятно и по делу про города, штурмы, работу жителей и фермеров, экономику, Кремниевую долину, Светскую Доблесть, пасеку, зиму, Новый год и Лимбо.";
             case APOSTATE -> "Отступник Иблиса, смертный книжник, служитель Бездны; не сам Иблис и не Бес Искуситель Серафима. Холоден, язвителен, не говорит от лица игрока и не обещает незаслуженную печать.";
             case CITIZEN -> "Житель Султаната, профессия: " + plugin.getSultanateModule().getCitizenJobLabel(npc)
                     + ". Говори простыми словами о работе и жизни города.";
         };
+        String topicKnowledge = ServerGuideCatalog.buildNpcKnowledgeSnippet(playerQuestion);
+        String knowledgeLine = topicKnowledge != null
+                ? "\nТочная справка по вопросу игрока (опирайся на эти факты, не выдумывай другие): " + topicKnowledge
+                : "\nЕсли игрок спрашивает про механики сервера — подсказывай открыть полный справочник /guide или /guide <тема>.";
         return role + "\nМесто: " + describeNpcLocation(npc, persona) + ".\nИгровые ориентиры: " + guide(persona)
+                + knowledgeLine
                 + "\nПуть путника: " + faith.name()
-                + ". Не называй запасы, ник, координаты, точные цены, пороги и стоимость посвящения наугад. "
-                + "Лавка показывает действующие цены, меню /religion показывает доступные пути и проверяет требования; "
-                + "/shaitan pact проверяет обряд Бездны вручную. Не исполняй команды, не обещай награды, доступ, изменение веры или инвентаря. "
-                + "На загадки намекай без раскрытия решения. Пиши от лица NPC по-русски, 2–3 короткие фразы, без Markdown и служебных маркеров.";
+                + ". Не называй запасы, ник, координаты и личные данные наугад. "
+                + "Лавка показывает действующие цены, меню /religion показывает доступные пути, /guide содержит все 14 гайдов. "
+                + "Не исполняй команды, не обещай награды, доступ, изменение веры или инвентаря. "
+                + "На загадки намекай без раскрытия решения. Пиши от лица NPC по-русски, 2–4 понятные фразы, без Markdown и служебных маркеров.";
     }
 
     private String aiKey() {

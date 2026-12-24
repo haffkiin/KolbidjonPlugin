@@ -61,7 +61,14 @@ public class MysteryModule implements Listener {
     private long nextStarfallAt = 0L;
     private final Random random = new Random();
 
-    private static final String GUIDE_MENU_TITLE = "§6§lМеню сервера — Гид";
+    private static final String GUIDE_MENU_TITLE = "§6§lЭнциклопедия сервера — /guide";
+
+    private static final class GuideMenuHolder implements org.bukkit.inventory.InventoryHolder {
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
 
     public MysteryModule(KolbidjonPlugin plugin) {
         this.plugin = plugin;
@@ -358,9 +365,21 @@ public class MysteryModule implements Listener {
         String cmd = command.getName().toLowerCase();
         if (cmd.equals("guide")) {
             if (args.length > 0) {
-                if (args[0].equalsIgnoreCase("road") || args[0].equalsIgnoreCase("дорога"))
+                if (args[0].equalsIgnoreCase("road") || args[0].equalsIgnoreCase("дорога")) {
                     return handleRoadChronicle(player, args);
-                return false;
+                }
+                if (args[0].equalsIgnoreCase("book") || args[0].equalsIgnoreCase("книга")) {
+                    giveEncyclopediaBook(player);
+                    return true;
+                }
+                String query = String.join(" ", args);
+                ServerGuideCatalog.Topic topic = ServerGuideCatalog.findTopic(query);
+                if (topic != null) {
+                    sendGuideTopic(player, topic);
+                    return true;
+                }
+                player.sendMessage("§e[Гид] §fТема «§e" + query + "§f» не найдена. Открой §f/guide §7или введи, напр.: §f/guide фермер§7, §f/guide штурм§7, §f/guide доблесть§7, §f/guide долина§7.");
+                return true;
             }
             openGuideMenu(player);
             return true;
@@ -442,108 +461,130 @@ public class MysteryModule implements Listener {
         return book;
     }
 
+    public ItemStack createEncyclopediaBook() {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+        if (book.getItemMeta() instanceof BookMeta meta) {
+            meta.setTitle("§6§lЭнциклопедия сервера");
+            meta.setAuthor("Магистр Тарик");
+            meta.setPages(ServerGuideCatalog.buildEncyclopediaPages());
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "server_encyclopedia");
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private void giveEncyclopediaBook(Player player) {
+        giveOrDrop(player, createEncyclopediaBook());
+        player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.1f);
+        player.sendMessage("§6[Гид] §fТы получил §eКнигу-Энциклопедию сервера §f(все 14 механик)! Также доступен поиск: §f/guide <слово>§7.");
+    }
+
+    public void sendGuideTopic(Player player, ServerGuideCatalog.Topic topic) {
+        player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.1f);
+        player.sendMessage("§8§m----------------------------------------");
+        player.sendMessage(topic.title() + " §8(/guide " + topic.id() + ")");
+        for (String line : topic.lines()) {
+            player.sendMessage(line);
+        }
+        if (topic.quickCommand() != null && !topic.quickCommand().isBlank()) {
+            player.sendMessage("§7Быстрая команда: §a/" + topic.quickCommand() + " §8| §7Вернуться в меню: §f/guide");
+        } else {
+            player.sendMessage("§7Вернуться в меню: §f/guide §8| §7Спроси также §bМагистра Тарика §7(Shift+ПКМ или «Тарик, ...»)");
+        }
+        player.sendMessage("§8§m----------------------------------------");
+    }
+
     public void openGuideMenu(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 27, GUIDE_MENU_TITLE);
-        ItemStack glass = plugin.menuIcon(Material.GRAY_STAINED_GLASS_PANE, " ");
-        for (int i = 0; i < 27; i++) inv.setItem(i, glass);
+        Inventory inv = Bukkit.createInventory(new GuideMenuHolder(), 54, GUIDE_MENU_TITLE);
+        ItemStack darkGlass = plugin.menuIcon(Material.BLACK_STAINED_GLASS_PANE, " ");
+        ItemStack grayGlass = plugin.menuIcon(Material.GRAY_STAINED_GLASS_PANE, " ");
+        for (int i = 0; i < 54; i++) {
+            inv.setItem(i, (i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8) ? darkGlass : grayGlass);
+        }
 
-        inv.setItem(10, plugin.menuIcon(Material.GOLDEN_HELMET, "§6§lГорода и Государства",
-                "§7Основать своё государство (6 типов):",
-                "§6Султанат§7, §bКоролевство§7, §aРеспублика§7,",
-                "§eВольный город§7, §9Цитадель§7, §5Империя§7.",
-                "§7Чанки, районы, жители, казна и союзы.",
-                "",
-                "§e▶ Клик — открыть меню городов (/city)"));
+        // Top banner hint
+        inv.setItem(4, plugin.menuIcon(Material.ENCHANTED_BOOK, "§6§lПолный справочник всех механик",
+                "§7Здесь собраны §fвсе 14 систем сервера§7.",
+                "§eЛКМ по разделу §7— подробный пошаговый гайд в чат",
+                "§aПКМ / Shift+Клик §7— открыть меню раздела (если есть)",
+                "§7Поиск из чата: §f/guide <слово> §8(напр. /guide фермер)",
+                "§7Живые вопросы: §bМагистр Тарик §8(«Тарик, ...» или Shift+ПКМ)"));
 
-        inv.setItem(11, plugin.menuIcon(Material.NETHER_STAR, "§e§lРелигии и Пути",
-                "§7Ислам, Православие, Буддизм или Светский путь.",
-                "§7Мягкие традиции без молний и штрафов.",
-                "",
-                "§e▶ Клик — открыть выбор пути (/religion)"));
+        // All 14 server mechanic topics (slots 10..16 & 19..25)
+        for (ServerGuideCatalog.Topic topic : ServerGuideCatalog.allTopics()) {
+            List<String> lore = new ArrayList<>();
+            lore.add("§7" + topic.shortDesc());
+            lore.add("");
+            lore.add("§e▶ ЛКМ — подробный гайд (/guide " + topic.id() + ")");
+            if (topic.quickCommand() != null && !topic.quickCommand().isBlank()) {
+                lore.add("§a▶ ПКМ — сразу открыть /" + topic.quickCommand());
+            }
+            inv.setItem(topic.slot(), plugin.menuIcon(topic.icon(), topic.title(), lore.toArray(new String[0])));
+        }
 
-        inv.setItem(12, plugin.menuIcon(Material.CHAINMAIL_CHESTPLATE, "§b§lКлимат и Выживание",
-                "§7• В жару тяжёлая броня греет — бери §aкольчугу§7 или §eтюбетейку§7.",
-                "§7• В холод согреет §fдом под крышей§7, костёр, кожа или §6горячая еда§7.",
-                "§7• §bПлавки§7 ускоряют плавание, а тяжёлая броня тянет на дно.",
-                "§7• Ночью мобы умнее (криперы и двери не тронуты)."));
-
-        inv.setItem(13, plugin.menuIcon(Material.SPRUCE_SAPLING, "§c❄ §6§lНовогоднее Чудо (/ny)",
-                "§7Построй и укрась свою ёлку фонарями,",
-                "§7положи рядом в сундук печеньку и молоко,",
-                "§7и Дед Мороз принесёт подарок утром!",
-                "",
-                "§e▶ Клик — открыть новогоднее меню (/ny)"));
-
-        inv.setItem(14, plugin.menuIcon(Material.SPYGLASS, "§b§lОткрытия и Чудеса Мира",
-                "§7Ищи в мире 6 уникальных построек:",
-                "§7Караван-сарай, Храм, Святилище, Оазисы,",
-                "§7Обсерваторию и Кузницу Мастера.",
-                "",
-                "§e▶ Клик — открыть журнал открытий (/discoveries me)"));
-
-        inv.setItem(15, plugin.menuIcon(Material.PAPER, "§5§lПолучить Свиток Загадки",
-                "§7В мире спрятаны Монолиты, Звездопады и тайны.",
-                "§7Выдаёт случайную подсказку без спойлеров.",
+        // Bottom utility bar (row 5: slots 38, 40, 42)
+        inv.setItem(38, plugin.menuIcon(Material.PAPER, "§5§lВзять Свиток Загадки",
+                "§7Выдаёт случайную подсказку к тайнам мира",
+                "§7(Монолиты, Алтарь, Костёр Душ, Котёл).",
                 "",
                 "§e▶ Клик — взять Свиток Загадки"));
 
-        inv.setItem(16, plugin.menuIcon(Material.FILLED_MAP, "§a§lДорога Старого Обоза",
-                "§7Необязательное приключение по следам",
-                "§7древних построек с наградой за прохождение.",
+        inv.setItem(40, plugin.menuIcon(Material.WRITTEN_BOOK, "§6§lКнига-Энциклопедия в руки",
+                "§7Настоящая книга со всеми 14 механиками",
+                "§7сервера — можно читать в любой момент!",
+                "",
+                "§e▶ Клик — получить книгу (/guide book)"));
+
+        inv.setItem(42, plugin.menuIcon(Material.COMPASS, "§a§lДорога Старого Обоза",
+                "§7Сюжетный маршрут по следам древних",
+                "§7построек с памятной наградой.",
                 "",
                 "§e▶ Клик — посмотреть прогресс (/guide road)"));
-
-        inv.setItem(22, plugin.menuIcon(Material.BOOK, "§f§lШпаргалка по командам",
-                "§7Вывести короткий список главных команд в чат."));
 
         player.openInventory(inv);
     }
 
     @EventHandler
+    public void onGuideDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getInventory().getHolder() instanceof GuideMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
     public void onGuideClick(org.bukkit.event.inventory.InventoryClickEvent event) {
-        if (!GUIDE_MENU_TITLE.equals(event.getView().getTitle())) return;
+        if (!(event.getInventory().getHolder() instanceof GuideMenuHolder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         int slot = event.getRawSlot();
-        switch (slot) {
-            case 10 -> {
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
-                if (plugin.getCityMenuModule() != null) {
+        if (slot < 0 || slot >= 54) return;
+
+        ServerGuideCatalog.Topic topic = ServerGuideCatalog.bySlot(slot);
+        if (topic != null) {
+            boolean openQuick = (event.isRightClick() || event.isShiftClick())
+                    && topic.quickCommand() != null && !topic.quickCommand().isBlank();
+            if (openQuick) {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                String qc = topic.quickCommand();
+                if (qc.equals("city") && plugin.getCityMenuModule() != null) {
                     plugin.getCityMenuModule().openSmartMenu(player);
-                } else {
-                    player.closeInventory();
-                    player.performCommand("city");
-                }
-            }
-            case 11 -> {
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
-                if (plugin.getReligionModule() != null) {
+                } else if (qc.equals("religion") && plugin.getReligionModule() != null) {
                     plugin.getReligionModule().openReligionMenu(player);
-                } else {
-                    player.closeInventory();
-                    player.performCommand("religion");
-                }
-            }
-            case 12 -> {
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.0f);
-                player.closeInventory();
-                player.sendMessage("§b[Климат] §fВ жару спасает вода/кольчуга/тюбетейка; в холод — крыша над головой, костёр, кожа и горячая еда (плов, шаурма, говядина).");
-            }
-            case 13 -> {
-                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.8f, 1.2f);
-                if (plugin.getNewYearModule() != null) {
+                } else if (qc.equals("ny") && plugin.getNewYearModule() != null) {
                     plugin.getNewYearModule().openMainMenu(player);
                 } else {
                     player.closeInventory();
-                    player.performCommand("ny");
+                    player.performCommand(qc);
                 }
-            }
-            case 14 -> {
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
+            } else {
                 player.closeInventory();
-                player.performCommand("discoveries me");
+                sendGuideTopic(player, topic);
             }
-            case 15 -> {
+            return;
+        }
+
+        switch (slot) {
+            case 38 -> {
                 long now = System.currentTimeMillis();
                 long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
                 long scrollCd = plugin.getItemCooldownMs("riddle_scroll", 60.0);
@@ -553,25 +594,19 @@ public class MysteryModule implements Listener {
                 }
                 scrollCooldown.put(player.getUniqueId(), now);
                 int idx = 1 + random.nextInt(4);
-                player.getInventory().addItem(createRiddleScroll(idx));
+                giveOrDrop(player, createRiddleScroll(idx));
                 player.closeInventory();
                 player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.0f);
                 player.sendMessage("§5[Загадка] §fТы получил древний свиток. Разгадай тайну первым!");
             }
-            case 16 -> {
+            case 40 -> {
+                player.closeInventory();
+                giveEncyclopediaBook(player);
+            }
+            case 42 -> {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
                 player.closeInventory();
                 player.performCommand("guide road");
-            }
-            case 22 -> {
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.1f);
-                player.closeInventory();
-                player.sendMessage("§8§m----------------------------------------");
-                player.sendMessage("§6§lГлавные команды сервера:");
-                player.sendMessage("§e/guide §7— это меню-хаб | §e/city §7— меню вашего города");
-                player.sendMessage("§e/religion §7— выбор пути/религии | §e/discoveries me §7— ваши открытия");
-                player.sendMessage("§e/city list §7— все города мира | §e/city map §7— карта чанков");
-                player.sendMessage("§8§m----------------------------------------");
             }
         }
     }

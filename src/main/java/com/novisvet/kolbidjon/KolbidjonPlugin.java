@@ -3670,7 +3670,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 yield List.of();
             }
             case "guide" -> {
-                if (args.length == 1) yield List.of("road");
+                if (args.length == 1) yield ServerGuideCatalog.tabCompleteKeys();
                 if (args.length == 2 && (args[0].equalsIgnoreCase("road") || args[0].equalsIgnoreCase("дорога"))) yield List.of("claim");
                 yield List.of();
             }
