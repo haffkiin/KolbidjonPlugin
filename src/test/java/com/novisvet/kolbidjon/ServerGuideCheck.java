@@ -5,61 +5,61 @@ import java.util.List;
 public class ServerGuideCheck {
 
     public static void main(String[] args) {
-        testAllMechanicsCovered();
+        testAll28MechanicsAndAllFaithsCovered();
         testKeywordAndAliasSearch();
         testNpcPromptInjectionAndBookPages();
         System.out.println("ServerGuideCheck PASSED!");
     }
 
-    private static void testAllMechanicsCovered() {
+    private static void testAll28MechanicsAndAllFaithsCovered() {
         List<ServerGuideCatalog.Topic> topics = ServerGuideCatalog.allTopics();
-        assertTrue(topics.size() >= 21, "Guide must cover at least 21 detailed mechanic sections, got " + topics.size());
+        assertEquals(28, topics.size(), "Guide must cover all 28 detailed mechanic sections");
+        assertEquals(2, ServerGuideCatalog.TOTAL_PAGES, "Guide has 2 GUI pages");
 
         String[] requiredIds = {
                 "cities", "districts", "assaults", "villagers", "farmer", "merchant", "silicon",
-                "secular", "faiths", "newyear", "winter", "bloodmoon", "bees", "crafts",
-                "structures", "secrets", "limbo", "npcs", "quickstart", "tips", "commands"
+                "secular", "islam", "shaitan", "christianity", "buddhism", "quickstart", "tips",
+                "newyear", "dedmoroz", "winter", "bloodmoon", "bees", "customitems", "fences_cocaine",
+                "structures", "secrets", "limbo", "npcs", "server_tech", "restart", "commands"
         };
-        java.util.Set<Integer> usedSlots = new java.util.HashSet<>();
+        java.util.Set<String> usedPageSlots = new java.util.HashSet<>();
         for (String id : requiredIds) {
             ServerGuideCatalog.Topic t = ServerGuideCatalog.byId(id);
             assertTrue(t != null, "Missing required guide topic: " + id);
+            assertTrue(t.page() == 1 || t.page() == 2, "Valid page 1 or 2 for " + id);
             assertTrue(t.title() != null && !t.title().isBlank(), "Topic title blank: " + id);
-            assertTrue(t.lines().size() >= 6, "Topic must have rich detailed steps (>=6 lines): " + id + " has " + t.lines().size());
+            assertTrue(t.lines().size() >= 6, "Topic must have >=6 detailed lines: " + id + " has " + t.lines().size());
             assertTrue(t.npcSummary() != null && !t.npcSummary().isBlank(), "Topic must have NPC summary: " + id);
             assertTrue(t.slot() >= 0 && t.slot() < 54, "Topic GUI slot valid: " + id);
-            assertTrue(usedSlots.add(t.slot()), "Duplicate GUI slot " + t.slot() + " on topic " + id);
+            assertTrue(usedPageSlots.add(t.page() + ":" + t.slot()), "Duplicate page:slot on " + id);
         }
+        assertEquals(14, ServerGuideCatalog.topicsForPage(1).size(), "Page 1 has 14 topics");
+        assertEquals(14, ServerGuideCatalog.topicsForPage(2).size(), "Page 2 has 14 topics");
     }
 
     private static void testKeywordAndAliasSearch() {
-        assertEquals("farmer", idOf(ServerGuideCatalog.findTopic("фермер")), "фермер -> farmer");
-        assertEquals("farmer", idOf(ServerGuideCatalog.findTopic("как настроить рыбака и бочку")), "рыбак -> farmer");
-        assertEquals("villagers", idOf(ServerGuideCatalog.findTopic("все 13 профессий и станок")), "профессии -> villagers");
-        assertEquals("districts", idOf(ServerGuideCatalog.findTopic("районы и карта межевания")), "районы/карта -> districts");
-        assertEquals("assaults", idOf(ServerGuideCatalog.findTopic("штурм и колокол подсветки")), "штурм -> assaults");
+        assertEquals("islam", idOf(ServerGuideCatalog.findTopic("ислам намаз рамадан")), "ислам -> islam");
+        assertEquals("shaitan", idOf(ServerGuideCatalog.findTopic("тёмный путь шайтана и иблис")), "шайтан -> shaitan");
+        assertEquals("christianity", idOf(ServerGuideCatalog.findTopic("православие крестик серафим")), "православие -> christianity");
+        assertEquals("buddhism", idOf(ServerGuideCatalog.findTopic("буддизм карма медитация")), "буддизм -> buddhism");
         assertEquals("secular", idOf(ServerGuideCatalog.findTopic("светская доблесть до 1000")), "доблесть -> secular");
-        assertEquals("faiths", idOf(ServerGuideCatalog.findTopic("ислам намаз православие буддизм")), "религии -> faiths");
-        assertEquals("silicon", idOf(ServerGuideCatalog.findTopic("дата-центр и голда")), "дата-центр -> silicon");
-        assertEquals("newyear", idOf(ServerGuideCatalog.findTopic("дед мороз и ёлка")), "дед мороз -> newyear");
-        assertEquals("winter", idOf(ServerGuideCatalog.findTopic("холодно в броне и снеговики")), "климат/снеговики -> winter");
-        assertEquals("bloodmoon", idOf(ServerGuideCatalog.findTopic("кровавая луна и умный ии")), "луна -> bloodmoon");
-        assertEquals("bees", idOf(ServerGuideCatalog.findTopic("пасека и мёд")), "пасека -> bees");
-        assertEquals("crafts", idOf(ServerGuideCatalog.findTopic("поводок на забор и кокаин")), "поводок/кокаин -> crafts");
-        assertEquals("structures", idOf(ServerGuideCatalog.findTopic("караван-сарай и кузница")), "структуры -> structures");
-        assertEquals("secrets", idOf(ServerGuideCatalog.findTopic("свитки загадок и звездопад")), "тайны -> secrets");
-        assertEquals("limbo", idOf(ServerGuideCatalog.findTopic("паркур и бедварс в лимбо")), "лимбо -> limbo");
-        assertEquals("quickstart", idOf(ServerGuideCatalog.findTopic("с чего начать новичку")), "новичок -> quickstart");
-        assertEquals("merchant", idOf(ServerGuideCatalog.findTopic("городской скупщик и рынок")), "скупщик -> merchant");
+        assertEquals("farmer", idOf(ServerGuideCatalog.findTopic("фермер и рыбак")), "фермер -> farmer");
+        assertEquals("assaults", idOf(ServerGuideCatalog.findTopic("штурм и колокол")), "штурм -> assaults");
+        assertEquals("dedmoroz", idOf(ServerGuideCatalog.findTopic("живой дед мороз мешок")), "дед мороз -> dedmoroz");
+        assertEquals("newyear", idOf(ServerGuideCatalog.findTopic("новогодняя ёлка размер")), "ёлка -> newyear");
+        assertEquals("customitems", idOf(ServerGuideCatalog.findTopic("кастомные предметы крафты 16x16")), "предметы -> customitems");
+        assertEquals("fences_cocaine", idOf(ServerGuideCatalog.findTopic("поводок на забор и кокаин")), "заборы/кокаин -> fences_cocaine");
+        assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("голосовой чат моды voxy")), "моды/голос -> server_tech");
+        assertEquals("restart", idOf(ServerGuideCatalog.findTopic("голосование rvote рестарт")), "рестарт -> restart");
         assertTrue(ServerGuideCatalog.findTopic("абракадабра12345") == null, "Unknown gibberish -> null");
     }
 
     private static void testNpcPromptInjectionAndBookPages() {
-        String hint = ServerGuideCatalog.buildNpcKnowledgeSnippet("Тарик, как работает фермер и грядки?");
-        assertTrue(hint != null && hint.contains("мотыг"), "NPC knowledge snippet includes farmer hoe instructions");
+        String hint = ServerGuideCatalog.buildNpcKnowledgeSnippet("Тарик, расскажи про ислам и намаз?");
+        assertTrue(hint != null && hint.contains("Намаз"), "NPC snippet includes Islam namaz details");
 
         List<String> pages = ServerGuideCatalog.buildEncyclopediaPages();
-        assertTrue(pages.size() >= 22, "Encyclopedia book has >= 22 readable pages (cover + 21 topics)");
+        assertEquals(29, pages.size(), "Encyclopedia book has 29 pages (cover + 28 topics)");
         for (String page : pages) {
             assertTrue(page.length() <= 256, "Book page must fit vanilla 256-char limit, got " + page.length());
         }

@@ -64,6 +64,10 @@ public class MysteryModule implements Listener {
     private static final String GUIDE_MENU_TITLE = "§6§lЭнциклопедия сервера — /guide";
 
     private static final class GuideMenuHolder implements org.bukkit.inventory.InventoryHolder {
+        final int page;
+        GuideMenuHolder(int page) {
+            this.page = page;
+        }
         @Override
         public Inventory getInventory() {
             return null;
@@ -372,16 +376,20 @@ public class MysteryModule implements Listener {
                     giveEncyclopediaBook(player);
                     return true;
                 }
+                if (args[0].equals("1") || args[0].equals("2")) {
+                    openGuideMenu(player, Integer.parseInt(args[0]));
+                    return true;
+                }
                 String query = String.join(" ", args);
                 ServerGuideCatalog.Topic topic = ServerGuideCatalog.findTopic(query);
                 if (topic != null) {
                     sendGuideTopic(player, topic);
                     return true;
                 }
-                player.sendMessage("§e[Гид] §fТема «§e" + query + "§f» не найдена. Открой §f/guide §7или введи, напр.: §f/guide фермер§7, §f/guide штурм§7, §f/guide доблесть§7, §f/guide долина§7.");
+                player.sendMessage("§e[Гид] §fТема «§e" + query + "§f» не найдена. Открой §f/guide §7или введи, напр.: §f/guide фермер§7, §f/guide ислам§7, §f/guide штурм§7, §f/guide доблесть§7, §f/guide долина§7.");
                 return true;
             }
-            openGuideMenu(player);
+            openGuideMenu(player, 1);
             return true;
         }
         if (cmd.equals("discoveries")) {
@@ -476,7 +484,7 @@ public class MysteryModule implements Listener {
     private void giveEncyclopediaBook(Player player) {
         giveOrDrop(player, createEncyclopediaBook());
         player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 1.1f);
-        player.sendMessage("§6[Гид] §fТы получил §eКнигу-Энциклопедию сервера §f(все 14 механик)! Также доступен поиск: §f/guide <слово>§7.");
+        player.sendMessage("§6[Гид] §fТы получил §eКнигу-Энциклопедию сервера §f(29 стр., все 28 разделов)! Также доступен поиск: §f/guide <слово>§7.");
     }
 
     public void sendGuideTopic(Player player, ServerGuideCatalog.Topic topic) {
@@ -488,44 +496,57 @@ public class MysteryModule implements Listener {
         }
         // Clickable navigation buttons in chat (Paper Adventure API)
         net.kyori.adventure.text.TextComponent.Builder nav = net.kyori.adventure.text.Component.text()
-                .append(net.kyori.adventure.text.Component.text("[📖 Меню /guide]", net.kyori.adventure.text.format.NamedTextColor.GOLD)
-                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide"))
+                .append(net.kyori.adventure.text.Component.text("[📖 Меню Стр." + topic.page() + "]", net.kyori.adventure.text.format.NamedTextColor.GOLD)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide " + topic.page()))
                         .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                net.kyori.adventure.text.Component.text("Открыть все 21 раздела Энциклопедии"))))
+                                net.kyori.adventure.text.Component.text("Вернуться на страницу " + topic.page() + " Энциклопедии /guide"))))
+                .append(net.kyori.adventure.text.Component.text("  "));
+        int otherPage = topic.page() == 1 ? 2 : 1;
+        nav.append(net.kyori.adventure.text.Component.text("[📄 Стр." + otherPage + "]", net.kyori.adventure.text.format.NamedTextColor.YELLOW)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide " + otherPage))
+                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                net.kyori.adventure.text.Component.text("Открыть страницу " + otherPage + " Энциклопедии"))))
                 .append(net.kyori.adventure.text.Component.text("  "));
         if (topic.quickCommand() != null && !topic.quickCommand().isBlank()) {
-            nav.append(net.kyori.adventure.text.Component.text("[▶ Открыть /" + topic.quickCommand() + "]", net.kyori.adventure.text.format.NamedTextColor.GREEN)
+            nav.append(net.kyori.adventure.text.Component.text("[▶ /" + topic.quickCommand() + "]", net.kyori.adventure.text.format.NamedTextColor.GREEN)
                             .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/" + topic.quickCommand()))
                             .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
                                     net.kyori.adventure.text.Component.text("Выполнить /" + topic.quickCommand()))))
                     .append(net.kyori.adventure.text.Component.text("  "));
         }
-        nav.append(net.kyori.adventure.text.Component.text("[📚 Взять Книгу]", net.kyori.adventure.text.format.NamedTextColor.AQUA)
+        nav.append(net.kyori.adventure.text.Component.text("[📚 Книга]", net.kyori.adventure.text.format.NamedTextColor.AQUA)
                 .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide book"))
                 .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                        net.kyori.adventure.text.Component.text("Получить Книгу-Энциклопедию (22 стр.) в инвентарь"))));
+                        net.kyori.adventure.text.Component.text("Получить 29-страничную Книгу-Энциклопедию в инвентарь"))));
         player.sendMessage(nav.build());
         player.sendMessage("§8§m----------------------------------------");
     }
 
     public void openGuideMenu(Player player) {
-        Inventory inv = Bukkit.createInventory(new GuideMenuHolder(), 54, GUIDE_MENU_TITLE);
+        openGuideMenu(player, 1);
+    }
+
+    public void openGuideMenu(Player player, int page) {
+        int clamped = Math.max(1, Math.min(ServerGuideCatalog.TOTAL_PAGES, page));
+        String title = GUIDE_MENU_TITLE + " §8(Стр. " + clamped + "/" + ServerGuideCatalog.TOTAL_PAGES + ")";
+        Inventory inv = Bukkit.createInventory(new GuideMenuHolder(clamped), 54, title);
         ItemStack darkGlass = plugin.menuIcon(Material.BLACK_STAINED_GLASS_PANE, " ");
         ItemStack grayGlass = plugin.menuIcon(Material.GRAY_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < 54; i++) {
             inv.setItem(i, (i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8) ? darkGlass : grayGlass);
         }
 
-        // Top banner hint
-        inv.setItem(4, plugin.menuIcon(Material.ENCHANTED_BOOK, "§6§lПолная Энциклопедия сервера (21 раздел)",
-                "§7Здесь собраны §fабсолютно все механики мира§7.",
+        String pageSubtitle = clamped == 1
+                ? "§fСтр. 1: §eГорода, Штурмы, Жители, Долина и все 5 Религий"
+                : "§fСтр. 2: §bНовый год, Зима, Пчёлы, Крафты, Мир, Лимбо и Моды";
+        inv.setItem(4, plugin.menuIcon(Material.ENCHANTED_BOOK, "§6§lЭнциклопедия сервера (28 разделов)",
+                pageSubtitle,
                 "§eЛКМ по разделу §7— подробный пошаговый гайд в чат",
                 "§aПКМ / Shift+Клик §7— открыть меню раздела (если есть)",
-                "§7Поиск из чата: §f/guide <слово> §8(напр. /guide фермер)",
+                "§7Поиск из чата: §f/guide <слово> §8(напр. /guide ислам)",
                 "§7Живые вопросы: §bМагистр Тарик §8(«Тарик, ...» или Shift+ПКМ)"));
 
-        // All 21 server mechanic topics (slots 10..16, 19..25, 28..34)
-        for (ServerGuideCatalog.Topic topic : ServerGuideCatalog.allTopics()) {
+        for (ServerGuideCatalog.Topic topic : ServerGuideCatalog.topicsForPage(clamped)) {
             List<String> lore = new ArrayList<>();
             lore.add("§7" + topic.shortDesc());
             lore.add("");
@@ -536,24 +557,24 @@ public class MysteryModule implements Listener {
             inv.setItem(topic.slot(), plugin.menuIcon(topic.icon(), topic.title(), lore.toArray(new String[0])));
         }
 
-        // Bottom utility bar (row 5: slots 38, 40, 42)
-        inv.setItem(38, plugin.menuIcon(Material.PAPER, "§5§lВзять Свиток Загадки",
-                "§7Выдаёт случайную подсказку к тайнам мира",
-                "§7(Монолиты, Алтарь, Костёр Душ, Котёл).",
-                "",
+        // Bottom utility & pagination bar (row 5)
+        if (clamped > 1) {
+            inv.setItem(37, plugin.menuIcon(Material.ARROW, "§e◀ Страница 1",
+                    "§7Города, Штурмы, Жители, Долина и все 5 Религий"));
+        }
+        inv.setItem(39, plugin.menuIcon(Material.PAPER, "§5§lВзять Свиток Загадки",
+                "§7Случайная подсказка к 4 тайнам мира",
                 "§e▶ Клик — взять Свиток Загадки"));
-
-        inv.setItem(40, plugin.menuIcon(Material.WRITTEN_BOOK, "§6§lКнига-Энциклопедия в руки (22 стр.)",
-                "§7Настоящая книга со всеми 21 разделами",
-                "§7сервера — можно читать в любой момент!",
-                "",
+        inv.setItem(40, plugin.menuIcon(Material.WRITTEN_BOOK, "§6§lКнига-Энциклопедия (29 стр.)",
+                "§7Все 28 разделов в одной книге в руках!",
                 "§e▶ Клик — получить книгу (/guide book)"));
-
-        inv.setItem(42, plugin.menuIcon(Material.COMPASS, "§a§lДорога Старого Обоза",
-                "§7Сюжетный маршрут по следам древних",
-                "§7построек с памятной наградой.",
-                "",
+        inv.setItem(41, plugin.menuIcon(Material.COMPASS, "§a§lДорога Старого Обоза",
+                "§7Сюжетный маршрут по древним постройкам",
                 "§e▶ Клик — посмотреть прогресс (/guide road)"));
+        if (clamped < ServerGuideCatalog.TOTAL_PAGES) {
+            inv.setItem(43, plugin.menuIcon(Material.ARROW, "§eСтраница 2 ▶",
+                    "§7Новый год, Дед Мороз, Зима, Пчёлы, Крафты, Мир, Лимбо и Моды"));
+        }
 
         player.openInventory(inv);
     }
@@ -567,13 +588,13 @@ public class MysteryModule implements Listener {
 
     @EventHandler
     public void onGuideClick(org.bukkit.event.inventory.InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof GuideMenuHolder)) return;
+        if (!(event.getInventory().getHolder() instanceof GuideMenuHolder holder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= 54) return;
 
-        ServerGuideCatalog.Topic topic = ServerGuideCatalog.bySlot(slot);
+        ServerGuideCatalog.Topic topic = ServerGuideCatalog.byPageAndSlot(holder.page, slot);
         if (topic != null) {
             boolean openQuick = (event.isRightClick() || event.isShiftClick())
                     && topic.quickCommand() != null && !topic.quickCommand().isBlank();
@@ -598,7 +619,19 @@ public class MysteryModule implements Listener {
         }
 
         switch (slot) {
-            case 38 -> {
+            case 37 -> {
+                if (holder.page > 1) {
+                    player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.0f);
+                    openGuideMenu(player, holder.page - 1);
+                }
+            }
+            case 43 -> {
+                if (holder.page < ServerGuideCatalog.TOTAL_PAGES) {
+                    player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.15f);
+                    openGuideMenu(player, holder.page + 1);
+                }
+            }
+            case 39 -> {
                 long now = System.currentTimeMillis();
                 long last = scrollCooldown.getOrDefault(player.getUniqueId(), 0L);
                 long scrollCd = plugin.getItemCooldownMs("riddle_scroll", 60.0);
@@ -617,7 +650,7 @@ public class MysteryModule implements Listener {
                 player.closeInventory();
                 giveEncyclopediaBook(player);
             }
-            case 42 -> {
+            case 41 -> {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.15f);
                 player.closeInventory();
                 player.performCommand("guide road");
