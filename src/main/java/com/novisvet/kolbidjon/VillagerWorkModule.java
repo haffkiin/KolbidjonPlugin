@@ -12,6 +12,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.Openable;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -614,7 +615,34 @@ public class VillagerWorkModule implements Listener {
     }
 
     public static boolean canReachAcrossGapWhenStuck(double distSq) {
-        return distSq <= 3.6 * 3.6;
+        return distSq <= 1.85 * 1.85;
+    }
+
+    public static boolean isBlockingBarrier(Material mat, boolean solid, boolean passable, boolean isOpenDoorOrGate) {
+        if (mat == null || mat == Material.AIR || mat == Material.CAVE_AIR || mat == Material.VOID_AIR) return false;
+        if (isOpenDoorOrGate) return false;
+        if (passable) return false;
+        if (solid) return true;
+        String name = mat.name();
+        return name.contains("GLASS") || name.contains("PANE") || name.equals("IRON_BARS")
+                || name.endsWith("_WALL") || name.endsWith("_FENCE")
+                || name.endsWith("_DOOR") || name.endsWith("_FENCE_GATE");
+    }
+
+    public static boolean canInteractWithBlock(double distHoriz, double distVert,
+                                               double maxHoriz, double maxVert,
+                                               boolean clearLine) {
+        return clearLine && distHoriz <= maxHoriz && distVert <= maxVert;
+    }
+
+    public static String formatBedCardLine(boolean hasBoundBed, String coords, boolean hasVanillaBed) {
+        if (hasBoundBed && coords != null && !coords.isBlank()) {
+            return "§aесть §7(" + coords + ")";
+        }
+        if (hasVanillaBed && coords != null && !coords.isBlank()) {
+            return "§aесть §7(" + coords + ", авто)";
+        }
+        return "§cнет §7(ПКМ кроватью по жителю → по кровати)";
     }
 
     // ==================== Interaction: Binding Station, Chest & Inspect ====================
@@ -970,6 +998,7 @@ public class VillagerWorkModule implements Listener {
         p.sendMessage("§6§lРабочая карточка: §e" + name + " §7(" + (profile != null ? profile.russianName() : "Без профессии") + ")");
         p.sendMessage("§7• Станок: " + (stationRaw != null ? "§a" + formatCoords(stationRaw) : "§cне привязан §7(ПКМ станком по жителю)"));
         p.sendMessage("§7• Рабочий сундук: " + chestLine);
+        p.sendMessage("§7• Кровать: " + buildBedCardLine(v));
         if (profile != null) {
             if ("FARMER".equals(profKey)) {
                 p.sendMessage("§7• Полевые припасы (в сундук): §fКостная мука (удобрение) и Семена (засадка пашни)");
@@ -1026,6 +1055,7 @@ public class VillagerWorkModule implements Listener {
 
             boolean workingHours = isWorkingTime(world.getTime(), world.isThundering());
             boolean isNight = shouldResetDailyProduction(world.getTime());
+            boolean raidActive = sultanate.isRaidActive(cityId);
 
             List<Villager> cityVillagers = collectCityVillagers(cityId, center, tickedThisPass);
             for (Villager v : cityVillagers) {
@@ -1052,6 +1082,14 @@ public class VillagerWorkModule implements Listener {
                 }
                 if (chestLoc != null) {
                     st.lastKnownChestLoc = chestLoc;
+                }
+
+                if (raidActive) {
+                    st.status = "§cПрячется от налёта!";
+                    st.targetLoc = null;
+                    st.effectLoc = null;
+                    flushFarmerPouchesToChest(st, chestLoc != null ? chestLoc : st.lastKnownChestLoc);
+                    continue;
                 }
 
                 if (!workingHours) {
@@ -1246,25 +1284,59 @@ public class VillagerWorkModule implements Listener {
             }
             case TO_INTERIOR -> {
                 if (st.targetLoc == null) {
-                    Location workBlock = pickInteriorTarget(stationLoc, st.cachedInterior);
+                    Location workBlock = pickReachableInteriorTarget(stationLoc, st.cachedInterior, st.unreachableUntil, now);
+                    if (workBlock == null) {
+                        st.interiorVisitsDone = 0;
+                        st.phase = Phase.TO_STATION;
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.status = "Идёт к станку";
+                        return;
+                    }
                     Location standSpot = resolveSafeApproach(workBlock, v.getLocation());
                     if (standSpot == null) {
-                        standSpot = resolveSafeApproach(stationLoc, v.getLocation());
+                        markUnreachable(st, workBlock, now);
+                        return;
                     }
                     st.effectLoc = workBlock;
-                    st.targetLoc = standSpot != null ? standSpot : stationLoc.clone();
+                    st.targetLoc = standSpot;
                     st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
                     st.status = "FISHERMAN".equals(profile.professionKey()) && isWaterOrIceBlock(workBlock)
                             ? "Идёт к воде на рыбалку"
                             : "Обходит мастерскую";
-                    moveVillagerTo(v, st.targetLoc, 0.72);
+                    moveVillagerTo(v, st.targetLoc, 0.78);
                     return;
                 }
-                moveVillagerTo(v, st.targetLoc, 0.72);
-                if (isCloseEnough(v.getLocation(), st.targetLoc, 2.4, 3.2) || elapsed >= 8000L) {
+                moveVillagerTo(v, st.targetLoc, 0.78);
+                updateMoveProgress(v, st, now);
+                long stuckMs = now - st.lastProgressAt;
+                Location blockTarget = st.effectLoc != null ? st.effectLoc : st.targetLoc;
+                double maxHoriz = ("FISHERMAN".equals(profile.professionKey()) && isWaterOrIceBlock(blockTarget)) ? 2.4 : 2.0;
+                boolean arrived = hasDirectAccess(v.getLocation(), blockTarget, maxHoriz, 2.6)
+                        || hasDirectAccess(v.getLocation(), st.targetLoc, 1.4, 2.0);
+                if (arrived) {
                     st.phase = Phase.AT_INTERIOR;
                     st.phaseStartedAt = now;
                     st.phaseDurationMs = workStepMs;
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    // Never work telekinetically from afar or through walls/glass: skip unreachable block!
+                    if (st.effectLoc != null) {
+                        markUnreachable(st, st.effectLoc, now);
+                    }
+                    st.targetLoc = null;
+                    st.effectLoc = null;
+                    st.interiorVisitsDone++;
+                    if (st.interiorVisitsDone >= 2) {
+                        st.interiorVisitsDone = 0;
+                        st.phase = Phase.TO_STATION;
+                        st.status = "Идёт к станку";
+                    }
+                    st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
                 }
             }
             case AT_INTERIOR -> {
@@ -1288,24 +1360,39 @@ public class VillagerWorkModule implements Listener {
                     } else {
                         st.interiorVisitsDone = 0;
                         st.phase = Phase.TO_STATION;
-                        st.status = "Работает за станком";
+                        st.status = "Идёт к станку";
                     }
                     st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
                 }
             }
             case TO_STATION -> {
                 Location approach = resolveSafeApproach(stationLoc, v.getLocation());
                 Location dest = approach != null ? approach : stationLoc;
-                moveVillagerTo(v, dest, 0.75);
-                if (isCloseEnough(v.getLocation(), stationLoc, 2.5, 2.5)
-                        || isCloseEnough(v.getLocation(), dest, 2.0, 2.5)
-                        || elapsed >= 8000L) {
+                moveVillagerTo(v, dest, 0.80);
+                updateMoveProgress(v, st, now);
+                long stuckMs = now - st.lastProgressAt;
+                if (hasDirectAccess(v.getLocation(), stationLoc, 1.9, 2.0)) {
                     st.phase = Phase.AT_STATION;
                     st.phaseStartedAt = now;
                     st.phaseDurationMs = Math.max(3500L, workStepMs + 1000L);
+                    st.status = "Работает за станком";
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    // Must physically reach workstation — no remote telekinesis!
+                    st.status = "§eНе может подойти к станку";
+                    st.phase = Phase.IDLE_WAIT;
+                    st.phaseStartedAt = now;
                 }
             }
             case AT_STATION -> {
+                if (!hasDirectAccess(v.getLocation(), stationLoc, 2.2, 2.2)) {
+                    st.phase = Phase.TO_STATION;
+                    st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
+                    return;
+                }
                 faceTarget(v, stationLoc);
                 v.swingMainHand();
                 Location fxLoc = stationLoc.clone().add(0.5, 1.15, 0.5);
@@ -1316,21 +1403,35 @@ public class VillagerWorkModule implements Listener {
                 if (elapsed >= st.phaseDurationMs) {
                     st.phase = Phase.TO_CHEST;
                     st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
                     st.status = "Несёт продукцию на склад";
                 }
             }
             case TO_CHEST -> {
                 Location approach = resolveSafeApproach(chestLoc, v.getLocation());
                 Location dest = approach != null ? approach : chestLoc;
-                moveVillagerTo(v, dest, 0.75);
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5)
-                        || isCloseEnough(v.getLocation(), dest, 2.0, 2.5)
-                        || elapsed >= 8000L) {
+                moveVillagerTo(v, dest, 0.80);
+                updateMoveProgress(v, st, now);
+                long stuckMs = now - st.lastProgressAt;
+                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
                     st.phase = Phase.AT_CHEST;
+                    st.phaseStartedAt = now;
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    // Must physically reach chest — no remote telekinesis!
+                    st.status = "§eНе может подойти к сундуку";
+                    st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
                 }
             }
             case AT_CHEST -> {
+                if (!hasDirectAccess(v.getLocation(), chestLoc, 2.2, 2.2)) {
+                    st.phase = Phase.TO_CHEST;
+                    st.phaseStartedAt = now;
+                    st.lastProgressAt = now;
+                    st.lastProgressLoc = v.getLocation().clone();
+                    return;
+                }
                 faceTarget(v, chestLoc);
                 v.swingMainHand();
                 performChestExchange(v, profile, chestLoc, st, now);
@@ -1398,15 +1499,16 @@ public class VillagerWorkModule implements Listener {
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
-                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                if (stuck) {
+                    // Never harvest through glass/walls or from afar: mark unreachable and pick another crop!
                     markUnreachable(st, st.targetLoc, now);
                     st.targetLoc = null;
                     return true;
                 }
 
-                if (arrived || stuck) {
+                if (arrived) {
                     faceTarget(v, st.targetLoc);
                     harvestCropAndReplant(v, st.targetLoc.getBlock(), st);
                     st.cropsHarvestedTrip++;
@@ -1431,7 +1533,7 @@ public class VillagerWorkModule implements Listener {
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     boolean deposited = depositHarvestBasket(v, chestLoc, st);
@@ -1444,6 +1546,10 @@ public class VillagerWorkModule implements Listener {
                     } else {
                         st.phase = Phase.FARM_PATROL;
                     }
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    st.status = "§eНе может подойти к сундуку";
+                    st.phase = Phase.IDLE_WAIT;
+                    st.phaseStartedAt = now;
                 }
                 return true;
             }
@@ -1453,7 +1559,7 @@ public class VillagerWorkModule implements Listener {
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     int taken = fetchBonemealFromChest(chestLoc, 4 - st.bonemealPouch);
@@ -1469,6 +1575,10 @@ public class VillagerWorkModule implements Listener {
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    st.status = "§eНе может подойти к сундуку";
+                    st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
                 }
                 return true;
@@ -1508,15 +1618,15 @@ public class VillagerWorkModule implements Listener {
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
-                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                if (stuck) {
                     markUnreachable(st, st.targetLoc, now);
                     st.targetLoc = null;
                     return true;
                 }
 
-                if (arrived || stuck) {
+                if (arrived) {
                     faceTarget(v, st.targetLoc);
                     applyBonemealToCrop(v, st.targetLoc.getBlock(), st);
                     Block bonemealed = st.targetLoc.getBlock();
@@ -1548,7 +1658,7 @@ public class VillagerWorkModule implements Listener {
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (isCloseEnough(v.getLocation(), chestLoc, 2.6, 2.5) || isMoveStuck(elapsed, stuckMs)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
@@ -1560,6 +1670,10 @@ public class VillagerWorkModule implements Listener {
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    st.phaseStartedAt = now;
+                } else if (isMoveStuck(elapsed, stuckMs)) {
+                    st.status = "§eНе может подойти к сундуку";
+                    st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
                 }
                 return true;
@@ -1591,15 +1705,15 @@ public class VillagerWorkModule implements Listener {
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = isCloseEnough(v.getLocation(), st.targetLoc, 2.5, 2.0);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
-                if (stuck && !canReachAcrossGapWhenStuck(horizontalDistSq(v.getLocation(), st.targetLoc))) {
+                if (stuck) {
                     markUnreachable(st, st.targetLoc, now);
                     st.targetLoc = null;
                     return true;
                 }
 
-                if (arrived || stuck) {
+                if (arrived) {
                     faceTarget(v, st.targetLoc);
                     plantSeedOnFarmland(v, st.targetLoc.getBlock(), st);
                     st.targetLoc = null;
@@ -2217,6 +2331,103 @@ public class VillagerWorkModule implements Listener {
 
     // ==================== Helpers ====================
 
+    private String buildBedCardLine(Villager v) {
+        if (sultanate != null) {
+            Location bound = sultanate.getBoundBedLocation(v);
+            if (bound != null) {
+                return formatBedCardLine(true, bound.getBlockX() + ", " + bound.getBlockY() + ", " + bound.getBlockZ(), false);
+            }
+        }
+        try {
+            Location home = v.getMemory(MemoryKey.HOME);
+            if (home != null && home.getWorld() != null) {
+                if (!home.getWorld().isChunkLoaded(home.getBlockX() >> 4, home.getBlockZ() >> 4)
+                        || SultanateModule.isBedMaterial(home.getBlock().getType())) {
+                    return formatBedCardLine(false, home.getBlockX() + ", " + home.getBlockY() + ", " + home.getBlockZ(), true);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return formatBedCardLine(false, null, false);
+    }
+
+    private Location pickReachableInteriorTarget(Location stationLoc, List<Location> interior,
+                                                 Map<String, Long> unreachableUntil, long now) {
+        if (interior != null && !interior.isEmpty()) {
+            List<Location> candidates = new ArrayList<>();
+            for (Location loc : interior) {
+                if (loc == null || loc.getWorld() == null) continue;
+                String key = serializeBlockLoc(loc.getWorld().getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+                if (unreachableUntil.getOrDefault(key, 0L) <= now) {
+                    candidates.add(loc);
+                }
+            }
+            if (!candidates.isEmpty()) {
+                return candidates.get(random.nextInt(candidates.size())).clone();
+            }
+        }
+        return null;
+    }
+
+    private boolean isBlockBarrier(Block b) {
+        if (b == null) return false;
+        Material mat = b.getType();
+        boolean isOpenDoorOrGate = b.getBlockData() instanceof Openable openable && openable.isOpen();
+        return isBlockingBarrier(mat, mat.isSolid(), b.isPassable(), isOpenDoorOrGate);
+    }
+
+    private boolean hasClearLineToBlock(Location fromLoc, Location blockLoc) {
+        if (fromLoc == null || blockLoc == null || fromLoc.getWorld() == null || !fromLoc.getWorld().equals(blockLoc.getWorld())) {
+            return false;
+        }
+        World w = fromLoc.getWorld();
+        int fx = fromLoc.getBlockX();
+        int fy = fromLoc.getBlockY();
+        int fz = fromLoc.getBlockZ();
+        int tx = blockLoc.getBlockX();
+        int ty = blockLoc.getBlockY();
+        int tz = blockLoc.getBlockZ();
+        if (fx == tx && fz == tz && Math.abs(fy - ty) <= 1) {
+            return true;
+        }
+
+        double sx = fromLoc.getX();
+        double sy = fromLoc.getY() + 1.05;
+        double sz = fromLoc.getZ();
+        double ex = tx + 0.5;
+        double ey = ty + 0.5;
+        double ez = tz + 0.5;
+
+        for (int i = 1; i <= 5; i++) {
+            double t = i / 6.0;
+            int ix = (int) Math.floor(sx + (ex - sx) * t);
+            int iy = (int) Math.floor(sy + (ey - sy) * t);
+            int iz = (int) Math.floor(sz + (ez - sz) * t);
+            if (ix == tx && iy == ty && iz == tz) continue;
+            if (ix == fx && iz == fz && (iy == fy || iy == fy + 1)) continue;
+            if (!w.isChunkLoaded(ix >> 4, iz >> 4)) return false;
+            if (isBlockBarrier(w.getBlockAt(ix, iy, iz))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean hasDirectAccess(Location villagerLoc, Location targetBlock, double maxHoriz, double maxVert) {
+        if (villagerLoc == null || targetBlock == null || villagerLoc.getWorld() == null
+                || !villagerLoc.getWorld().equals(targetBlock.getWorld())) {
+            return false;
+        }
+        double dx = villagerLoc.getX() - (targetBlock.getBlockX() + 0.5);
+        double dz = villagerLoc.getZ() - (targetBlock.getBlockZ() + 0.5);
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        double vert = Math.abs(villagerLoc.getY() - targetBlock.getBlockY());
+        if (horiz > maxHoriz || vert > maxVert) {
+            return false;
+        }
+        return canInteractWithBlock(horiz, vert, maxHoriz, maxVert, hasClearLineToBlock(villagerLoc, targetBlock));
+    }
+
     private Location pickInteriorTarget(Location stationLoc, List<Location> interior) {
         if (interior != null && !interior.isEmpty()) {
             return interior.get(random.nextInt(interior.size())).clone();
@@ -2272,22 +2483,29 @@ public class VillagerWorkModule implements Listener {
         }
 
         Location ref = (referenceLoc != null && w.equals(referenceLoc.getWorld())) ? referenceLoc : workBlock;
+        boolean waterTarget = isWaterOrIceBlock(workBlock);
+        int range = waterTarget ? 2 : 1;
         Location best = null;
         double bestScore = Double.MAX_VALUE;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
+        for (int dx = -range; dx <= range; dx++) {
+            for (int dz = -range; dz <= range; dz++) {
                 if (dx == 0 && dz == 0) continue;
                 int x = bx + dx;
                 int z = bz + dz;
                 if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
-                for (int dy = -3; dy <= 2; dy++) {
+                int minDy = waterTarget ? -2 : -1;
+                int maxDy = waterTarget ? 2 : 1;
+                for (int dy = minDy; dy <= maxDy; dy++) {
                     int y = by + dy;
                     if (y - 1 < w.getMinHeight() || y + 1 >= w.getMaxHeight()) continue;
                     Block candidate = w.getBlockAt(x, y, z);
                     if (!isSafeStandBlock(candidate)) continue;
-                    double targetPenalty = (dx * dx + dz * dz) * 1.5 + Math.abs(dy) * 0.8;
-                    double refDist = candidate.getLocation().add(0.5, 0.0, 0.5).distanceSquared(ref);
-                    double score = targetPenalty + refDist * 0.15;
+                    Location standCenter = candidate.getLocation().add(0.5, 0.0, 0.5);
+                    // Reject spots on the other side of glass panes, walls, fences, or closed doors!
+                    if (!hasClearLineToBlock(standCenter, workBlock)) continue;
+                    double targetPenalty = (dx * dx + dz * dz) * 2.0 + Math.abs(dy) * 0.8;
+                    double refDist = standCenter.distanceSquared(ref);
+                    double score = targetPenalty + refDist * 0.12;
                     if (score < bestScore) {
                         bestScore = score;
                         best = candidate.getLocation();

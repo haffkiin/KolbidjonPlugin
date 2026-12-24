@@ -21,6 +21,7 @@ public class VillagerWorkCheck {
         testWorkRadiusPresets();
         testFishermanBarrelAndSafetyHelpers();
         testFarmerPlantingRealModeAndStuckGuard();
+        testDirectBlockAccessAndBedCard();
         System.out.println("VillagerWorkCheck PASSED!");
     }
 
@@ -259,13 +260,46 @@ public class VillagerWorkCheck {
         assertTrue(VillagerWorkModule.shouldUseRealFarmMode(false, true), "Crops/farmland present -> real farm mode");
         assertTrue(!VillagerWorkModule.shouldUseRealFarmMode(false, false), "No bounds and no farmland -> indoor workshop fallback");
 
-        // Stuck-move guard: no instant telekinesis on large 32x32 farms, skip truly blocked distant crops
+        // Stuck-move guard: no telekinesis across walls/glass or far gaps
         assertTrue(!VillagerWorkModule.isMoveStuck(2000L, 1000L), "2s moving is not stuck");
         assertTrue(!VillagerWorkModule.isMoveStuck(10000L, 2000L), "10s still walking across 32x32 farm is NOT stuck");
         assertTrue(VillagerWorkModule.isMoveStuck(6000L, 4600L), "4.6s without moving IS stuck");
         assertTrue(VillagerWorkModule.isMoveStuck(18500L, 500L), "Over 18s total timeout IS stuck");
-        assertTrue(VillagerWorkModule.canReachAcrossGapWhenStuck(3.2 * 3.2), "Within 3.6 blocks can reach across trench");
+        assertTrue(VillagerWorkModule.canReachAcrossGapWhenStuck(1.6 * 1.6), "Adjacent 1.6 blocks is reachable");
+        assertTrue(!VillagerWorkModule.canReachAcrossGapWhenStuck(3.2 * 3.2), "3.2 blocks away cannot telekinetically harvest");
         assertTrue(!VillagerWorkModule.canReachAcrossGapWhenStuck(8.0 * 8.0), "8 blocks away behind wall cannot telekinetically harvest");
+    }
+
+    private static void testDirectBlockAccessAndBedCard() {
+        // Glass, glass panes, walls, fences, closed doors must block direct work access!
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.GLASS, true, false, false), "GLASS blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.GLASS_PANE, true, false, false), "GLASS_PANE blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.WHITE_STAINED_GLASS_PANE, true, false, false), "Stained glass pane blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.OAK_FENCE, true, false, false), "Fence blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.COBBLESTONE_WALL, true, false, false), "Wall blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.OAK_DOOR, true, false, false), "Closed door blocks reach");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.STONE, true, false, false), "Solid stone blocks reach");
+
+        // Passable / open blocks do NOT block reach
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.AIR, false, true, false), "AIR does not block");
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.WHEAT, false, true, false), "WHEAT does not block");
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.OAK_DOOR, true, false, true), "Open door does not block");
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.TORCH, false, true, false), "Torch does not block");
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.WHITE_CARPET, false, true, false), "Carpet does not block");
+
+        // Direct block interaction requires BOTH tight proximity AND unobstructed line
+        assertTrue(VillagerWorkModule.canInteractWithBlock(1.4, 0.5, 1.9, 2.0, true), "Close and unobstructed -> OK");
+        assertTrue(!VillagerWorkModule.canInteractWithBlock(1.4, 0.5, 1.9, 2.0, false), "Close but behind glass pane -> BLOCKED");
+        assertTrue(!VillagerWorkModule.canInteractWithBlock(4.5, 0.0, 1.9, 2.0, true), "Too far away -> BLOCKED");
+        assertTrue(!VillagerWorkModule.canInteractWithBlock(1.0, 3.5, 1.9, 2.0, true), "Too high vertically -> BLOCKED");
+
+        // Work card bed line formatting
+        String boundLine = VillagerWorkModule.formatBedCardLine(true, "100, 64, -20", false);
+        assertTrue(boundLine.contains("есть") && boundLine.contains("100, 64, -20"), "Bound bed shows 'есть' + coords");
+        String vanillaLine = VillagerWorkModule.formatBedCardLine(false, "105, 64, -18", true);
+        assertTrue(vanillaLine.contains("есть") && vanillaLine.contains("авто"), "Vanilla home bed shows 'есть' + auto");
+        String noBedLine = VillagerWorkModule.formatBedCardLine(false, null, false);
+        assertTrue(noBedLine.contains("нет"), "No bed shows 'нет'");
     }
 
     private static void assertTrue(boolean cond, String msg) {

@@ -45,6 +45,9 @@ sultanate:
   type-change-cost: 16
   # Полное отключение приватов для игроков (false = никаких приватов блоков, сундуков, заборов и жителей)
   territory-protection: false
+  # Налёты на города: минимальный кулдаун (в минутах) и макс. кол-во сломанных стёкол/дверей за рейд
+  raid-cooldown-minutes: 90
+  raid-max-sabotage-blocks: 8
 
 religion:
   chapel-temptation-enabled: true

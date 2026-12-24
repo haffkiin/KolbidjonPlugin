@@ -2,20 +2,26 @@ package com.novisvet.kolbidjon;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Container;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.Openable;
 import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Door;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
@@ -24,12 +30,16 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.IronGolem;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Pillager;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.Vindicator;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -100,6 +110,65 @@ public class SultanateModule implements Listener, TabCompleter {
 
     private record DamagedBlock(String cityId, Location loc, Material mat) {}
 
+    public record RaidPlan(int waves, List<Integer> waveSizes, int totalRaiders) {
+        public int waveSize(int wave) {
+            if (wave < 1 || wave > waveSizes.size()) return 0;
+            return waveSizes.get(wave - 1);
+        }
+    }
+
+    private record StolenLoot(Location chestLoc, ItemStack item) {}
+
+    private static final class TrackedDoor {
+        final Location bottomLoc;
+        long lastTouchedAt;
+        TrackedDoor(Location bottomLoc, long lastTouchedAt) {
+            this.bottomLoc = bottomLoc;
+            this.lastTouchedAt = lastTouchedAt;
+        }
+    }
+
+    private static final class ActiveRaidState {
+        final String cityId;
+        final Location center;
+        final RaidPlan plan;
+        final BossBar bossBar;
+        final long startedAt;
+        final double attackAngle;
+        final String directionRu;
+        final int maxSabotageBlocks;
+        int currentWave = 1;
+        int waveRemaining = 0;
+        int totalKilled = 0;
+        int brokenBlocks = 0;
+        boolean nextWaveScheduled = false;
+        final Set<UUID> raiderIds = new LinkedHashSet<>();
+        final Map<UUID, Long> lastSabotageAt = new HashMap<>();
+        final Set<UUID> looterDone = new LinkedHashSet<>();
+        final List<StolenLoot> stolenLoot = new ArrayList<>();
+
+        ActiveRaidState(String cityId, Location center, RaidPlan plan, BossBar bossBar,
+                        long startedAt, double attackAngle, String directionRu, int maxSabotageBlocks) {
+            this.cityId = cityId;
+            this.center = center;
+            this.plan = plan;
+            this.bossBar = bossBar;
+            this.startedAt = startedAt;
+            this.attackAngle = attackAngle;
+            this.directionRu = directionRu;
+            this.maxSabotageBlocks = maxSabotageBlocks;
+        }
+    }
+
+    private static final Set<Material> RAID_LOOTABLE_MATERIALS = Set.of(
+            Material.BREAD, Material.WHEAT, Material.CARROT, Material.POTATO,
+            Material.BAKED_POTATO, Material.BEETROOT, Material.APPLE,
+            Material.COOKED_BEEF, Material.COOKED_PORKCHOP, Material.COOKED_CHICKEN, Material.COOKED_MUTTON,
+            Material.COAL, Material.CHARCOAL, Material.STICK,
+            Material.OAK_PLANKS, Material.SPRUCE_PLANKS, Material.BIRCH_PLANKS,
+            Material.COBBLESTONE, Material.LEATHER, Material.WHITE_WOOL, Material.ARROW, Material.TORCH
+    );
+
     private static final List<String> EASTERN_NAMES = Arrays.asList(
             "Юсуф", "Хасан", "Ибрагим", "Сулейман", "Карим", "Тимур", "Мустафа",
             "Дауд", "Омар", "Исмаил", "Ахмад", "Салим", "Рашид", "Халил", "Али", "Мансур"
@@ -111,6 +180,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private final NamespacedKey npcCityKey;
     private final NamespacedKey raiderMobKey;
     private final NamespacedKey raidCityKey;
+    private final NamespacedKey raidRoleKey;
     private final NamespacedKey villageDefenderKey;
     private final NamespacedKey captureOwnerKey;
     private final NamespacedKey captureSessionKey;
@@ -134,6 +204,8 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<String, BossBar> activeRaidBars = new HashMap<>();
     private final Map<String, Integer> activeRaidRemaining = new HashMap<>();
     private final Map<String, Integer> activeRaidTotal = new HashMap<>();
+    private final Map<String, ActiveRaidState> activeRaids = new HashMap<>();
+    private final Map<String, TrackedDoor> villagerTrackedDoors = new HashMap<>();
     private final Random random = new Random();
     private CityDistrictModule districtModule;
     private CityDiplomacyAndEventsModule diplomacyModule;
@@ -156,6 +228,7 @@ public class SultanateModule implements Listener, TabCompleter {
         this.npcCityKey = new NamespacedKey(plugin, "sultanate_npc_city");
         this.raiderMobKey = new NamespacedKey(plugin, "sultanate_raider");
         this.raidCityKey = new NamespacedKey(plugin, "sultanate_raid_city");
+        this.raidRoleKey = new NamespacedKey(plugin, "sultanate_raid_role");
         this.villageDefenderKey = new NamespacedKey(plugin, "village_defender");
         this.captureOwnerKey = new NamespacedKey(plugin, "capture_owner");
         this.captureSessionKey = new NamespacedKey(plugin, "capture_session");
@@ -282,7 +355,136 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public static int calculateRaidReward(int level, int raidersCount) {
         int clampedLevel = Math.max(1, Math.min(5, level));
-        return 8 + clampedLevel * 4;
+        int extraRaiders = Math.max(0, raidersCount - 4);
+        return 8 + clampedLevel * 4 + extraRaiders * 2;
+    }
+
+    public static boolean isVillagerOperableDoor(Material mat) {
+        if (mat == null) return false;
+        String name = mat.name();
+        return name.endsWith("_DOOR") && !name.equals("IRON_DOOR") && !name.endsWith("_TRAPDOOR");
+    }
+
+    public static boolean shouldCloseVillagerDoor(boolean isOpen, long elapsedMs,
+                                                  boolean villagerNear, boolean playerNear) {
+        return isOpen && elapsedMs >= 1200L && !villagerNear && !playerNear;
+    }
+
+    public static boolean isRaidCooldownReady(long nowMs, long lastRaidMs, int cooldownMinutes) {
+        if (lastRaidMs <= 0L) return true;
+        long cooldownMs = Math.max(1, cooldownMinutes) * 60_000L;
+        return (nowMs - lastRaidMs) >= cooldownMs;
+    }
+
+    public static RaidPlan buildRaidPlan(int cityLevel, int villagerCount) {
+        int lvl = Math.max(1, Math.min(5, cityLevel));
+        int popBonus = villagerCount >= 12 ? 2 : (villagerCount >= 8 ? 1 : 0);
+        return switch (lvl) {
+            case 1 -> {
+                int w1 = 6 + Math.min(1, popBonus);
+                yield new RaidPlan(1, List.of(w1), w1);
+            }
+            case 2 -> {
+                int w1 = 4;
+                int w2 = 4 + Math.min(1, popBonus);
+                yield new RaidPlan(2, List.of(w1, w2), w1 + w2);
+            }
+            case 3 -> {
+                int w1 = 5;
+                int w2 = 5 + Math.min(1, popBonus);
+                yield new RaidPlan(2, List.of(w1, w2), w1 + w2);
+            }
+            case 4 -> {
+                int w1 = 5;
+                int w2 = 6 + Math.min(1, popBonus);
+                yield new RaidPlan(2, List.of(w1, w2), w1 + w2);
+            }
+            default -> {
+                int w1 = 5;
+                int w2 = 5;
+                int w3 = 5 + Math.min(2, popBonus);
+                yield new RaidPlan(3, List.of(w1, w2, w3), w1 + w2 + w3);
+            }
+        };
+    }
+
+    public static String compassDirectionRu(double dx, double dz) {
+        double angle = Math.toDegrees(Math.atan2(dz, dx)); // 0=East, 90=South, -90=North, ±180=West
+        if (angle < 0) angle += 360.0;
+        if (angle >= 337.5 || angle < 22.5) return "с Востока";
+        if (angle < 67.5) return "с Юго-Востока";
+        if (angle < 112.5) return "с Юга";
+        if (angle < 157.5) return "с Юго-Запада";
+        if (angle < 202.5) return "с Запада";
+        if (angle < 247.5) return "с Северо-Запада";
+        if (angle < 292.5) return "с Севера";
+        return "с Северо-Востока";
+    }
+
+    public static boolean isValidRaidSpawnSpot(Material floorMat, boolean floorSolid,
+                                               boolean feetPassable, boolean headPassable,
+                                               boolean isLiquidFloor) {
+        if (floorMat == null || !floorSolid || isLiquidFloor || !feetPassable || !headPassable) {
+            return false;
+        }
+        String name = floorMat.name();
+        if (name.endsWith("_LEAVES") || name.contains("GLASS") || name.contains("PANE")
+                || name.endsWith("_FENCE") || name.endsWith("_WALL") || name.endsWith("_DOOR")
+                || name.endsWith("_SLAB") || name.endsWith("_STAIRS") || name.endsWith("_BED")
+                || name.contains("WATER") || name.contains("LAVA") || name.contains("ICE")
+                || floorMat == Material.CACTUS || floorMat == Material.MAGMA_BLOCK
+                || floorMat == Material.CAMPFIRE || floorMat == Material.SOUL_CAMPFIRE) {
+            return false;
+        }
+        return true;
+    }
+
+    public static boolean isSabotageableBlock(Material mat) {
+        if (mat == null) return false;
+        if (isVillagerOperableDoor(mat)) return true;
+        String name = mat.name();
+        return mat == Material.GLASS || mat == Material.TINTED_GLASS || mat == Material.GLASS_PANE
+                || name.endsWith("_STAINED_GLASS") || name.endsWith("_STAINED_GLASS_PANE");
+    }
+
+    public static boolean isLootableRaidItem(Material mat, boolean hasCustomMeta) {
+        if (mat == null || hasCustomMeta) return false;
+        return RAID_LOOTABLE_MATERIALS.contains(mat);
+    }
+
+    public static boolean shouldEvacuateForRaid(boolean isCitizen, boolean isGuard,
+                                                boolean isSpecialNpc, boolean isAdvisor,
+                                                boolean leashed, boolean raidActive) {
+        if (!raidActive || leashed || isGuard) return false;
+        return isAdvisor || (!isSpecialNpc && isCitizen);
+    }
+
+    public static double guardAggroRadius(boolean raidActive) {
+        return raidActive ? 120.0 : 28.0;
+    }
+
+    public boolean isRaidActive(String cityId) {
+        return cityId != null && activeRaids.containsKey(cityId);
+    }
+
+    public Location getBoundBedLocation(Villager v) {
+        if (v == null) return null;
+        String raw = v.getPersistentDataContainer().get(homeBedKey, PersistentDataType.STRING);
+        String[] parts = parseBedLocation(raw);
+        if (parts == null) return null;
+        World w = Bukkit.getWorld(parts[0]);
+        if (w == null) return null;
+        int bx = Integer.parseInt(parts[1]);
+        int by = Integer.parseInt(parts[2]);
+        int bz = Integer.parseInt(parts[3]);
+        if (w.isChunkLoaded(bx >> 4, bz >> 4)) {
+            Block b = w.getBlockAt(bx, by, bz);
+            if (!isBedMaterial(b.getType())) {
+                v.getPersistentDataContainer().remove(homeBedKey);
+                return null;
+            }
+        }
+        return new Location(w, bx, by, bz);
     }
 
     public String getPlayerCityTag(Player player) {
@@ -1147,16 +1349,32 @@ public class SultanateModule implements Listener, TabCompleter {
         return best != null ? best : findSafeSpawnNear(center);
     }
 
-    // --- Tasks: Economy, Follow, Guard Patrol, Night Curfew, Raids ---
+    private Location resolveVillagerRaidShelter(Villager v, String cityId) {
+        Location cityShelter = getCityLocation(cityId, "shelter");
+        if (cityShelter != null && cityShelter.getWorld() != null) {
+            return cityShelter.clone().add(0.5, 0.2, 0.5);
+        }
+        return resolveVillagerHomeBed(v, cityId);
+    }
+
+    // --- Tasks: Economy, Follow, Guard Patrol, Night Curfew, Doors, Raids ---
 
     private void startTasks() {
-        // Every 1.5s: follow orders, guard patrol, night shelter curfew & guard defense
+        // Every 0.5s: villagers automatically close wooden doors behind themselves
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tickVillagerDoors, 20L, 10L);
+
+        // Every 1.5s: follow orders, guard patrol, night shelter curfew, raid evacuation, guard defense & raid AI
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            long now = System.currentTimeMillis();
             for (World w : Bukkit.getWorlds()) {
                 boolean curfew = w.getEnvironment() == World.Environment.NORMAL
                         && isVillagerNightCurfew(w.getTime(), w.isThundering());
                 for (Villager v : w.getEntitiesByClass(Villager.class)) {
                     UUID vid = v.getUniqueId();
+                    boolean isGuard = getJob(v) == CitizenJob.JANISSARY;
+                    String guardCity = isGuard ? v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING) : null;
+                    boolean guardInRaid = isGuard && guardCity != null && isRaidActive(guardCity);
+
                     if (followingTarget.containsKey(vid)) {
                         Player p = Bukkit.getPlayer(followingTarget.get(vid));
                         if (p != null && p.isOnline() && p.getWorld().equals(v.getWorld())) {
@@ -1166,6 +1384,15 @@ public class SultanateModule implements Listener, TabCompleter {
                         } else {
                             followingTarget.remove(vid);
                         }
+                    } else if (isGuard) {
+                        // Guards prioritize hunting raiders/monsters across the whole city before returning to post!
+                        boolean engaged = stepGuardDefense(v, guardCity, guardInRaid);
+                        if (!engaged && !guardInRaid && guardPosts.containsKey(vid)) {
+                            Location post = guardPosts.get(vid);
+                            if (post.getWorld().equals(v.getWorld()) && v.getLocation().distanceSquared(post) > 36.0) {
+                                v.getPathfinder().moveTo(post, 1.0);
+                            }
+                        }
                     } else if (guardPosts.containsKey(vid)) {
                         Location post = guardPosts.get(vid);
                         if (post.getWorld().equals(v.getWorld()) && v.getLocation().distanceSquared(post) > 36.0) {
@@ -1173,14 +1400,37 @@ public class SultanateModule implements Listener, TabCompleter {
                         }
                     } else {
                         boolean isAdvisor = plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAdvisor(v);
-                        if (shouldParticipateInNightCurfew(isCitizen(v), getJob(v) == CitizenJob.JANISSARY, isSpecialNpc(v), isAdvisor)) {
-                            String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
-                            if (cityId == null && isAdvisor) {
-                                cityId = findCityNear(v.getLocation());
-                                if (cityId != null) {
-                                    v.getPersistentDataContainer().set(npcCityKey, PersistentDataType.STRING, cityId);
+                        String cityId = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+                        if (cityId == null && isAdvisor) {
+                            cityId = findCityNear(v.getLocation());
+                            if (cityId != null) {
+                                v.getPersistentDataContainer().set(npcCityKey, PersistentDataType.STRING, cityId);
+                            }
+                        }
+                        boolean raidActive = cityId != null && isRaidActive(cityId);
+                        if (raidActive && cityId != null && hasCity(cityId)
+                                && shouldEvacuateForRaid(isCitizen(v), false, isSpecialNpc(v), isAdvisor, v.isLeashed(), true)) {
+                            Location shelter = resolveVillagerRaidShelter(v, cityId);
+                            if (shelter != null && shelter.getWorld().equals(w)) {
+                                if (!v.hasAI()) v.setAI(true);
+                                int skyLight = v.getLocation().getBlock().getLightFromSky();
+                                double distSq = v.getLocation().distanceSquared(shelter);
+                                if (skyLight >= 12 || distSq > 25.0) {
+                                    int stray = villagerStrayTicks.getOrDefault(vid, 0) + 1;
+                                    villagerStrayTicks.put(vid, stray);
+                                    if (stray >= 8) {
+                                        v.teleport(shelter);
+                                        v.getPathfinder().stopPathfinding();
+                                        villagerStrayTicks.remove(vid);
+                                    } else {
+                                        v.getPathfinder().moveTo(shelter, 1.25);
+                                    }
+                                } else {
+                                    villagerStrayTicks.remove(vid);
+                                    v.getPathfinder().stopPathfinding();
                                 }
                             }
+                        } else if (shouldParticipateInNightCurfew(isCitizen(v), false, isSpecialNpc(v), isAdvisor)) {
                             if (cityId != null && hasCity(cityId)) {
                                 boolean outsideCity = !isInCityTerritory(cityId, v.getLocation());
                                 int skyLight = v.getLocation().getBlock().getLightFromSky();
@@ -1208,28 +1458,151 @@ public class SultanateModule implements Listener, TabCompleter {
                             }
                         }
                     }
-
-                    // Guards fight nearby monsters/raiders!
-                    if (getJob(v) == CitizenJob.JANISSARY) {
-                        String guardCity = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
-                        double guardDmg = CityGovernance.getGuardDamage(getCityType(guardCity));
-                        for (Entity e : v.getNearbyEntities(12, 5, 12)) {
-                            if (e instanceof Monster m && m.isValid()) {
-                                v.getPathfinder().moveTo(m.getLocation(), 1.2);
-                                if (v.getLocation().distanceSquared(m.getLocation()) <= 6.25) {
-                                    m.damage(guardDmg, v);
-                                    v.getWorld().spawnParticle(Particle.CRIT, m.getLocation().add(0, 1, 0), 8);
-                                }
-                                break;
-                            }
-                        }
-                    }
                 }
             }
+            tickActiveRaids(now);
         }, 30L, 30L);
 
         // Every 90s: Sultanate economy cycle (food, taxes, growth, raid check)
         Bukkit.getScheduler().runTaskTimer(plugin, this::runEconomyTick, 20L * 90, 20L * 90);
+    }
+
+    private boolean stepGuardDefense(Villager guard, String guardCity, boolean raidActive) {
+        double guardDmg = CityGovernance.getGuardDamage(getCityType(guardCity));
+        double radius = guardAggroRadius(raidActive);
+        Monster target = null;
+        double bestDistSq = radius * radius;
+
+        // During a raid, hunt the city's active raiders across the entire city!
+        if (raidActive && guardCity != null) {
+            ActiveRaidState state = activeRaids.get(guardCity);
+            if (state != null) {
+                for (UUID rid : state.raiderIds) {
+                    Entity ent = Bukkit.getEntity(rid);
+                    if (ent instanceof Monster m && m.isValid() && !m.isDead() && m.getWorld().equals(guard.getWorld())) {
+                        double dSq = guard.getLocation().distanceSquared(m.getLocation());
+                        if (dSq < bestDistSq) {
+                            bestDistSq = dSq;
+                            target = m;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback / peacetime: engage any hostile monster within generous radius
+        if (target == null) {
+            double search = Math.min(radius, 36.0);
+            for (Entity e : guard.getNearbyEntities(search, 12, search)) {
+                if (e instanceof Monster m && m.isValid() && !m.isDead()) {
+                    double dSq = guard.getLocation().distanceSquared(m.getLocation());
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq;
+                        target = m;
+                    }
+                }
+            }
+        }
+
+        if (target == null) return false;
+
+        // Rally & fight!
+        if (raidActive && !guard.hasPotionEffect(PotionEffectType.REGENERATION)) {
+            guard.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 60, 0, false, false));
+        }
+        guard.getPathfinder().moveTo(target.getLocation(), raidActive ? 1.28 : 1.18);
+        if (guard.getLocation().distanceSquared(target.getLocation()) <= 7.84) { // 2.8 blocks
+            guard.swingMainHand();
+            target.damage(guardDmg, guard);
+            guard.getWorld().spawnParticle(Particle.CRIT, target.getLocation().add(0, 1.0, 0), 8, 0.25, 0.25, 0.25, 0.05);
+            guard.getWorld().playSound(guard.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG, 0.7f, 1.05f);
+        }
+        return true;
+    }
+
+    private void tickVillagerDoors() {
+        long now = System.currentTimeMillis();
+        // 1. Register wooden doors that city villagers walk through (and help open closed doors on their path)
+        for (World w : Bukkit.getWorlds()) {
+            if (w.getPlayers().isEmpty()) continue;
+            for (Villager v : w.getEntitiesByClass(Villager.class)) {
+                if (!v.isValid() || v.isDead()) continue;
+                if (!isCitizen(v) && !(plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAdvisor(v))) continue;
+                Location vLoc = v.getLocation();
+                int vx = vLoc.getBlockX();
+                int vy = vLoc.getBlockY();
+                int vz = vLoc.getBlockZ();
+                boolean moving = v.getPathfinder().hasPath();
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        Block b = w.getBlockAt(vx + dx, vy, vz + dz);
+                        if (!isVillagerOperableDoor(b.getType())) continue;
+                        Block bottom = resolveDoorBottom(b);
+                        if (!(bottom.getBlockData() instanceof Door door)) continue;
+                        String key = w.getName() + ":" + bottom.getX() + ":" + bottom.getY() + ":" + bottom.getZ();
+                        if (door.isOpen()) {
+                            TrackedDoor existing = villagerTrackedDoors.get(key);
+                            if (existing != null) {
+                                existing.lastTouchedAt = now;
+                            } else {
+                                villagerTrackedDoors.put(key, new TrackedDoor(bottom.getLocation(), now));
+                            }
+                        } else if (moving && (Math.abs(dx) + Math.abs(dz) == 1)) {
+                            // Help villager open wooden door along their active path and remember to close it behind them
+                            door.setOpen(true);
+                            bottom.setBlockData(door, true);
+                            w.playSound(bottom.getLocation(), Sound.BLOCK_WOODEN_DOOR_OPEN, 0.45f, 1.0f);
+                            villagerTrackedDoors.put(key, new TrackedDoor(bottom.getLocation(), now));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Close tracked doors once villagers and players have stepped away
+        if (villagerTrackedDoors.isEmpty()) return;
+        java.util.Iterator<Map.Entry<String, TrackedDoor>> it = villagerTrackedDoors.entrySet().iterator();
+        while (it.hasNext()) {
+            TrackedDoor td = it.next().getValue();
+            Location loc = td.bottomLoc;
+            World w = loc.getWorld();
+            if (w == null || !w.isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) {
+                it.remove();
+                continue;
+            }
+            Block bottom = loc.getBlock();
+            if (!isVillagerOperableDoor(bottom.getType()) || !(bottom.getBlockData() instanceof Door door)) {
+                it.remove();
+                continue;
+            }
+            if (!door.isOpen()) {
+                it.remove();
+                continue;
+            }
+            long elapsed = now - td.lastTouchedAt;
+            Location center = loc.clone().add(0.5, 0.5, 0.5);
+            boolean villagerNear = false;
+            boolean playerNear = false;
+            for (Entity near : w.getNearbyEntities(center, 2.2, 2.0, 2.2)) {
+                if (near instanceof Villager) villagerNear = true;
+                else if (near instanceof Player) playerNear = true;
+            }
+            if (shouldCloseVillagerDoor(door.isOpen(), elapsed, villagerNear, playerNear)) {
+                door.setOpen(false);
+                bottom.setBlockData(door, true);
+                w.playSound(center, Sound.BLOCK_WOODEN_DOOR_CLOSE, 0.5f, 1.0f);
+                it.remove();
+            } else if (elapsed > 30_000L) {
+                it.remove();
+            }
+        }
+    }
+
+    private Block resolveDoorBottom(Block b) {
+        if (b != null && b.getBlockData() instanceof Bisected bis && bis.getHalf() == Bisected.Half.TOP) {
+            return b.getRelative(BlockFace.DOWN);
+        }
+        return b;
     }
 
     private void runEconomyTick() {
@@ -1365,7 +1738,11 @@ public class SultanateModule implements Listener, TabCompleter {
                     addCityTreasury(cityId, tributeAmt);
                 }
             }
-            if (total >= 5 && random.nextInt(14) == 0) {
+            int raidCooldownMin = Math.max(15, plugin.getConfig().getInt("sultanate.raid-cooldown-minutes", 90));
+            long lastRaidAt = plugin.getConfig().getLong("cities." + cityId + ".last_raid_at", 0L);
+            if (total >= 5 && !isRaidActive(cityId)
+                    && isRaidCooldownReady(System.currentTimeMillis(), lastRaidAt, raidCooldownMin)
+                    && random.nextInt(28) == 0) {
                 triggerRaid(cityId, center);
             }
         }
@@ -1476,42 +1853,494 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     public void triggerRaid(String cityId, Location center) {
-        if (center.getWorld() == null) return;
-        String cityName = getCityDisplayName(cityId);
-        notifyCity(cityId, "§4§l[НАБЕГ!] §cНа " + getCityTypeLabel(cityId) + " идут налётчики! " + getCityType(cityId).getGuardLabel() + " выходит на защиту!");
-
+        if (center == null || center.getWorld() == null) return;
         clearRaidBar(cityId);
-        int raidSize = 4;
-        BossBar bar = Bukkit.createBossBar("§4⚔ Набег на «" + cityName + "» — осталось: " + raidSize, BarColor.RED, BarStyle.SEGMENTED_10);
+
+        int cityLevel = diplomacyModule != null ? diplomacyModule.getCityLevel(cityId) : 1;
+        int villagers = getCityVillagerCount(cityId);
+        RaidPlan plan = buildRaidPlan(cityLevel, villagers);
+        double attackAngle = random.nextDouble() * Math.PI * 2.0;
+        String dirRu = compassDirectionRu(Math.cos(attackAngle), Math.sin(attackAngle));
+        int maxSabotage = Math.max(2, plugin.getConfig().getInt("sultanate.raid-max-sabotage-blocks", 8));
+
+        plugin.getConfig().set("cities." + cityId + ".last_raid_at", System.currentTimeMillis());
+        plugin.saveConfig();
+
+        String cityName = getCityDisplayName(cityId);
+        BossBar bar = Bukkit.createBossBar(
+                "§4⚔ Налёт на «" + cityName + "» • Волна 1/" + plan.waves() + " • Врагов: " + plan.waveSize(1),
+                BarColor.RED, BarStyle.SEGMENTED_10);
         bar.setProgress(1.0);
+
+        ActiveRaidState state = new ActiveRaidState(
+                cityId, center.clone(), plan, bar, System.currentTimeMillis(), attackAngle, dirRu, maxSabotage);
+        activeRaids.put(cityId, state);
         activeRaidBars.put(cityId, bar);
-        activeRaidRemaining.put(cityId, raidSize);
-        activeRaidTotal.put(cityId, raidSize);
+        activeRaidTotal.put(cityId, plan.totalRaiders());
+
+        notifyCity(cityId, "§8§m----------------------------------------");
+        notifyCity(cityId, "§4§l[НАЛЁТ!] §cОтряд разбойников (§e" + plan.totalRaiders() + " врагов, " + plan.waves()
+                + " волн.§c) идёт на «" + getCityColor(cityId) + cityName + "§c» §e" + dirRu + "§c!");
+        notifyCity(cityId, "§7Жители уходят в укрытия, " + getCityType(cityId).getGuardLabel()
+                + " выходит на перехват! Не дайте им разбить окна и обчистить склады!");
+        notifyCity(cityId, "§8§m----------------------------------------");
 
         for (Player p : center.getWorld().getPlayers()) {
-            if (isWithin(center, p.getLocation(), getCityRadius(), getCityHeight()) || isCityMember(cityId, p.getUniqueId())) {
-                p.playSound(p.getLocation(), Sound.EVENT_RAID_HORN, 1.0f, 1.0f);
+            if (isWithin(center, p.getLocation(), getCityRadius(), getCityHeight())
+                    || isInCityTerritory(cityId, p.getLocation())
+                    || isCityMember(cityId, p.getUniqueId())) {
+                p.playSound(p.getLocation(), Sound.EVENT_RAID_HORN, 1.0f, 0.95f);
+                p.playSound(p.getLocation(), Sound.BLOCK_BELL_USE, 0.9f, 0.9f);
                 bar.addPlayer(p);
             }
         }
-        double raidDistance = Math.max(26.0, getCityRadius() * 0.4);
-        for (int i = 0; i < raidSize; i++) {
-            double ang = (Math.PI * 2 * i) / (double) raidSize;
-            Location spawn = center.clone().add(Math.cos(ang) * raidDistance, 0, Math.sin(ang) * raidDistance);
-            int gy = StructureModule.findNaturalGroundY(center.getWorld(), spawn.getBlockX(), spawn.getBlockZ());
-            spawn.setY(gy > 0 ? gy + 1 : center.getWorld().getHighestBlockYAt(spawn) + 1);
-            Monster mob = (Monster) center.getWorld().spawnEntity(spawn, i == 0 ? EntityType.VINDICATOR : EntityType.PILLAGER);
-            mob.setCustomName("§cНалётчик");
+
+        spawnRaidWave(state, 1);
+    }
+
+    private void spawnRaidWave(ActiveRaidState state, int wave) {
+        World w = state.center.getWorld();
+        if (w == null) return;
+        int count = state.plan.waveSize(wave);
+        if (count <= 0) return;
+
+        state.currentWave = wave;
+        state.nextWaveScheduled = false;
+        double baseDist = estimateRaidSpawnDistance(state.cityId, state.center);
+        int spawned = 0;
+
+        for (int i = 0; i < count; i++) {
+            Location spawn = findValidRaidSpawnPoint(w, state.center, state.attackAngle, baseDist, i);
+            if (spawn == null) continue;
+
+            String role;
+            EntityType type;
+            String title;
+            if (i == 0) {
+                role = "CAPTAIN";
+                type = EntityType.VINDICATOR;
+                title = "§4★ Командир налёта";
+            } else if (i == 1 || (count >= 6 && i == 2)) {
+                role = "BREAKER";
+                type = EntityType.VINDICATOR;
+                title = "§cПогромщик";
+            } else if (i == count - 1) {
+                role = "LOOTER";
+                type = EntityType.PILLAGER;
+                title = "§eМародёр";
+            } else if (wave >= 2 && i == count - 2) {
+                role = "RAIDER";
+                type = (state.plan.waves() >= 3 && wave == 3) ? EntityType.EVOKER : EntityType.WITCH;
+                title = type == EntityType.EVOKER ? "§5Заклинатель налёта" : "§dВедьма налёта";
+            } else {
+                role = "RAIDER";
+                type = EntityType.PILLAGER;
+                title = "§cНалётчик";
+            }
+
+            Entity raw = w.spawnEntity(spawn, type);
+            if (!(raw instanceof Monster mob)) continue;
+            mob.setCustomName(title);
             mob.setCustomNameVisible(true);
+            mob.setRemoveWhenFarAway(false);
             mob.getPersistentDataContainer().set(raiderMobKey, PersistentDataType.BYTE, (byte) 1);
-            mob.getPersistentDataContainer().set(raidCityKey, PersistentDataType.STRING, cityId);
+            mob.getPersistentDataContainer().set(raidCityKey, PersistentDataType.STRING, state.cityId);
+            mob.getPersistentDataContainer().set(raidRoleKey, PersistentDataType.STRING, role);
+
+            // Equip captain & breakers for stronger, more memorable raids
+            EntityEquipment eq = mob.getEquipment();
+            if ("CAPTAIN".equals(role)) {
+                var maxHp = mob.getAttribute(Attribute.MAX_HEALTH);
+                if (maxHp != null) {
+                    maxHp.setBaseValue(Math.max(maxHp.getBaseValue(), 42.0));
+                    mob.setHealth(maxHp.getBaseValue());
+                }
+                if (eq != null) {
+                    eq.setHelmet(new ItemStack(Material.IRON_HELMET));
+                    eq.setChestplate(new ItemStack(Material.IRON_CHESTPLATE));
+                    eq.setHelmetDropChance(0.05f);
+                    eq.setChestplateDropChance(0.05f);
+                }
+            } else if ("BREAKER".equals(role) && eq != null) {
+                eq.setHelmet(new ItemStack(Material.CHAINMAIL_HELMET));
+                eq.setHelmetDropChance(0.05f);
+            }
+
+            state.raiderIds.add(mob.getUniqueId());
+            spawned++;
         }
 
-        // Auto-expire raid bossbar after 3 minutes so it never gets stuck
-        Bukkit.getScheduler().runTaskLater(plugin, () -> clearRaidBar(cityId), 20L * 180L);
+        state.waveRemaining = spawned;
+        activeRaidRemaining.put(state.cityId, spawned);
+        updateRaidBossBar(state);
+    }
+
+    private double estimateRaidSpawnDistance(String cityId, Location center) {
+        int chunks = Math.max(1, getCityChunkCount(cityId));
+        double approxRadius = Math.sqrt(chunks) * 8.0 + 18.0;
+        return Math.max(26.0, Math.min(64.0, approxRadius));
+    }
+
+    private Location findValidRaidSpawnPoint(World w, Location center, double baseAngle, double baseDist, int index) {
+        // Cluster squad tight around chosen compass direction, checking up to 24 safe ground spots
+        for (int attempt = 0; attempt < 24; attempt++) {
+            double angleOffset = (attempt == 0)
+                    ? ((index - 2) * 0.08)
+                    : ((attempt % 2 == 0 ? 1 : -1) * (attempt * 0.14));
+            double dist = baseDist + (attempt / 4) * 3.0 + (index % 3) * 1.8;
+            int bx = center.getBlockX() + (int) Math.round(Math.cos(baseAngle + angleOffset) * dist);
+            int bz = center.getBlockZ() + (int) Math.round(Math.sin(baseAngle + angleOffset) * dist);
+            if (!w.isChunkLoaded(bx >> 4, bz >> 4)) continue;
+
+            int topY = w.getHighestBlockYAt(bx, bz);
+            for (int y = Math.min(w.getMaxHeight() - 3, topY + 1); y >= Math.max(w.getMinHeight() + 1, topY - 8); y--) {
+                Block floor = w.getBlockAt(bx, y - 1, bz);
+                Block feet = w.getBlockAt(bx, y, bz);
+                Block head = w.getBlockAt(bx, y + 1, bz);
+                if (isValidRaidSpawnSpot(floor.getType(), floor.getType().isSolid(),
+                        feet.isPassable() && !feet.isLiquid(), head.isPassable() && !head.isLiquid(), floor.isLiquid())) {
+                    return new Location(w, bx + 0.5, y, bz + 0.5);
+                }
+            }
+        }
+        return findSafeSpawnNear(center.clone().add(Math.cos(baseAngle) * 24.0, 0, Math.sin(baseAngle) * 24.0));
+    }
+
+    private void tickActiveRaids(long now) {
+        if (activeRaids.isEmpty()) return;
+        List<String> cityIds = new ArrayList<>(activeRaids.keySet());
+        for (String cityId : cityIds) {
+            ActiveRaidState state = activeRaids.get(cityId);
+            if (state == null) continue;
+            World w = state.center.getWorld();
+            if (w == null) {
+                clearRaidBar(cityId);
+                continue;
+            }
+
+            // Hard 6-minute timeout: surviving raiders retreat
+            if (now - state.startedAt >= 360_000L) {
+                endRaidTimeout(state);
+                continue;
+            }
+
+            // Keep BossBar visible to all players entering the city
+            for (Player p : w.getPlayers()) {
+                if (isInCityTerritory(cityId, p.getLocation()) || isCityMember(cityId, p.getUniqueId())) {
+                    if (!state.bossBar.getPlayers().contains(p)) {
+                        state.bossBar.addPlayer(p);
+                    }
+                }
+            }
+
+            // Clean up invalid/dead raiders & drive active assault AI toward the city!
+            int aliveCount = 0;
+            java.util.Iterator<UUID> it = state.raiderIds.iterator();
+            while (it.hasNext()) {
+                UUID rid = it.next();
+                Entity ent = Bukkit.getEntity(rid);
+                if (!(ent instanceof Monster mob) || !mob.isValid() || mob.isDead()) {
+                    it.remove();
+                    continue;
+                }
+                aliveCount++;
+                stepRaiderAssaultAi(state, mob, now);
+            }
+
+            state.waveRemaining = aliveCount;
+            activeRaidRemaining.put(cityId, aliveCount);
+            updateRaidBossBar(state);
+
+            if (aliveCount <= 0 && !state.nextWaveScheduled) {
+                if (state.currentWave < state.plan.waves()) {
+                    state.nextWaveScheduled = true;
+                    int nextWave = state.currentWave + 1;
+                    notifyCity(cityId, "§c[Налёт] §fВолна " + state.currentWave + " отбита! Приближается §4Волна "
+                            + nextWave + "/" + state.plan.waves() + " §7(" + state.directionRu + ")§f!");
+                    state.bossBar.setTitle("§6⚔ Налёт на «" + getCityDisplayName(cityId) + "» • Готовится волна "
+                            + nextWave + "/" + state.plan.waves() + "...");
+                    state.bossBar.setProgress(0.0);
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        ActiveRaidState cur = activeRaids.get(cityId);
+                        if (cur != state) return;
+                        for (Player p : w.getPlayers()) {
+                            if (isInCityTerritory(cityId, p.getLocation()) || isCityMember(cityId, p.getUniqueId())) {
+                                p.playSound(p.getLocation(), Sound.EVENT_RAID_HORN, 0.9f, 1.05f);
+                            }
+                        }
+                        spawnRaidWave(state, nextWave);
+                    }, 100L);
+                } else {
+                    completeRaidVictory(state);
+                }
+            }
+        }
+    }
+
+    private void stepRaiderAssaultAi(ActiveRaidState state, Monster mob, long now) {
+        String role = mob.getPersistentDataContainer().getOrDefault(raidRoleKey, PersistentDataType.STRING, "RAIDER");
+        Location mobLoc = mob.getLocation();
+
+        // 1. Engage nearby defenders (Players in survival/adventure, Janissary Guards, Iron Golems)
+        LivingEntity nearestDefender = null;
+        double bestDefSq = 20.0 * 20.0;
+        for (Entity e : mob.getNearbyEntities(20, 8, 20)) {
+            if (e instanceof Player p && (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE)) {
+                double dSq = mobLoc.distanceSquared(p.getLocation());
+                if (dSq < bestDefSq) {
+                    bestDefSq = dSq;
+                    nearestDefender = p;
+                }
+            } else if (e instanceof Villager v && getJob(v) == CitizenJob.JANISSARY && !v.isDead()) {
+                double dSq = mobLoc.distanceSquared(v.getLocation());
+                if (dSq < bestDefSq) {
+                    bestDefSq = dSq;
+                    nearestDefender = v;
+                }
+            } else if (e instanceof IronGolem g && !g.isDead()) {
+                double dSq = mobLoc.distanceSquared(g.getLocation());
+                if (dSq < bestDefSq) {
+                    bestDefSq = dSq;
+                    nearestDefender = g;
+                }
+            }
+        }
+        if (nearestDefender != null) {
+            mob.setTarget(nearestDefender);
+            if (bestDefSq > 9.0) {
+                mob.getPathfinder().moveTo(nearestDefender.getLocation(), 1.15);
+            }
+            return;
+        }
+
+        boolean inCity = isInCityTerritory(state.cityId, mobLoc) || mobLoc.distanceSquared(state.center) <= 45.0 * 45.0;
+
+        // 2. Breakers & Captain: sabotage wooden doors and glass/glass panes if not stopped in time!
+        if (inCity && ("BREAKER".equals(role) || "CAPTAIN".equals(role))
+                && state.brokenBlocks < state.maxSabotageBlocks) {
+            long lastSab = state.lastSabotageAt.getOrDefault(mob.getUniqueId(), 0L);
+            if (now - lastSab >= 12_000L) {
+                Block sabTarget = findNearbySabotageBlock(mobLoc, 6);
+                if (sabTarget != null) {
+                    if (mobLoc.distanceSquared(sabTarget.getLocation().add(0.5, 0.5, 0.5)) <= 7.5) {
+                        performRaiderSabotage(state, mob, sabTarget, now);
+                        return;
+                    }
+                    mob.getPathfinder().moveTo(sabTarget.getLocation().add(0.5, 0.0, 0.5), 1.15);
+                    return;
+                }
+            }
+        }
+
+        // 3. Looters: steal a small handful of plain provisions (returned 100% on raid victory!) without breaking chests
+        if (inCity && "LOOTER".equals(role) && !state.looterDone.contains(mob.getUniqueId())) {
+            Block chestBlock = findNearbyLootableChest(mobLoc, 14);
+            if (chestBlock != null) {
+                if (mobLoc.distanceSquared(chestBlock.getLocation().add(0.5, 0.5, 0.5)) <= 7.5) {
+                    performRaiderLoot(state, mob, chestBlock);
+                    return;
+                }
+                mob.getPathfinder().moveTo(chestBlock.getLocation().add(0.5, 0.0, 0.5), 1.15);
+                return;
+            }
+        }
+
+        // 4. Otherwise march relentlessly into the city center!
+        if (mobLoc.distanceSquared(state.center) > 49.0) {
+            mob.getPathfinder().moveTo(state.center, 1.15);
+        }
+    }
+
+    private Block findNearbySabotageBlock(Location origin, int radius) {
+        World w = origin.getWorld();
+        if (w == null) return null;
+        int ox = origin.getBlockX();
+        int oy = origin.getBlockY();
+        int oz = origin.getBlockZ();
+        Block best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    Block b = w.getBlockAt(ox + dx, oy + dy, oz + dz);
+                    if (!isSabotageableBlock(b.getType())) continue;
+                    double dSq = dx * dx + dy * dy + dz * dz;
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq;
+                        best = b;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private void performRaiderSabotage(ActiveRaidState state, Monster mob, Block target, long now) {
+        Material mat = target.getType();
+        if (!isSabotageableBlock(mat)) return;
+        Location fx = target.getLocation().add(0.5, 0.5, 0.5);
+        boolean isDoor = isVillagerOperableDoor(mat);
+        if (isDoor) {
+            Block bottom = resolveDoorBottom(target);
+            bottom.breakNaturally();
+            mob.getWorld().playSound(fx, Sound.ENTITY_ZOMBIE_BREAK_WOODEN_DOOR, 0.9f, 0.95f);
+        } else {
+            target.setType(Material.AIR, true);
+            mob.getWorld().playSound(fx, Sound.BLOCK_GLASS_BREAK, 0.95f, 1.0f);
+        }
+        mob.swingMainHand();
+        mob.getWorld().spawnParticle(Particle.CRIT, fx, 10, 0.3, 0.3, 0.3, 0.05);
+        state.brokenBlocks++;
+        state.lastSabotageAt.put(mob.getUniqueId(), now);
+        if (state.brokenBlocks == 1 || state.brokenBlocks == 4 || state.brokenBlocks == state.maxSabotageBlocks) {
+            notifyCity(state.cityId, "§c[Налёт] §fНалётчики " + (isDoor ? "выбили дверь" : "разбили окно")
+                    + " в городе! §7(Повреждено: " + state.brokenBlocks + ")");
+        }
+    }
+
+    private Block findNearbyLootableChest(Location origin, int radius) {
+        World w = origin.getWorld();
+        if (w == null) return null;
+        int minCx = (origin.getBlockX() - radius) >> 4;
+        int maxCx = (origin.getBlockX() + radius) >> 4;
+        int minCz = (origin.getBlockZ() - radius) >> 4;
+        int maxCz = (origin.getBlockZ() + radius) >> 4;
+        Block best = null;
+        double bestDistSq = radius * radius;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (!w.isChunkLoaded(cx, cz)) continue;
+                for (BlockState bs : w.getChunkAt(cx, cz).getTileEntities()) {
+                    if (!(bs instanceof Container container)) continue;
+                    Material mat = bs.getType();
+                    if (mat != Material.CHEST && mat != Material.TRAPPED_CHEST && mat != Material.BARREL) continue;
+                    double dSq = bs.getLocation().distanceSquared(origin);
+                    if (dSq >= bestDistSq) continue;
+                    if (hasAnyLootableItem(container.getInventory())) {
+                        bestDistSq = dSq;
+                        best = bs.getBlock();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean hasAnyLootableItem(Inventory inv) {
+        for (ItemStack it : inv.getContents()) {
+            if (it == null || it.getType() == Material.AIR) continue;
+            if (isLootableRaidItem(it.getType(), it.hasItemMeta())) return true;
+        }
+        return false;
+    }
+
+    private void performRaiderLoot(ActiveRaidState state, Monster mob, Block chestBlock) {
+        state.looterDone.add(mob.getUniqueId());
+        if (!(chestBlock.getState() instanceof Container container)) return;
+        Inventory inv = container.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack it = inv.getItem(i);
+            if (it == null || it.getType() == Material.AIR) continue;
+            if (!isLootableRaidItem(it.getType(), it.hasItemMeta())) continue;
+            int take = Math.min(8, it.getAmount());
+            ItemStack stolen = new ItemStack(it.getType(), take);
+            if (take >= it.getAmount()) {
+                inv.setItem(i, null);
+            } else {
+                it.setAmount(it.getAmount() - take);
+            }
+            state.stolenLoot.add(new StolenLoot(chestBlock.getLocation(), stolen));
+            mob.swingMainHand();
+            mob.getWorld().playSound(chestBlock.getLocation(), Sound.BLOCK_CHEST_OPEN, 0.7f, 0.9f);
+            mob.getWorld().spawnParticle(Particle.SMOKE, chestBlock.getLocation().add(0.5, 1.0, 0.5), 8, 0.3, 0.2, 0.3, 0.02);
+            notifyCity(state.cityId, "§e[Налёт] §fМародёр стащил припасы из сундука! §aУбейте всех налётчиков, чтобы вернуть награбленное!");
+            return;
+        }
+    }
+
+    private void updateRaidBossBar(ActiveRaidState state) {
+        int waveTotal = Math.max(1, state.plan.waveSize(state.currentWave));
+        double progress = Math.max(0.0, Math.min(1.0, (double) state.waveRemaining / (double) waveTotal));
+        state.bossBar.setTitle("§4⚔ Налёт на «" + getCityDisplayName(state.cityId) + "» • Волна "
+                + state.currentWave + "/" + state.plan.waves() + " • Осталось: " + state.waveRemaining);
+        state.bossBar.setProgress(progress);
+    }
+
+    private void completeRaidVictory(ActiveRaidState state) {
+        String cityId = state.cityId;
+        clearRaidBar(cityId);
+        int returnedItems = returnStolenLoot(state);
+        int level = diplomacyModule != null ? diplomacyModule.getCityLevel(cityId) : 1;
+        int reward = calculateRaidReward(level, state.plan.totalRaiders());
+        addCityTreasury(cityId, reward);
+        String cityName = getCityDisplayName(cityId);
+        String damageNote = state.brokenBlocks == 0
+                ? "§aГород устоял без единой царапины!"
+                : "§7Повреждено окон/дверей: §e" + state.brokenBlocks;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (isCityMember(cityId, p.getUniqueId())
+                    || (state.center.getWorld() != null && p.getWorld().equals(state.center.getWorld())
+                    && isInCityTerritory(cityId, p.getLocation()))) {
+                p.sendTitle("§a✦ Налёт отбит! ✦", "§e+" + reward + " изумр. в казну «" + cityName + "»", 10, 60, 20);
+                p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.1f);
+                p.addPotionEffect(new PotionEffect(PotionEffectType.HERO_OF_THE_VILLAGE, 20 * 120, 0, false, true));
+                p.sendMessage("§8§m----------------------------------------");
+                p.sendMessage("§a§l[ПОБЕДА] §fНалёт на «" + getCityColor(cityId) + cityName + "§f» отбит! Награда: §e+" + reward + " изумр. §fв казну.");
+                p.sendMessage(damageNote);
+                if (returnedItems > 0) {
+                    p.sendMessage("§a✔ Всё награбленное (§e" + returnedItems + " предм.§a) возвращено обратно в сундуки!");
+                }
+                p.sendMessage("§8§m----------------------------------------");
+            }
+        }
+    }
+
+    private void endRaidTimeout(ActiveRaidState state) {
+        for (UUID rid : state.raiderIds) {
+            Entity ent = Bukkit.getEntity(rid);
+            if (ent != null && ent.isValid()) {
+                ent.remove();
+            }
+        }
+        String cityId = state.cityId;
+        clearRaidBar(cityId);
+        notifyCity(cityId, "§e[Налёт] §fНалётчики отступили из «" + getCityDisplayName(cityId) + "». "
+                + (state.brokenBlocks > 0 ? "Повреждено окон/дверей: §e" + state.brokenBlocks + "§f." : ""));
+    }
+
+    private int returnStolenLoot(ActiveRaidState state) {
+        int totalReturned = 0;
+        for (StolenLoot sl : state.stolenLoot) {
+            if (sl.item() == null || sl.item().getAmount() <= 0) continue;
+            totalReturned += sl.item().getAmount();
+            boolean placed = false;
+            Location cLoc = sl.chestLoc();
+            if (cLoc != null && cLoc.getWorld() != null
+                    && cLoc.getWorld().isChunkLoaded(cLoc.getBlockX() >> 4, cLoc.getBlockZ() >> 4)
+                    && cLoc.getBlock().getState() instanceof Container container) {
+                Map<Integer, ItemStack> leftover = container.getInventory().addItem(sl.item().clone());
+                if (leftover.isEmpty()) {
+                    placed = true;
+                } else {
+                    for (ItemStack rem : leftover.values()) {
+                        cLoc.getWorld().dropItemNaturally(cLoc.clone().add(0.5, 1.0, 0.5), rem);
+                    }
+                    placed = true;
+                }
+            }
+            if (!placed && state.center.getWorld() != null) {
+                state.center.getWorld().dropItemNaturally(state.center.clone().add(0.5, 1.0, 0.5), sl.item().clone());
+            }
+        }
+        state.stolenLoot.clear();
+        return totalReturned;
     }
 
     private void clearRaidBar(String cityId) {
+        ActiveRaidState state = activeRaids.remove(cityId);
+        if (state != null && state.bossBar != null) {
+            state.bossBar.removeAll();
+        }
         BossBar old = activeRaidBars.remove(cityId);
         if (old != null) {
             old.removeAll();
@@ -1634,7 +2463,7 @@ public class SultanateModule implements Listener, TabCompleter {
         player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §esurveyor§7 (карта в руку), §edistrict <тип>§7, §eguard");
         player.sendMessage("§a• Жители и казна: §erecruit§7, §emerchant§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
         player.sendMessage("§e• Участники и союзы: §einvite <ник>§7, §ejoin <город>§7, §eleave§7, §ekick <ник>§7, §erole§7, §eally§7, §eneutral");
-        player.sendMessage("§7• Прочее: §fhire§7, §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
+        player.sendMessage("§7• Прочее: §fhire§7, §fsetshelter§7 (убежище от налётов), §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
         player.sendMessage("§8§m----------------------------------------");
     }
 
@@ -1647,7 +2476,7 @@ public class SultanateModule implements Listener, TabCompleter {
                     "map", "surveyor", "district", "guard",
                     "treasury", "deposit", "withdraw", "role", "ally", "neutral",
                     "invite", "join", "leave", "kick", "list", "quest",
-                    "hire", "setbarn", "settreasury", "council", "advisor", "merchant", "religion", "claim"
+                    "hire", "setshelter", "setbarn", "settreasury", "council", "advisor", "merchant", "religion", "claim"
             );
             String prefix = args[0].toLowerCase(Locale.ROOT);
             List<String> out = new ArrayList<>();
@@ -2370,6 +3199,25 @@ public class SultanateModule implements Listener, TabCompleter {
                 plugin.saveConfig();
                 return true;
             }
+            case "setshelter", "убежище", "укрытие" -> {
+                String cityId = getPlayerCity(player);
+                if (cityId == null || !canCommandCity(player, cityId)) {
+                    player.sendMessage("§cЗадать точку убежища может только мэр или заместитель города.");
+                    return true;
+                }
+                Location here = player.getLocation().getBlock().getLocation();
+                if (!isInCityTerritory(cityId, here)) {
+                    player.sendMessage("§cУбежище должно находиться на территории вашего города!");
+                    return true;
+                }
+                setCityLocation(cityId, "shelter", here);
+                plugin.saveConfig();
+                player.playSound(here, Sound.BLOCK_BELL_USE, 0.8f, 1.2f);
+                player.sendMessage("§a✔ Точка убежища города «§e" + getCityDisplayName(cityId) + "§a» задана (§f"
+                        + here.getBlockX() + ", " + here.getBlockY() + ", " + here.getBlockZ()
+                        + "§a)! Во время налёта мирные жители будут бежать сюда.");
+                return true;
+            }
             case "raid", "набег" -> {
                 String cityId = getPlayerCity(player);
                 if (cityId == null || !player.hasPermission("kolbidjon.admin")) return true;
@@ -2657,28 +3505,16 @@ public class SultanateModule implements Listener, TabCompleter {
         PersistentDataContainer pdc = event.getEntity().getPersistentDataContainer();
         if (pdc.has(raiderMobKey, PersistentDataType.BYTE)) {
             String raidCity = pdc.get(raidCityKey, PersistentDataType.STRING);
-            if (raidCity != null && activeRaidRemaining.containsKey(raidCity)) {
-                int rem = Math.max(0, activeRaidRemaining.get(raidCity) - 1);
-                int total = Math.max(1, activeRaidTotal.getOrDefault(raidCity, 4));
-                BossBar bar = activeRaidBars.get(raidCity);
-                if (rem <= 0) {
-                    clearRaidBar(raidCity);
-                    int level = diplomacyModule != null ? diplomacyModule.getCityLevel(raidCity) : 1;
-                    int reward = calculateRaidReward(level, total);
-                    addCityTreasury(raidCity, reward);
-                    String cityName = getCityDisplayName(raidCity);
-                    for (Player p : Bukkit.getOnlinePlayers()) {
-                        if (isCityMember(raidCity, p.getUniqueId())) {
-                            p.sendTitle("§a✦ Набег отбит! ✦", "§e+" + reward + " изумр. в казну «" + cityName + "»", 10, 60, 20);
-                            p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.1f);
-                            p.sendMessage("§a§l[ПОБЕДА] §fНабег на «" + getCityColor(raidCity) + cityName + "§f» отбит! Награда: §e+" + reward + " изумр. §fв казну.");
-                        }
-                    }
-                } else {
-                    activeRaidRemaining.put(raidCity, rem);
-                    if (bar != null) {
-                        bar.setTitle("§4⚔ Набег на «" + getCityDisplayName(raidCity) + "» — осталось: " + rem);
-                        bar.setProgress((double) rem / (double) total);
+            if (raidCity != null) {
+                ActiveRaidState state = activeRaids.get(raidCity);
+                if (state != null) {
+                    state.raiderIds.remove(event.getEntity().getUniqueId());
+                    state.totalKilled++;
+                    state.waveRemaining = state.raiderIds.size();
+                    activeRaidRemaining.put(raidCity, state.waveRemaining);
+                    updateRaidBossBar(state);
+                    if (state.waveRemaining <= 0 && !state.nextWaveScheduled && state.currentWave >= state.plan.waves()) {
+                        completeRaidVictory(state);
                     }
                 }
             }
