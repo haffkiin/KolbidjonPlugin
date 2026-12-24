@@ -617,6 +617,9 @@ public class CityMerchantModule implements Listener {
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
         player.sendMessage("§a✔ Продано §f" + quote.itemCount() + " шт. §aза §e" + quote.totalSellerEmeralds() + " изумр. "
                 + (toTreasury ? "§7(зачислено в казну города)" : "§7(выдано в инвентарь)"));
+        if (quote.totalSellerEmeralds() >= 10 && plugin.getReligionModule() != null) {
+            plugin.getReligionModule().awardSecularCityAction(player, 2, "Торговля через Скупщика", 180_000L);
+        }
         refreshMenuChrome(top, player, hostCityId);
     }
 

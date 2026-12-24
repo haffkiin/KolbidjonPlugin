@@ -16,9 +16,12 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.IronGolem;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Villager;
 import org.bukkit.entity.WitherSkeleton;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -27,12 +30,14 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -108,8 +113,14 @@ public class ReligionModule implements Listener {
             Material.HONEY_BOTTLE, Material.COOKIE, Material.PUMPKIN_PIE
     );
 
+    public static final int MAX_SECULAR_MERIT = 1000;
+    public static final int MIN_SECULAR_MERIT = -200;
+
     private static final Set<Material> SECULAR_MERIT_ORES = EnumSet.of(
+            Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE,
             Material.GOLD_ORE, Material.DEEPSLATE_GOLD_ORE,
+            Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE,
+            Material.LAPIS_ORE, Material.DEEPSLATE_LAPIS_ORE,
             Material.DIAMOND_ORE, Material.DEEPSLATE_DIAMOND_ORE,
             Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
             Material.ANCIENT_DEBRIS
@@ -150,6 +161,9 @@ public class ReligionModule implements Listener {
     private final Map<UUID, Integer> secularOreProgress = new HashMap<>();
     private final Map<UUID, Long> secularOreCooldown = new HashMap<>();
     private final Map<UUID, Long> secularLowHpCooldown = new HashMap<>();
+    private final Map<UUID, Long> secularEnchantCooldown = new HashMap<>();
+    private final Map<UUID, Long> secularFishCooldown = new HashMap<>();
+    private final Map<UUID, Long> secularMerchantCooldown = new HashMap<>();
     private final Map<UUID, Long> meditationCooldown = new HashMap<>();
     private final Map<UUID, Location> meditationPending = new HashMap<>();
 
@@ -210,17 +224,110 @@ public class ReligionModule implements Listener {
         player.getPersistentDataContainer().set(pietyKey, PersistentDataType.INTEGER, val);
     }
 
+    public static int clampSecularMerit(int val) {
+        return Math.max(MIN_SECULAR_MERIT, Math.min(MAX_SECULAR_MERIT, val));
+    }
+
+    public static String secularRankTitle(int merit) {
+        if (merit < 0) return "Изгой";
+        if (merit < 25) return "Вольный";
+        if (merit < 60) return "Дружинник";
+        if (merit < 120) return "Ветеран";
+        if (merit < 200) return "Стратег";
+        if (merit < 320) return "Воевода";
+        if (merit < 480) return "Полководец";
+        if (merit < 680) return "Маршал";
+        if (merit < 900) return "Верховный Гетман";
+        return "Легенда Меча";
+    }
+
+    public static String secularRankPrefix(int merit) {
+        if (merit < 0) return "§c[Изгой] §f";
+        if (merit < 25) return "§7[Вольный] §f";
+        if (merit < 60) return "§f[Дружинник] §f";
+        if (merit < 120) return "§b[Ветеран] §f";
+        if (merit < 200) return "§3[Стратег] §f";
+        if (merit < 320) return "§9[Воевода] §f";
+        if (merit < 480) return "§6[Полководец] §f";
+        if (merit < 680) return "§e§l[Маршал] §f";
+        if (merit < 900) return "§d§l[Верховный Гетман] §f";
+        return "§6§l✦ [Легенда Меча] §f";
+    }
+
+    public static double secularBonusDamage(int merit) {
+        if (merit >= 900) return 5.0;
+        if (merit >= 680) return 4.0;
+        if (merit >= 480) return 3.5;
+        if (merit >= 320) return 3.0;
+        if (merit >= 200) return 2.5;
+        if (merit >= 120) return 2.0;
+        if (merit >= 60) return 1.5;
+        if (merit >= 25) return 1.0;
+        return 0.0;
+    }
+
+    public static double secularMonsterDamageMultiplier(int merit) {
+        if (merit >= 900) return 0.80;
+        if (merit >= 680) return 0.82;
+        if (merit >= 480) return 0.85;
+        if (merit >= 320) return 0.90;
+        return 1.0;
+    }
+
+    public static int secularDecayPenalty(int merit) {
+        return merit >= 400 ? 2 : 1;
+    }
+
+    public static int secularDeathPenalty(int merit, boolean killedByPlayer) {
+        if (merit <= 0) return 0;
+        if (killedByPlayer) return 4;
+        return merit >= 20 ? 2 : 0;
+    }
+
+    public static int bossMeritReward(EntityType type) {
+        if (type == null) return 0;
+        return switch (type) {
+            case ENDER_DRAGON -> 40;
+            case WITHER -> 35;
+            case WARDEN -> 30;
+            case ELDER_GUARDIAN -> 12;
+            case RAVAGER, EVOKER -> 4;
+            default -> 0;
+        };
+    }
+
     public int getSecularMerit(Player player) {
         return player.getPersistentDataContainer().getOrDefault(secularMeritKey, PersistentDataType.INTEGER, 0);
     }
 
     public void addSecularMerit(Player player, int delta) {
         int cur = getSecularMerit(player);
-        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, cur + delta);
+        int next = clampSecularMerit(cur + delta);
+        String oldTitle = secularRankTitle(cur);
+        String newTitle = secularRankTitle(next);
+        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, next);
+        if (delta > 0 && !oldTitle.equals(newTitle) && next > cur) {
+            player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.15f);
+            player.sendMessage("§6§l✦ Новое звание Светского пути: " + secularRankPrefix(next).trim() + " §7(" + next + "/" + MAX_SECULAR_MERIT + ")!");
+        }
     }
 
     public void setSecularMerit(Player player, int val) {
-        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, val);
+        player.getPersistentDataContainer().set(secularMeritKey, PersistentDataType.INTEGER, clampSecularMerit(val));
+    }
+
+    public void awardSecularCityAction(Player player, int delta, String reason, long cooldownMs) {
+        if (player == null || getFaith(player) != Faith.SECULAR || delta == 0) return;
+        if (cooldownMs > 0L) {
+            long now = System.currentTimeMillis();
+            if (now - secularMerchantCooldown.getOrDefault(player.getUniqueId(), 0L) < cooldownMs) return;
+            secularMerchantCooldown.put(player.getUniqueId(), now);
+        }
+        markPathAction(player);
+        addSecularMerit(player, delta);
+        plugin.updatePlayerRankDisplay(player);
+        String sign = delta > 0 ? "§a+" + delta : "§c" + delta;
+        player.sendActionBar("§b✦ " + reason + " (" + sign + " Доблесть, всего: " + getSecularMerit(player) + "/" + MAX_SECULAR_MERIT + ")");
     }
 
     public int getKarma(Player player) {
@@ -278,21 +385,11 @@ public class ReligionModule implements Listener {
     }
 
     public String getSecularRankTitle(int merit) {
-        if (merit < 0) return "Изгой";
-        if (merit < 15) return "Вольный";
-        if (merit < 35) return "Дружинник";
-        if (merit < 65) return "Ветеран";
-        if (merit < 100) return "Стратег";
-        return "Великий Полководец";
+        return secularRankTitle(merit);
     }
 
     public String getSecularRankPrefix(int merit) {
-        if (merit < 0) return "§c[Изгой] §f";
-        if (merit < 15) return "§7[Вольный] §f";
-        if (merit < 35) return "§f[Дружинник] §f";
-        if (merit < 65) return "§b[Ветеран] §f";
-        if (merit < 100) return "§3[Стратег] §f";
-        return "§6§l[Великий Полководец] §f";
+        return secularRankPrefix(merit);
     }
 
     public boolean isInChurch(Location loc) {
@@ -498,14 +595,24 @@ public class ReligionModule implements Listener {
                 long lastDec = lastPathDecayAt.getOrDefault(player.getUniqueId(), 0L);
                 if (plugin.shouldDecayPath(nowTick, lastAct, lastDec)) {
                     lastPathDecayAt.put(player.getUniqueId(), nowTick);
-                    addSecularMerit(player, -1);
+                    int dec = secularDecayPenalty(merit);
+                    addSecularMerit(player, -dec);
                     plugin.updatePlayerRankDisplay(player);
-                    player.sendMessage("§7[Светский путь] §fБез дел и приключений Доблесть немного снизилась (-1, всего: " + getSecularMerit(player) + ").");
+                    player.sendMessage("§7[Светский путь] §fБез дел и подвигов слава немного угасла (-" + dec + ", всего: "
+                            + getSecularMerit(player) + "/" + MAX_SECULAR_MERIT + ").");
                 }
             }
             if (merit < 0) {
                 player.sendActionBar("§e✦ Доблесть снижена (" + merit + "). Сражайся с монстрами или /religion redeem");
-            } else if (merit >= 100) {
+            } else if (merit >= 900) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 1));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 35, 0));
+            } else if (merit >= 680) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 35, 0));
+            } else if (merit >= 200) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 35, 0));
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 35, 0));
             }
@@ -602,13 +709,17 @@ public class ReligionModule implements Listener {
             int merit = getSecularMerit(player);
             player.sendMessage("§8§m----------------------------------------");
             player.sendMessage("§b§lСветский Путь (Воля и Меч): §f" + player.getName() + " " + getSecularRankPrefix(merit).trim());
-            player.sendMessage("§bДоблесть: " + (merit >= 0 ? "§a" + merit : "§c" + merit) + " §7| Звание: §f" + getSecularRankTitle(merit));
-            player.sendMessage((merit >= 15 ? "§a✔" : "§7✘") + " §f+15 (Дружинник): §f+1 урон по монстрам/налётчикам, Спешка I при добыче руд");
-            player.sendMessage((merit >= 35 ? "§a✔" : "§7✘") + " §b+35 (Ветеран): §f-30% перегрева/усталости от брони, +1.5 урона по монстрам/налётчикам");
-            player.sendMessage((merit >= 65 ? "§a✔" : "§7✘") + " §3+65 (Стратег): §fАвто-Сопротивление в критическом бою (< 8 HP)");
-            player.sendMessage((merit >= 100 ? "§a✔" : "§7✘") + " §6+100 (Великий Полководец): §fУдача I + Сопротивление I + +2.5 урона по монстрам/налётчикам");
-            player.sendMessage("§7Растёт от: §fбоёв с монстрами/налётчиками, добычи редких руд и развития Султаната.");
-            player.sendMessage("§7Если статус < 0 (Изгой): §f/religion redeem §7или бой с монстрами.");
+            player.sendMessage("§bДоблесть: " + (merit >= 0 ? "§a" + merit : "§c" + merit) + "§7/" + MAX_SECULAR_MERIT + " §8| §7Звание: §f" + getSecularRankTitle(merit));
+            player.sendMessage((merit >= 25 ? "§a✔" : "§7✘") + " §f25 (Дружинник): §f+1.0 урон по монстрам, Спешка I при добыче руд");
+            player.sendMessage((merit >= 60 ? "§a✔" : "§7✘") + " §b60 (Ветеран): §f-30% перегрева/усталости брони, +1.5 урона");
+            player.sendMessage((merit >= 120 ? "§a✔" : "§7✘") + " §3120 (Стратег): §fАвто-Сопротивление при < 8 HP, +2.0 урона");
+            player.sendMessage((merit >= 200 ? "§a✔" : "§7✘") + " §9200 (Воевода): §fУдача I + Сопротивление I, +2.5 урона");
+            player.sendMessage((merit >= 320 ? "§a✔" : "§7✘") + " §6320 (Полководец): §fБоевой азарт (Скорость I), -10% урона монстров, +3.0 урона");
+            player.sendMessage((merit >= 480 ? "§a✔" : "§7✘") + " §e480 (Маршал): §fЗакалка (Сопр. II + Реген I при < 8 HP), -15% урона, +3.5 урона");
+            player.sendMessage((merit >= 680 ? "§a✔" : "§7✘") + " §d680 (Верховный Гетман): §fПостоянная Спешка I, -18% урона, +4.0 урона");
+            player.sendMessage((merit >= 900 ? "§a✔" : "§7✘") + " §6§l900 (Легенда Меча): §fУдача II, -20% урона, +5.0 урона + 15% Крит-рывок (+4)");
+            player.sendMessage("§7Растёт от: §fобороны от штурмов (по вкладу урона), боссов, серий монстров, руд, заказов/развития города, Скупщика, зачарований и рыбалки.");
+            player.sendMessage("§7Снимается за: §fсмерть в бою/PvP, убийство мирных жителей/питомцев/големов, провал штурма и долгое бездействие.");
             player.sendMessage("§8§m----------------------------------------");
         } else {
             player.performCommand("halal");
@@ -1588,7 +1699,7 @@ public class ReligionModule implements Listener {
             return;
         }
 
-        // Secular mining merit (natural valuable ores without Silk Touch, capped < 50)
+        // Secular mining merit (natural valuable ores without Silk Touch, up to 400 merit)
         boolean wasPlacedOre = SECULAR_MERIT_ORES.contains(block.getType()) && placedOreLocations.remove(oreLocKey(block));
         Player player = event.getPlayer();
         ItemStack tool = player.getInventory().getItemInMainHand();
@@ -1597,19 +1708,24 @@ public class ReligionModule implements Listener {
                 && !wasPlacedOre && !silkTouch && !plugin.isBlockPlayerPlaced(block)) {
             markPathAction(player);
             int merit = getSecularMerit(player);
-            if (merit >= 15) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 20, 0));
+            if (merit >= 25) {
+                int hasteSecs = merit >= 200 ? 30 : 20;
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * hasteSecs, 0));
             }
-            if (merit < 50) {
-                int count = secularOreProgress.getOrDefault(player.getUniqueId(), 0) + 1;
-                if (count >= 3) {
+            if (merit < 400) {
+                Material bt = block.getType();
+                int weight = (bt == Material.DIAMOND_ORE || bt == Material.DEEPSLATE_DIAMOND_ORE
+                        || bt == Material.EMERALD_ORE || bt == Material.DEEPSLATE_EMERALD_ORE
+                        || bt == Material.ANCIENT_DEBRIS) ? 2 : 1;
+                int count = secularOreProgress.getOrDefault(player.getUniqueId(), 0) + weight;
+                if (count >= 4) {
                     long now = System.currentTimeMillis();
-                    if (now - secularOreCooldown.getOrDefault(player.getUniqueId(), 0L) >= 60_000L) {
+                    if (now - secularOreCooldown.getOrDefault(player.getUniqueId(), 0L) >= 50_000L) {
                         secularOreCooldown.put(player.getUniqueId(), now);
                         secularOreProgress.put(player.getUniqueId(), 0);
                         addSecularMerit(player, 1);
                         plugin.updatePlayerRankDisplay(player);
-                        player.sendActionBar("§b✦ Труд кузнеца и рудокопа! +1 Доблесть (Всего: " + getSecularMerit(player) + ")");
+                        player.sendActionBar("§b✦ Труд кузнеца и рудокопа! +1 Доблесть (Всего: " + getSecularMerit(player) + "/" + MAX_SECULAR_MERIT + ")");
                     }
                 } else {
                     secularOreProgress.put(player.getUniqueId(), count);
@@ -1674,15 +1790,29 @@ public class ReligionModule implements Listener {
             if (getFaith(victim) == Faith.BUDDHISM && getKarma(victim) >= 60) {
                 event.setDamage(event.getDamage() * 0.8);
             }
+            if (getFaith(victim) == Faith.SECULAR) {
+                double mult = secularMonsterDamageMultiplier(getSecularMerit(victim));
+                if (mult < 1.0) {
+                    event.setDamage(event.getDamage() * mult);
+                }
+            }
         }
-        // Secular Strategist emergency grit (< 8 HP)
-        if (event.getEntity() instanceof Player victim && getFaith(victim) == Faith.SECULAR && getSecularMerit(victim) >= 65) {
-            if (victim.getHealth() - event.getFinalDamage() <= 8.0) {
+        // Secular Strategist / Marshal emergency grit (< 8 HP)
+        if (event.getEntity() instanceof Player victim && getFaith(victim) == Faith.SECULAR) {
+            int merit = getSecularMerit(victim);
+            if (merit >= 120 && victim.getHealth() - event.getFinalDamage() <= 8.0) {
                 long now = System.currentTimeMillis();
-                if (now - secularLowHpCooldown.getOrDefault(victim.getUniqueId(), 0L) >= 35_000L) {
+                long cd = merit >= 480 ? 30_000L : 35_000L;
+                if (now - secularLowHpCooldown.getOrDefault(victim.getUniqueId(), 0L) >= cd) {
                     secularLowHpCooldown.put(victim.getUniqueId(), now);
-                    victim.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 0));
-                    victim.sendActionBar("§3✦ Стойкость Стратега: второе дыхание в бою!");
+                    if (merit >= 480) {
+                        victim.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 1));
+                        victim.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 6, 0));
+                        victim.sendActionBar("§e✦ Закалка Маршала: несгибаемая стойкость!");
+                    } else {
+                        victim.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 6, 0));
+                        victim.sendActionBar("§3✦ Стойкость Стратега: второе дыхание в бою!");
+                    }
                 }
             }
         }
@@ -1695,11 +1825,16 @@ public class ReligionModule implements Listener {
                 event.setDamage(event.getDamage() + 2.0);
             }
         }
-        // Secular combat bonus vs Monsters & Raiders
-        if (attacker != null && getFaith(attacker) == Faith.SECULAR) {
+        // Secular combat bonus vs Monsters & Raiders (scales up to 1000)
+        if (attacker != null && getFaith(attacker) == Faith.SECULAR && event.getEntity() instanceof Monster) {
             int merit = getSecularMerit(attacker);
-            if (merit >= 15 && event.getEntity() instanceof Monster) {
-                double bonus = merit >= 100 ? 2.5 : (merit >= 35 ? 1.5 : 1.0);
+            double bonus = secularBonusDamage(merit);
+            if (bonus > 0.0) {
+                if (merit >= 900 && random.nextDouble() < 0.15) {
+                    bonus += 4.0;
+                    event.getEntity().getWorld().spawnParticle(Particle.CRIT, event.getEntity().getLocation().add(0, 1.1, 0), 12, 0.3, 0.3, 0.3, 0.08);
+                    attacker.playSound(attacker.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.7f, 1.2f);
+                }
                 event.setDamage(event.getDamage() + bonus);
             }
         }
@@ -1730,29 +1865,100 @@ public class ReligionModule implements Listener {
         }
         Player killer = event.getEntity().getKiller();
         if (killer == null) return;
-        if (getFaith(killer) == Faith.SECULAR && event.getEntity() instanceof Monster) {
-            markPathAction(killer);
-            boolean isRaider = plugin.getSultanateModule() != null && plugin.getSultanateModule().isRaiderOrDefender(event.getEntity());
-            if (isRaider) {
-                addSecularMerit(killer, 3);
+        if (getFaith(killer) == Faith.SECULAR) {
+            // Dishonorable acts: killing peaceful villagers, city iron golems, or other players' tamed pets!
+            if (event.getEntity() instanceof Villager) {
+                addSecularMerit(killer, -10);
                 plugin.updatePlayerRankDisplay(killer);
-                killer.sendActionBar("§b✦ Боевая победа над врагом Султаната! +3 Доблесть (Всего: " + getSecularMerit(killer) + ")");
+                killer.sendMessage("§c[Бесчестие] §fУбийство мирного жителя уронило твою славу! (-10 Доблесть, всего: "
+                        + getSecularMerit(killer) + "/" + MAX_SECULAR_MERIT + ")");
                 return;
             }
-            int count = secularMobKills.getOrDefault(killer.getUniqueId(), 0) + 1;
-            if (count >= 2) {
-                long now = System.currentTimeMillis();
-                if (now - secularMobMeritCooldown.getOrDefault(killer.getUniqueId(), 0L) >= 45_000L) {
-                    secularMobMeritCooldown.put(killer.getUniqueId(), now);
-                    secularMobKills.put(killer.getUniqueId(), 0);
-                    addSecularMerit(killer, 1);
-                    plugin.updatePlayerRankDisplay(killer);
-                    killer.sendActionBar("§b✦ Закалка в бою! +1 Доблесть (Всего: " + getSecularMerit(killer) + ")");
+            if (event.getEntity() instanceof IronGolem) {
+                addSecularMerit(killer, -6);
+                plugin.updatePlayerRankDisplay(killer);
+                killer.sendMessage("§c[Бесчестие] §fУбийство защитника-голема! (-6 Доблесть, всего: "
+                        + getSecularMerit(killer) + "/" + MAX_SECULAR_MERIT + ")");
+                return;
+            }
+            if (event.getEntity() instanceof Tameable tame && tame.isTamed()
+                    && tame.getOwner() != null && !tame.getOwner().getUniqueId().equals(killer.getUniqueId())) {
+                addSecularMerit(killer, -6);
+                plugin.updatePlayerRankDisplay(killer);
+                killer.sendMessage("§c[Бесчестие] §fУбийство чужого питомца! (-6 Доблесть, всего: "
+                        + getSecularMerit(killer) + "/" + MAX_SECULAR_MERIT + ")");
+                return;
+            }
+
+            if (event.getEntity() instanceof Monster) {
+                markPathAction(killer);
+                // Raiders no longer award flat +3 per kill — raid merit is distributed fairly by total damage contribution!
+                boolean isRaider = plugin.getSultanateModule() != null && plugin.getSultanateModule().isRaiderOrDefender(event.getEntity());
+                if (isRaider) {
+                    if (getSecularMerit(killer) >= 320) {
+                        killer.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 5, 0));
+                    }
+                    return;
                 }
-            } else {
-                secularMobKills.put(killer.getUniqueId(), count);
+
+                // Bosses & elite enemies
+                int bossReward = bossMeritReward(event.getEntity().getType());
+                if (bossReward > 0) {
+                    addSecularMerit(killer, bossReward);
+                    plugin.updatePlayerRankDisplay(killer);
+                    killer.sendMessage("§b§l[Подвиг!] §fПобеда над сильным врагом! §a+" + bossReward + " Доблести §7(Всего: "
+                            + getSecularMerit(killer) + "/" + MAX_SECULAR_MERIT + ")");
+                    return;
+                }
+
+                // Commander perk (320+): brief Speed I battle rush after killing a monster
+                if (getSecularMerit(killer) >= 320) {
+                    killer.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 5, 0));
+                }
+
+                // Regular monster streak: +1 per 4 kills (45s cooldown)
+                int count = secularMobKills.getOrDefault(killer.getUniqueId(), 0) + 1;
+                if (count >= 4) {
+                    long now = System.currentTimeMillis();
+                    if (now - secularMobMeritCooldown.getOrDefault(killer.getUniqueId(), 0L) >= 45_000L) {
+                        secularMobMeritCooldown.put(killer.getUniqueId(), now);
+                        secularMobKills.put(killer.getUniqueId(), 0);
+                        addSecularMerit(killer, 1);
+                        plugin.updatePlayerRankDisplay(killer);
+                        killer.sendActionBar("§b✦ Закалка в бою (серия)! +1 Доблесть (Всего: " + getSecularMerit(killer) + "/" + MAX_SECULAR_MERIT + ")");
+                    }
+                } else {
+                    secularMobKills.put(killer.getUniqueId(), count);
+                }
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEnchantItem(EnchantItemEvent event) {
+        Player p = event.getEnchanter();
+        if (getFaith(p) != Faith.SECULAR || event.getExpLevelCost() < 2) return;
+        long now = System.currentTimeMillis();
+        if (now - secularEnchantCooldown.getOrDefault(p.getUniqueId(), 0L) < 120_000L) return;
+        secularEnchantCooldown.put(p.getUniqueId(), now);
+        markPathAction(p);
+        addSecularMerit(p, 2);
+        plugin.updatePlayerRankDisplay(p);
+        p.sendActionBar("§b✦ Мастерство кузницы и знаний! +2 Доблести (Всего: " + getSecularMerit(p) + "/" + MAX_SECULAR_MERIT + ")");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerFish(PlayerFishEvent event) {
+        if (event.getState() != PlayerFishEvent.State.CAUGHT_FISH) return;
+        Player p = event.getPlayer();
+        if (getFaith(p) != Faith.SECULAR || getSecularMerit(p) >= 500) return;
+        long now = System.currentTimeMillis();
+        if (now - secularFishCooldown.getOrDefault(p.getUniqueId(), 0L) < 90_000L) return;
+        secularFishCooldown.put(p.getUniqueId(), now);
+        markPathAction(p);
+        addSecularMerit(p, 1);
+        plugin.updatePlayerRankDisplay(p);
+        p.sendActionBar("§b✦ Добыча и выдержка! +1 Доблесть (Всего: " + getSecularMerit(p) + "/" + MAX_SECULAR_MERIT + ")");
     }
 
     @EventHandler
@@ -1760,9 +1966,12 @@ public class ReligionModule implements Listener {
         Player p = event.getEntity();
         if (getFaith(p) == Faith.SECULAR) {
             int merit = getSecularMerit(p);
-            if (merit > 0 && p.getKiller() != null) {
-                addSecularMerit(p, -1);
+            int penalty = secularDeathPenalty(merit, p.getKiller() != null);
+            if (penalty > 0) {
+                addSecularMerit(p, -penalty);
                 plugin.updatePlayerRankDisplay(p);
+                p.sendMessage("§7[Светский путь] §fПоражение в бою стоило тебе §c-" + penalty + " Доблести §7(Всего: "
+                        + getSecularMerit(p) + "/" + MAX_SECULAR_MERIT + ").");
             }
         }
     }

@@ -1085,7 +1085,7 @@ public class VillagerWorkModule implements Listener {
                 }
 
                 if (raidActive) {
-                    st.status = "§cПрячется от налёта!";
+                    st.status = "§cПрячется от штурма!";
                     st.targetLoc = null;
                     st.effectLoc = null;
                     flushFarmerPouchesToChest(st, chestLoc != null ? chestLoc : st.lastKnownChestLoc);

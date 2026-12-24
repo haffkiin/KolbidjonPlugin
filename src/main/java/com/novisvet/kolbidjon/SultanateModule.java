@@ -146,6 +146,7 @@ public class SultanateModule implements Listener, TabCompleter {
         final Map<UUID, Long> lastSabotageAt = new HashMap<>();
         final Set<UUID> looterDone = new LinkedHashSet<>();
         final List<StolenLoot> stolenLoot = new ArrayList<>();
+        final Map<UUID, Double> contributorDamage = new HashMap<>();
 
         ActiveRaidState(String cityId, Location center, RaidPlan plan, BossBar bossBar,
                         long startedAt, double attackAngle, String directionRu, int maxSabotageBlocks) {
@@ -357,6 +358,42 @@ public class SultanateModule implements Listener, TabCompleter {
         int clampedLevel = Math.max(1, Math.min(5, level));
         int extraRaiders = Math.max(0, raidersCount - 4);
         return 8 + clampedLevel * 4 + extraRaiders * 2;
+    }
+
+    public static int calculateRaidMeritPool(int cityLevel, int totalRaiders) {
+        int lvl = Math.max(1, Math.min(5, cityLevel));
+        int raiders = Math.max(4, totalRaiders);
+        return Math.max(10, Math.min(32, 6 + lvl * 3 + raiders));
+    }
+
+    public static Map<UUID, Integer> distributeRaidMerit(Map<UUID, Double> damageByPlayer, int totalPool) {
+        Map<UUID, Integer> result = new java.util.LinkedHashMap<>();
+        if (damageByPlayer == null || damageByPlayer.isEmpty() || totalPool <= 0) return result;
+        double totalDmg = 0.0;
+        for (Double d : damageByPlayer.values()) {
+            if (d != null && d > 0.0) totalDmg += d;
+        }
+        if (totalDmg <= 0.0) return result;
+
+        // Filter out tiny pokes (<10% of total damage) so bystanders don't leach raid merit
+        Map<UUID, Double> qualified = new java.util.LinkedHashMap<>();
+        double qualifiedDmg = 0.0;
+        for (Map.Entry<UUID, Double> e : damageByPlayer.entrySet()) {
+            double dmg = e.getValue() != null ? e.getValue() : 0.0;
+            if (dmg > 0.0 && (dmg / totalDmg) >= 0.10) {
+                qualified.put(e.getKey(), dmg);
+                qualifiedDmg += dmg;
+            }
+        }
+        if (qualified.isEmpty() || qualifiedDmg <= 0.0) return result;
+
+        for (Map.Entry<UUID, Double> e : qualified.entrySet()) {
+            double share = e.getValue() / qualifiedDmg;
+            int award = (int) Math.round(totalPool * share);
+            award = Math.max(2, Math.min(18, award));
+            result.put(e.getKey(), award);
+        }
+        return result;
     }
 
     public static boolean isVillagerOperableDoor(Material mat) {
@@ -1868,7 +1905,7 @@ public class SultanateModule implements Listener, TabCompleter {
 
         String cityName = getCityDisplayName(cityId);
         BossBar bar = Bukkit.createBossBar(
-                "§4⚔ Налёт на «" + cityName + "» • Волна 1/" + plan.waves() + " • Врагов: " + plan.waveSize(1),
+                "§4⚔ Штурм на «" + cityName + "» • Волна 1/" + plan.waves() + " • Врагов: " + plan.waveSize(1),
                 BarColor.RED, BarStyle.SEGMENTED_10);
         bar.setProgress(1.0);
 
@@ -1879,7 +1916,7 @@ public class SultanateModule implements Listener, TabCompleter {
         activeRaidTotal.put(cityId, plan.totalRaiders());
 
         notifyCity(cityId, "§8§m----------------------------------------");
-        notifyCity(cityId, "§4§l[НАЛЁТ!] §cОтряд разбойников (§e" + plan.totalRaiders() + " врагов, " + plan.waves()
+        notifyCity(cityId, "§4§l[ШТУРМ!] §cОтряд врагов (§e" + plan.totalRaiders() + " бойцов, " + plan.waves()
                 + " волн.§c) идёт на «" + getCityColor(cityId) + cityName + "§c» §e" + dirRu + "§c!");
         notifyCity(cityId, "§7Жители уходят в укрытия, " + getCityType(cityId).getGuardLabel()
                 + " выходит на перехват! Не дайте им разбить окна и обчистить склады!");
@@ -1919,7 +1956,7 @@ public class SultanateModule implements Listener, TabCompleter {
             if (i == 0) {
                 role = "CAPTAIN";
                 type = EntityType.VINDICATOR;
-                title = "§4★ Командир налёта";
+                title = "§4★ Командир штурма";
             } else if (i == 1 || (count >= 6 && i == 2)) {
                 role = "BREAKER";
                 type = EntityType.VINDICATOR;
@@ -1931,11 +1968,11 @@ public class SultanateModule implements Listener, TabCompleter {
             } else if (wave >= 2 && i == count - 2) {
                 role = "RAIDER";
                 type = (state.plan.waves() >= 3 && wave == 3) ? EntityType.EVOKER : EntityType.WITCH;
-                title = type == EntityType.EVOKER ? "§5Заклинатель налёта" : "§dВедьма налёта";
+                title = type == EntityType.EVOKER ? "§5Заклинатель штурма" : "§dВедьма штурма";
             } else {
                 role = "RAIDER";
                 type = EntityType.PILLAGER;
-                title = "§cНалётчик";
+                title = "§cШтурмовик";
             }
 
             Entity raw = w.spawnEntity(spawn, type);
@@ -2055,9 +2092,9 @@ public class SultanateModule implements Listener, TabCompleter {
                 if (state.currentWave < state.plan.waves()) {
                     state.nextWaveScheduled = true;
                     int nextWave = state.currentWave + 1;
-                    notifyCity(cityId, "§c[Налёт] §fВолна " + state.currentWave + " отбита! Приближается §4Волна "
+                    notifyCity(cityId, "§c[Штурм] §fВолна " + state.currentWave + " отбита! Приближается §4Волна "
                             + nextWave + "/" + state.plan.waves() + " §7(" + state.directionRu + ")§f!");
-                    state.bossBar.setTitle("§6⚔ Налёт на «" + getCityDisplayName(cityId) + "» • Готовится волна "
+                    state.bossBar.setTitle("§6⚔ Штурм на «" + getCityDisplayName(cityId) + "» • Готовится волна "
                             + nextWave + "/" + state.plan.waves() + "...");
                     state.bossBar.setProgress(0.0);
                     Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -2193,7 +2230,7 @@ public class SultanateModule implements Listener, TabCompleter {
         state.brokenBlocks++;
         state.lastSabotageAt.put(mob.getUniqueId(), now);
         if (state.brokenBlocks == 1 || state.brokenBlocks == 4 || state.brokenBlocks == state.maxSabotageBlocks) {
-            notifyCity(state.cityId, "§c[Налёт] §fНалётчики " + (isDoor ? "выбили дверь" : "разбили окно")
+            notifyCity(state.cityId, "§c[Штурм] §fШтурмовики " + (isDoor ? "выбили дверь" : "разбили окно")
                     + " в городе! §7(Повреждено: " + state.brokenBlocks + ")");
         }
     }
@@ -2253,7 +2290,7 @@ public class SultanateModule implements Listener, TabCompleter {
             mob.swingMainHand();
             mob.getWorld().playSound(chestBlock.getLocation(), Sound.BLOCK_CHEST_OPEN, 0.7f, 0.9f);
             mob.getWorld().spawnParticle(Particle.SMOKE, chestBlock.getLocation().add(0.5, 1.0, 0.5), 8, 0.3, 0.2, 0.3, 0.02);
-            notifyCity(state.cityId, "§e[Налёт] §fМародёр стащил припасы из сундука! §aУбейте всех налётчиков, чтобы вернуть награбленное!");
+            notifyCity(state.cityId, "§e[Штурм] §fМародёр стащил припасы из сундука! §aУбейте всех врагов штурма, чтобы вернуть награбленное!");
             return;
         }
     }
@@ -2261,7 +2298,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private void updateRaidBossBar(ActiveRaidState state) {
         int waveTotal = Math.max(1, state.plan.waveSize(state.currentWave));
         double progress = Math.max(0.0, Math.min(1.0, (double) state.waveRemaining / (double) waveTotal));
-        state.bossBar.setTitle("§4⚔ Налёт на «" + getCityDisplayName(state.cityId) + "» • Волна "
+        state.bossBar.setTitle("§4⚔ Штурм на «" + getCityDisplayName(state.cityId) + "» • Волна "
                 + state.currentWave + "/" + state.plan.waves() + " • Осталось: " + state.waveRemaining);
         state.bossBar.setProgress(progress);
     }
@@ -2281,16 +2318,39 @@ public class SultanateModule implements Listener, TabCompleter {
             if (isCityMember(cityId, p.getUniqueId())
                     || (state.center.getWorld() != null && p.getWorld().equals(state.center.getWorld())
                     && isInCityTerritory(cityId, p.getLocation()))) {
-                p.sendTitle("§a✦ Налёт отбит! ✦", "§e+" + reward + " изумр. в казну «" + cityName + "»", 10, 60, 20);
+                p.sendTitle("§a✦ Штурм отбит! ✦", "§e+" + reward + " изумр. в казну «" + cityName + "»", 10, 60, 20);
                 p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.1f);
                 p.addPotionEffect(new PotionEffect(PotionEffectType.HERO_OF_THE_VILLAGE, 20 * 120, 0, false, true));
                 p.sendMessage("§8§m----------------------------------------");
-                p.sendMessage("§a§l[ПОБЕДА] §fНалёт на «" + getCityColor(cityId) + cityName + "§f» отбит! Награда: §e+" + reward + " изумр. §fв казну.");
+                p.sendMessage("§a§l[ПОБЕДА] §fШтурм на «" + getCityColor(cityId) + cityName + "§f» отбит! Награда: §e+" + reward + " изумр. §fв казну.");
                 p.sendMessage(damageNote);
                 if (returnedItems > 0) {
                     p.sendMessage("§a✔ Всё награбленное (§e" + returnedItems + " предм.§a) возвращено обратно в сундуки!");
                 }
                 p.sendMessage("§8§m----------------------------------------");
+            }
+        }
+
+        // Fairly distribute Secular Merit among defending players proportionally to actual damage dealt!
+        if (plugin.getReligionModule() != null && !state.contributorDamage.isEmpty()) {
+            int meritPool = calculateRaidMeritPool(level, state.plan.totalRaiders());
+            Map<UUID, Integer> meritShares = distributeRaidMerit(state.contributorDamage, meritPool);
+            double sumDmg = 0.0;
+            for (Double d : state.contributorDamage.values()) {
+                if (d != null && d > 0.0) sumDmg += d;
+            }
+            for (Map.Entry<UUID, Integer> entry : meritShares.entrySet()) {
+                Player defender = Bukkit.getPlayer(entry.getKey());
+                if (defender == null || !defender.isOnline()) continue;
+                if (plugin.getReligionModule().getFaith(defender) != ReligionModule.Faith.SECULAR) continue;
+                int pct = sumDmg > 0.0 ? (int) Math.round((state.contributorDamage.getOrDefault(entry.getKey(), 0.0) / sumDmg) * 100.0) : 100;
+                int gain = entry.getValue();
+                plugin.getReligionModule().markPathAction(defender);
+                plugin.getReligionModule().addSecularMerit(defender, gain);
+                plugin.updatePlayerRankDisplay(defender);
+                defender.sendMessage("§b✦ [Доблесть] §fТвой боевой вклад в оборону (§e" + pct + "%§f): §a+" + gain
+                        + " Доблести §7(Всего: " + plugin.getReligionModule().getSecularMerit(defender)
+                        + "/" + ReligionModule.MAX_SECULAR_MERIT + ")");
             }
         }
     }
@@ -2304,8 +2364,22 @@ public class SultanateModule implements Listener, TabCompleter {
         }
         String cityId = state.cityId;
         clearRaidBar(cityId);
-        notifyCity(cityId, "§e[Налёт] §fНалётчики отступили из «" + getCityDisplayName(cityId) + "». "
+        notifyCity(cityId, "§e[Штурм] §fШтурмовой отряд отступил из «" + getCityDisplayName(cityId) + "». "
                 + (state.brokenBlocks > 0 ? "Повреждено окон/дверей: §e" + state.brokenBlocks + "§f." : ""));
+        if (plugin.getReligionModule() != null && (state.brokenBlocks > 0 || !state.stolenLoot.isEmpty())) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (isCityMember(cityId, p.getUniqueId())
+                        && state.center.getWorld() != null && p.getWorld().equals(state.center.getWorld())
+                        && isInCityTerritory(cityId, p.getLocation())
+                        && plugin.getReligionModule().getFaith(p) == ReligionModule.Faith.SECULAR
+                        && plugin.getReligionModule().getSecularMerit(p) >= 20) {
+                    plugin.getReligionModule().addSecularMerit(p, -4);
+                    plugin.updatePlayerRankDisplay(p);
+                    p.sendMessage("§c[Светский путь] §fГород не сумел отбить штурм вовремя (-4 Доблести, всего: "
+                            + plugin.getReligionModule().getSecularMerit(p) + "/" + ReligionModule.MAX_SECULAR_MERIT + ").");
+                }
+            }
+        }
     }
 
     private int returnStolenLoot(ActiveRaidState state) {
@@ -2463,7 +2537,7 @@ public class SultanateModule implements Listener, TabCompleter {
         player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §esurveyor§7 (карта в руку), §edistrict <тип>§7, §eguard");
         player.sendMessage("§a• Жители и казна: §erecruit§7, §emerchant§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
         player.sendMessage("§e• Участники и союзы: §einvite <ник>§7, §ejoin <город>§7, §eleave§7, §ekick <ник>§7, §erole§7, §eally§7, §eneutral");
-        player.sendMessage("§7• Прочее: §fhire§7, §fsetshelter§7 (убежище от налётов), §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
+        player.sendMessage("§7• Прочее: §fhire§7, §fsetshelter§7 (убежище от штурмов), §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
         player.sendMessage("§8§m----------------------------------------");
     }
 
@@ -3215,10 +3289,10 @@ public class SultanateModule implements Listener, TabCompleter {
                 player.playSound(here, Sound.BLOCK_BELL_USE, 0.8f, 1.2f);
                 player.sendMessage("§a✔ Точка убежища города «§e" + getCityDisplayName(cityId) + "§a» задана (§f"
                         + here.getBlockX() + ", " + here.getBlockY() + ", " + here.getBlockZ()
-                        + "§a)! Во время налёта мирные жители будут бежать сюда.");
+                        + "§a)! Во время штурма мирные жители будут бежать сюда.");
                 return true;
             }
-            case "raid", "набег" -> {
+            case "raid", "набег", "штурм", "assault" -> {
                 String cityId = getPlayerCity(player);
                 if (cityId == null || !player.hasPermission("kolbidjon.admin")) return true;
                 Location c = getCityLocation(cityId, "center");
@@ -3498,6 +3572,27 @@ public class SultanateModule implements Listener, TabCompleter {
         p.sendMessage("§a✔ Житель §e" + vName + " §aпривязан к этой кровати (§f"
                 + bedLoc.getBlockX() + ", " + bedLoc.getBlockY() + ", " + bedLoc.getBlockZ()
                 + "§a)! Ночью он всегда будет возвращаться именно сюда.");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRaiderDamaged(EntityDamageByEntityEvent event) {
+        PersistentDataContainer pdc = event.getEntity().getPersistentDataContainer();
+        if (!pdc.has(raiderMobKey, PersistentDataType.BYTE)) return;
+        String raidCity = pdc.get(raidCityKey, PersistentDataType.STRING);
+        if (raidCity == null) return;
+        ActiveRaidState state = activeRaids.get(raidCity);
+        if (state == null) return;
+        Player attacker = null;
+        if (event.getDamager() instanceof Player p) {
+            attacker = p;
+        } else if (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player shooter) {
+            attacker = shooter;
+        }
+        if (attacker == null) return;
+        double dmg = Math.max(0.0, event.getFinalDamage());
+        if (dmg > 0.0) {
+            state.contributorDamage.merge(attacker.getUniqueId(), dmg, Double::sum);
+        }
     }
 
     @EventHandler

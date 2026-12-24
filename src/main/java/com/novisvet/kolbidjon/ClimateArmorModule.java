@@ -302,7 +302,7 @@ public class ClimateArmorModule implements Listener {
 
                 boolean secularVeteran = plugin.getReligionModule() != null
                         && plugin.getReligionModule().getFaith(player) == ReligionModule.Faith.SECULAR
-                        && plugin.getReligionModule().getSecularMerit(player) >= 35;
+                        && plugin.getReligionModule().getSecularMerit(player) >= 60;
 
                 // 2. Heavy Juggernaut sprint exhaustion
                 if (!player.isInWater() && weight >= 10 && player.isSprinting()) {

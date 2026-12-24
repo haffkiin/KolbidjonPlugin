@@ -816,6 +816,9 @@ public class CityDiplomacyAndEventsModule implements Listener {
         }
         int nextReward = getEffectiveQuestReward(cityId, nextQuest.rewardEmeralds());
         player.sendMessage("§7Следующий заказ: §e" + nextQuest.russianLabel() + " ×" + nextQuest.amount() + " §7(награда: §a" + nextReward + " изумр.§7)");
+        if (plugin.getReligionModule() != null) {
+            plugin.getReligionModule().awardSecularCityAction(player, 5, "Городской заказ выполнен", 0L);
+        }
         return true;
     }
 
