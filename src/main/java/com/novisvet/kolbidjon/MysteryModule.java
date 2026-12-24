@@ -486,11 +486,25 @@ public class MysteryModule implements Listener {
         for (String line : topic.lines()) {
             player.sendMessage(line);
         }
+        // Clickable navigation buttons in chat (Paper Adventure API)
+        net.kyori.adventure.text.TextComponent.Builder nav = net.kyori.adventure.text.Component.text()
+                .append(net.kyori.adventure.text.Component.text("[📖 Меню /guide]", net.kyori.adventure.text.format.NamedTextColor.GOLD)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide"))
+                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                net.kyori.adventure.text.Component.text("Открыть все 21 раздела Энциклопедии"))))
+                .append(net.kyori.adventure.text.Component.text("  "));
         if (topic.quickCommand() != null && !topic.quickCommand().isBlank()) {
-            player.sendMessage("§7Быстрая команда: §a/" + topic.quickCommand() + " §8| §7Вернуться в меню: §f/guide");
-        } else {
-            player.sendMessage("§7Вернуться в меню: §f/guide §8| §7Спроси также §bМагистра Тарика §7(Shift+ПКМ или «Тарик, ...»)");
+            nav.append(net.kyori.adventure.text.Component.text("[▶ Открыть /" + topic.quickCommand() + "]", net.kyori.adventure.text.format.NamedTextColor.GREEN)
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/" + topic.quickCommand()))
+                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                    net.kyori.adventure.text.Component.text("Выполнить /" + topic.quickCommand()))))
+                    .append(net.kyori.adventure.text.Component.text("  "));
         }
+        nav.append(net.kyori.adventure.text.Component.text("[📚 Взять Книгу]", net.kyori.adventure.text.format.NamedTextColor.AQUA)
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide book"))
+                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                        net.kyori.adventure.text.Component.text("Получить Книгу-Энциклопедию (22 стр.) в инвентарь"))));
+        player.sendMessage(nav.build());
         player.sendMessage("§8§m----------------------------------------");
     }
 
@@ -503,14 +517,14 @@ public class MysteryModule implements Listener {
         }
 
         // Top banner hint
-        inv.setItem(4, plugin.menuIcon(Material.ENCHANTED_BOOK, "§6§lПолный справочник всех механик",
-                "§7Здесь собраны §fвсе 14 систем сервера§7.",
+        inv.setItem(4, plugin.menuIcon(Material.ENCHANTED_BOOK, "§6§lПолная Энциклопедия сервера (21 раздел)",
+                "§7Здесь собраны §fабсолютно все механики мира§7.",
                 "§eЛКМ по разделу §7— подробный пошаговый гайд в чат",
                 "§aПКМ / Shift+Клик §7— открыть меню раздела (если есть)",
                 "§7Поиск из чата: §f/guide <слово> §8(напр. /guide фермер)",
                 "§7Живые вопросы: §bМагистр Тарик §8(«Тарик, ...» или Shift+ПКМ)"));
 
-        // All 14 server mechanic topics (slots 10..16 & 19..25)
+        // All 21 server mechanic topics (slots 10..16, 19..25, 28..34)
         for (ServerGuideCatalog.Topic topic : ServerGuideCatalog.allTopics()) {
             List<String> lore = new ArrayList<>();
             lore.add("§7" + topic.shortDesc());
@@ -529,8 +543,8 @@ public class MysteryModule implements Listener {
                 "",
                 "§e▶ Клик — взять Свиток Загадки"));
 
-        inv.setItem(40, plugin.menuIcon(Material.WRITTEN_BOOK, "§6§lКнига-Энциклопедия в руки",
-                "§7Настоящая книга со всеми 14 механиками",
+        inv.setItem(40, plugin.menuIcon(Material.WRITTEN_BOOK, "§6§lКнига-Энциклопедия в руки (22 стр.)",
+                "§7Настоящая книга со всеми 21 разделами",
                 "§7сервера — можно читать в любой момент!",
                 "",
                 "§e▶ Клик — получить книгу (/guide book)"));
