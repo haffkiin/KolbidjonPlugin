@@ -218,3 +218,10 @@ fence-leads:
   # Связывание любых двух заборов поводками (ПКМ поводком по 1-му забору -> ПКМ по 2-му; Shift+ПКМ — цепочка)
   enabled: true
   max-distance: 24.0
+
+stack-size:
+  # Увеличенный максимальный размер стака для обычных 64-предметов (Paper 26.2 Data Components, 1..99).
+  # Также управляется на лету командой /kolbidjon stacksize <on|off|status|1..99>.
+  enabled: true
+  max-stack-size: 67
+  only-default-64: true

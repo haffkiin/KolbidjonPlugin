@@ -1,0 +1,122 @@
+package com.novisvet.kolbidjon;
+
+/**
+ * TDD-тесты для StackSizeModule:
+ * 1) Валидация и ограничение размера стака (1..99, по умолчанию 67).
+ * 2) Правила применения max_stack_size (обычные 64-предметы, мёд, защита 1-стак и 16-стак предметов, защита кастомных 1-стак артефактов).
+ * 3) Безопасный откат к 64 при отключении модуля (без потери предметов в стаке >64).
+ * 4) Парсинг аргумента команды /kolbidjon stacksize <число>.
+ */
+public final class StackSizeCheck {
+    public static void main(String[] args) {
+        // 1. Константы и границы
+        if (StackSizeModule.DEFAULT_MAX_STACK_SIZE != 67) {
+            throw new AssertionError("Expected default stack size 67, got " + StackSizeModule.DEFAULT_MAX_STACK_SIZE);
+        }
+        if (StackSizeModule.clampStackSize(67) != 67) {
+            throw new AssertionError("Expected clamp(67) == 67");
+        }
+        if (StackSizeModule.clampStackSize(0) != 1) {
+            throw new AssertionError("Expected clamp(0) == 1");
+        }
+        if (StackSizeModule.clampStackSize(-5) != 1) {
+            throw new AssertionError("Expected clamp(-5) == 1");
+        }
+        if (StackSizeModule.clampStackSize(128) != 99) {
+            throw new AssertionError("Expected clamp(128) == 99");
+        }
+
+        // 2. Применение к обычным 64-стак предметам
+        if (!StackSizeModule.shouldApplyStackSize(64, 64, false, 67, true, true)) {
+            throw new AssertionError("Expected standard 64-stack item to upgrade to 67");
+        }
+        if (!StackSizeModule.shouldApplyStackSize(64, null, false, 67, true, true)) {
+            throw new AssertionError("Expected 64-stack item with null component to upgrade to 67");
+        }
+        // Уже 67 — не трогаем (O(1) no-op)
+        if (StackSizeModule.shouldApplyStackSize(64, 67, false, 67, true, true)) {
+            throw new AssertionError("Expected already-67 item to be skipped");
+        }
+        // Повторное изменение с 67 на 70 должно сработать
+        if (!StackSizeModule.shouldApplyStackSize(64, 67, false, 70, true, true)) {
+            throw new AssertionError("Expected 67-stack item to update when target changes to 70");
+        }
+
+        // 3. Защита нестакаемых (1) и 16-стак предметов
+        if (StackSizeModule.shouldApplyStackSize(1, 1, false, 67, true, true)) {
+            throw new AssertionError("Tools/armor/shulkers (max=1) must NEVER be stacked to 67");
+        }
+        if (StackSizeModule.shouldApplyStackSize(1, 1, false, 67, false, true)) {
+            throw new AssertionError("Tools/armor (max=1) must NEVER be stacked even with onlyDefault64=false");
+        }
+        if (StackSizeModule.shouldApplyStackSize(16, 16, false, 67, true, true)) {
+            throw new AssertionError("16-stack items (pearls/snowballs/eggs) must stay 16 when onlyDefault64=true");
+        }
+        if (!StackSizeModule.shouldApplyStackSize(16, 16, false, 67, false, true)) {
+            throw new AssertionError("16-stack items should upgrade when onlyDefault64=false");
+        }
+
+        // 4. Бутылочка мёда (QoL-исключение: базовая 16, но стакается как полный стак 67)
+        if (!StackSizeModule.shouldApplyStackSize(16, 16, true, 67, true, true)) {
+            throw new AssertionError("Honey bottle should upgrade to 67");
+        }
+        if (!StackSizeModule.shouldApplyStackSize(16, 64, true, 67, true, true)) {
+            throw new AssertionError("Previously 64-stacked honey bottle should upgrade to 67");
+        }
+        if (StackSizeModule.shouldApplyStackSize(16, 67, true, 67, true, true)) {
+            throw new AssertionError("Already-67 honey bottle should be skipped");
+        }
+
+        // 5. Защита кастомных предметов (напр. артефакт на базе PAPER с явным max_stack_size=1)
+        if (StackSizeModule.shouldApplyStackSize(64, 1, false, 67, true, true)) {
+            throw new AssertionError("Custom item with explicit max_stack_size=1 must be preserved");
+        }
+        if (StackSizeModule.shouldApplyStackSize(64, 16, false, 67, true, true)) {
+            throw new AssertionError("Custom item with explicit max_stack_size=16 must be preserved");
+        }
+
+        // 6. Выключенный модуль или целевой размер 64
+        if (StackSizeModule.shouldApplyStackSize(64, 64, false, 67, true, false)) {
+            throw new AssertionError("Disabled module must not apply stack size");
+        }
+        if (StackSizeModule.shouldApplyStackSize(64, 64, false, 64, true, true)) {
+            throw new AssertionError("Target size 64 must not override vanilla default");
+        }
+
+        // 7. Безопасный откат к 64
+        if (!StackSizeModule.shouldResetStackSize(64, 67, 64, false, 67)) {
+            throw new AssertionError("Disabled module should reset 67-component when amount <= 64");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, 67, 67, false, 67)) {
+            throw new AssertionError("Must NOT reset 67-component while stack still holds 67 items");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, 1, 1, false, 67)) {
+            throw new AssertionError("Must NOT reset custom max_stack_size=1 item");
+        }
+        if (!StackSizeModule.shouldResetStackSize(64, 67, 32, true, 64)) {
+            throw new AssertionError("Target 64 should reset previously 67-component when amount <= 64");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, 67, 32, true, 67)) {
+            throw new AssertionError("Active 67 mode must NOT reset 67-component");
+        }
+
+        // 8. Парсинг аргумента команды
+        if (!Integer.valueOf(67).equals(StackSizeModule.parseTargetSizeArg("67"))) {
+            throw new AssertionError("Expected parseTargetSizeArg('67') == 67");
+        }
+        if (!Integer.valueOf(99).equals(StackSizeModule.parseTargetSizeArg("99"))) {
+            throw new AssertionError("Expected parseTargetSizeArg('99') == 99");
+        }
+        if (StackSizeModule.parseTargetSizeArg("0") != null) {
+            throw new AssertionError("0 must be rejected");
+        }
+        if (StackSizeModule.parseTargetSizeArg("100") != null) {
+            throw new AssertionError("100 must be rejected (vanilla max is 99)");
+        }
+        if (StackSizeModule.parseTargetSizeArg("abc") != null) {
+            throw new AssertionError("Non-number must be rejected");
+        }
+
+        System.out.println("StackSizeCheck PASS");
+    }
+}

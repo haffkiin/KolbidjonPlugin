@@ -164,6 +164,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private SiliconValleyModule siliconValleyModule;
     private CocaineModule cocaineModule;
     private FenceLeadModule fenceLeadModule;
+    private StackSizeModule stackSizeModule;
 
     public NamespacedKey getSpecialItemKey() { return specialItemKey; }
     public NamespacedKey getKolbidjonNpcKey() { return kolbidjonNpcKey; }
@@ -187,6 +188,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public SiliconValleyModule getSiliconValleyModule() { return siliconValleyModule; }
     public CocaineModule getCocaineModule() { return cocaineModule; }
     public FenceLeadModule getFenceLeadModule() { return fenceLeadModule; }
+    public StackSizeModule getStackSizeModule() { return stackSizeModule; }
     public void adjustIman(Player player, int delta) {
         if (player == null || delta == 0) return;
         addInt(player, imanKey, delta);
@@ -539,6 +541,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         siliconValleyModule = new SiliconValleyModule(this);
         cocaineModule = new CocaineModule(this);
         fenceLeadModule = new FenceLeadModule(this, sultanateModule);
+        stackSizeModule = new StackSizeModule(this);
         itemsModule.registerRecipes();
         craftingQolModule.registerRecipes();
         siliconValleyModule.registerRecipes();
@@ -573,6 +576,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cocaineModule.startTasks();
         Bukkit.getPluginManager().registerEvents(fenceLeadModule, this);
         fenceLeadModule.startTasks();
+        Bukkit.getPluginManager().registerEvents(stackSizeModule, this);
+        stackSizeModule.normalizeAllOnlinePlayers();
         if (getCommand("cocaine") != null) {
             getCommand("cocaine").setExecutor(cocaineModule);
             getCommand("cocaine").setTabCompleter(cocaineModule);
@@ -1597,8 +1602,15 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 if (dedMorozModule != null) {
                     dedMorozModule.reloadSettings();
                 }
+                if (stackSizeModule != null) {
+                    stackSizeModule.reloadSettings();
+                    stackSizeModule.normalizeAllOnlinePlayers();
+                }
                 sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");
                 return true;
+            }
+            if (sub.equals("stacksize") || sub.equals("stack") || sub.equals("стак")) {
+                return stackSizeModule != null && stackSizeModule.handleAdminCommand(sender, args);
             }
             if (sub.equals("restart") || sub.equals("рестарт")) {
                 return serverTransferModule != null && serverTransferModule.handleRestartCommand(sender, args);
@@ -3610,7 +3622,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
             case "kolbidjon" -> {
                 if (!admin) yield List.of();
                 if (args.length == 1) {
-                    yield List.of("restart", "limbo", "structure", "locate", "mobai", "bloodmoon", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
+                    yield List.of("restart", "limbo", "structure", "locate", "mobai", "bloodmoon", "stacksize", "item", "items", "testkit", "reload", "spawn", "tent", "oasis", "ladder", "shawarma", "plov");
                 }
                 String sub = args[0].toLowerCase(java.util.Locale.ROOT);
                 if (args.length == 2) {
@@ -3625,6 +3637,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                         case "structure", "структура" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "clean");
                         case "locate", "найти" -> List.of("caravanserai", "chapel", "shrine", "oasis", "observatory", "forge", "all");
                         case "mobai", "ии" -> List.of("on", "off", "status");
+                        case "stacksize", "stack", "стак" -> List.of("67", "64", "99", "on", "off", "status");
                         case "bloodmoon", "луна" -> List.of("start", "stop", "status");
                         case "item", "предмет" -> {
                             List<String> ids = new ArrayList<>();

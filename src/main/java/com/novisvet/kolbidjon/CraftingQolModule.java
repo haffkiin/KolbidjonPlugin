@@ -188,7 +188,7 @@ public final class CraftingQolModule implements Listener {
         if (meta == null) {
             return;
         }
-        if (!meta.hasMaxStackSize() || meta.getMaxStackSize() != HONEY_BOTTLE_MAX_STACK) {
+        if (!meta.hasMaxStackSize() || meta.getMaxStackSize() < HONEY_BOTTLE_MAX_STACK) {
             meta.setMaxStackSize(HONEY_BOTTLE_MAX_STACK);
             item.setItemMeta(meta);
         }

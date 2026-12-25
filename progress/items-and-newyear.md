@@ -1,8 +1,8 @@
 # Прогресс: Кастомные предметы, Ресурспак v12, Новогодняя обнова и QoL-крафты
 
-Последнее обновление: **2026-12-23**  
-Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `DedMorozModule.java`, `CraftingQolModule.java`, `CocaineModule.java` + `KolbidjonResourcePack` (`v12`)  
-Тесты: `KolbidjonItemsCheck`, `NewYearCheck`, `DedMorozCheck`, `CraftingQolCheck`, `CocaineCheck`
+Последнее обновление: **2026-12-25**  
+Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `DedMorozModule.java`, `CraftingQolModule.java`, `StackSizeModule.java`, `CocaineModule.java` + `KolbidjonResourcePack` (`v13`)  
+Тесты: `KolbidjonItemsCheck`, `NewYearCheck`, `DedMorozCheck`, `CraftingQolCheck`, `StackSizeCheck`, `CocaineCheck`
 
 ---
 
@@ -25,7 +25,11 @@
   - Команда `/dedmoroz [status|spawn|dismiss|reload]` (алиасы: `/santa`, `/дедмороз`, `/мороз`, `/санта`), настройки `ded-moroz.*` в `config.yml`, автотест `DedMorozCheck` — **PASS**.
 - **Настраиваемые кулдауны и крафты (`KolbidjonItemsModule`, `CraftingQolModule`):**
   - 15 кулдаунов в `config.yml` (`cooldowns.items.*`, перезагрузка `/kolbidjon reload`).
-  - Крафты в Книге рецептов: Тюбетейка, Тёплый фонарь, 8 брёвен → 4 сундука, 2 бревна → 16 палок, Камнерез для всех 12 пород дерева (Woodcutter), стакание `HONEY_BOTTLE` до 64.
+  - Крафты в Книге рецептов: Тюбетейка, Тёплый фонарь, 8 брёвен → 4 сундука, 2 бревна → 16 палок, Камнерез для всех 12 пород дерева (Woodcutter), стакание `HONEY_BOTTLE` до 64 (при активном `StackSizeModule` — до 67).
+- **Увеличенный размер стака до 67 (`StackSizeModule`, 2026-12-25):**
+  - Все обычные 64-предметы (плюс бутылочки мёда) теперь стакаются до **67** через нативный Paper 26.2 Data Components API (`DataComponentTypes.MAX_STACK_SIZE`, `1..99`) — отображается и стакается нативно на ванильном клиенте без модов.
+  - Покрывает дроп блоков, спавн/слияние/подбор предметов, воронки, лут сундуков, верстак/автокрафтер/печки/наковальню/кузнечный стол/точило/камнерез/торговлю, открытие реальных контейнеров, вход игрока и креатив. Не трогает нестакаемые предметы (`max=1`), 16-стак предметы (`only-default-64: true`), кастомные артефакты с заниженным стаком и виртуальные GUI-меню плагинов.
+  - Команда `/kolbidjon stacksize <on|off|status|1..99>` (алиасы: `stack`, `стак`), настройки `stack-size.*` в `config.yml`, безопасный откат к 64 без потери предметов в стаках >64. Автотест `StackSizeCheck` — **PASS**.
 - **Кокаин и выращивание коки (`CocaineModule`, 2026-12-20):**
   - Полный цикл выращивания без новых текстур (работает без пересборки ресурспака):
     1. **Семена коки** (`MELON_SEEDS` + свечение): редкий дроп с травы, папоротников и кустов (`4%`, в джунглях/саванне/бесплодных землях `15%`).
