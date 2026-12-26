@@ -577,7 +577,13 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getPluginManager().registerEvents(fenceLeadModule, this);
         fenceLeadModule.startTasks();
         Bukkit.getPluginManager().registerEvents(stackSizeModule, this);
+        stackSizeModule.syncRecipes();
         stackSizeModule.normalizeAllOnlinePlayers();
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (stackSizeModule != null) {
+                stackSizeModule.syncRecipes();
+            }
+        });
         if (getCommand("cocaine") != null) {
             getCommand("cocaine").setExecutor(cocaineModule);
             getCommand("cocaine").setTabCompleter(cocaineModule);
@@ -1604,6 +1610,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
                 }
                 if (stackSizeModule != null) {
                     stackSizeModule.reloadSettings();
+                    stackSizeModule.syncRecipes();
                     stackSizeModule.normalizeAllOnlinePlayers();
                 }
                 sender.sendMessage("§a[Kolbidjon] §fКонфигурация (config.yml) перезагружена!");

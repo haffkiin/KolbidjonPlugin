@@ -2583,11 +2583,15 @@ public class VillagerWorkModule implements Listener {
     }
 
     private boolean hasSpaceFor(Inventory inv, ItemStack item) {
+        if (plugin instanceof KolbidjonPlugin kp && kp.getStackSizeModule() != null) {
+            kp.getStackSizeModule().applyInventoryMaxStack(inv);
+            kp.getStackSizeModule().normalizeItem(item);
+        }
         if (inv.firstEmpty() != -1) return true;
         int remaining = item.getAmount();
         for (ItemStack it : inv.getContents()) {
             if (it != null && it.isSimilar(item)) {
-                int space = it.getMaxStackSize() - it.getAmount();
+                int space = Math.min(inv.getMaxStackSize(), it.getMaxStackSize()) - it.getAmount();
                 if (space > 0) {
                     remaining -= space;
                     if (remaining <= 0) return true;

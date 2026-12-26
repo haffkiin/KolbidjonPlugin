@@ -1,6 +1,6 @@
 # Прогресс: Кастомные предметы, Ресурспак v12, Новогодняя обнова и QoL-крафты
 
-Последнее обновление: **2026-12-25**  
+Последнее обновление: **2026-12-26**  
 Модули: `KolbidjonItemsModule.java`, `NewYearModule.java`, `DedMorozModule.java`, `CraftingQolModule.java`, `StackSizeModule.java`, `CocaineModule.java` + `KolbidjonResourcePack` (`v13`)  
 Тесты: `KolbidjonItemsCheck`, `NewYearCheck`, `DedMorozCheck`, `CraftingQolCheck`, `StackSizeCheck`, `CocaineCheck`
 
@@ -26,9 +26,10 @@
 - **Настраиваемые кулдауны и крафты (`KolbidjonItemsModule`, `CraftingQolModule`):**
   - 15 кулдаунов в `config.yml` (`cooldowns.items.*`, перезагрузка `/kolbidjon reload`).
   - Крафты в Книге рецептов: Тюбетейка, Тёплый фонарь, 8 брёвен → 4 сундука, 2 бревна → 16 палок, Камнерез для всех 12 пород дерева (Woodcutter), стакание `HONEY_BOTTLE` до 64 (при активном `StackSizeModule` — до 67).
-- **Увеличенный размер стака до 67 (`StackSizeModule`, 2026-12-25):**
+- **Увеличенный размер стака до 67 (`StackSizeModule`, 2026-12-25, фикс 2026-12-26):**
   - Все обычные 64-предметы (плюс бутылочки мёда) теперь стакаются до **67** через нативный Paper 26.2 Data Components API (`DataComponentTypes.MAX_STACK_SIZE`, `1..99`) — отображается и стакается нативно на ванильном клиенте без модов.
-  - Покрывает дроп блоков, спавн/слияние/подбор предметов, воронки, лут сундуков, верстак/автокрафтер/печки/наковальню/кузнечный стол/точило/камнерез/торговлю, открытие реальных контейнеров, вход игрока и креатив. Не трогает нестакаемые предметы (`max=1`), 16-стак предметы (`only-default-64: true`), кастомные артефакты с заниженным стаком и виртуальные GUI-меню плагинов.
+  - **Синхронизация рецептов (`syncRecipes`) и контейнеров (2026-12-26):** все рецепты `FurnaceRecipe`/`BlastingRecipe`/`SmokingRecipe`/`CampfireRecipe`/`StonecuttingRecipe` синхронизируются на `67` (с откатом на `64` при выключении), чтобы печки нативно переплавляли все `67` штук подряд без зависания `canBurn`. Расширение `maxStackSize` применяется также в `FurnaceBurn`, `FurnaceStartSmelt`, `FurnaceSmelt`, `InventoryMoveItem`, `InventoryPickupItem`, `InventoryClick`/`Drag` и на обе половинки `DoubleChestInventory`; добавлена нормализация пустых бутылок при `PlayerItemConsumeEvent`, выкладка урожая/крафта жителями (`VillagerWorkModule`) и выдача изумрудов (`CityDiplomacyAndEventsModule`).
+  - Не трогает нестакаемые предметы (`max=1`), 16-стак предметы (`only-default-64: true`), кастомные артефакты с заниженным стаком и виртуальные GUI-меню плагинов.
   - Команда `/kolbidjon stacksize <on|off|status|1..99>` (алиасы: `stack`, `стак`), настройки `stack-size.*` в `config.yml`, безопасный откат к 64 без потери предметов в стаках >64. Автотест `StackSizeCheck` — **PASS**.
 - **Кокаин и выращивание коки (`CocaineModule`, 2026-12-20):**
   - Полный цикл выращивания без новых текстур (работает без пересборки ресурспака):

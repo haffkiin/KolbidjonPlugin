@@ -117,6 +117,52 @@ public final class StackSizeCheck {
             throw new AssertionError("Non-number must be rejected");
         }
 
+        // 9. Управление maxStackSize у контейнеров (печки, сундуки, воронки, двойные сундуки)
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(64, 67, true, false) != 67) {
+            throw new AssertionError("Standard 64-limit container must expand to 67 when enabled");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(67, 67, true, false) != 67) {
+            throw new AssertionError("Already 67-limit container must stay 67");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(67, 70, true, false) != 70) {
+            throw new AssertionError("Container limit must follow increased target size 70");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(1, 67, true, false) != 1) {
+            throw new AssertionError("Special 1-stack containers must NOT be expanded to 67");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(67, 67, false, false) != 64) {
+            throw new AssertionError("Disabled module must reset container limit back to 64 when no >64 stacks exist");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(67, 67, false, true) != 67) {
+            throw new AssertionError("Disabled module must keep container limit while >64 stacks still exist inside");
+        }
+        if (StackSizeModule.computeEffectiveInventoryMaxStack(67, 64, true, false) != 64) {
+            throw new AssertionError("Target 64 must reset container limit back to 64 when safe");
+        }
+
+        // 10. Определение печек и необходимости обновления рецептов переплавки/камнереза
+        if (!StackSizeModule.isFurnaceTypeName("FURNACE")
+                || !StackSizeModule.isFurnaceTypeName("BLAST_FURNACE")
+                || !StackSizeModule.isFurnaceTypeName("SMOKER")) {
+            throw new AssertionError("All 3 furnace types must be recognized");
+        }
+        if (StackSizeModule.isFurnaceTypeName("CHEST") || StackSizeModule.isFurnaceTypeName(null)) {
+            throw new AssertionError("Chest and null must NOT be recognized as furnace");
+        }
+        // Рецепт железного слитка (64 -> 67) обязан обновляться, иначе AbstractFurnaceBlockEntity.canBurn зависает
+        if (!StackSizeModule.shouldSyncRecipeResult(64, 64, false, 67, true, true)) {
+            throw new AssertionError("Vanilla 64-stack furnace recipe result must be synced to 67");
+        }
+        if (StackSizeModule.shouldSyncRecipeResult(64, 67, false, 67, true, true)) {
+            throw new AssertionError("Already-67 recipe result must not be re-registered unnecessarily");
+        }
+        if (!StackSizeModule.shouldSyncRecipeResult(64, 67, false, 67, true, false)) {
+            throw new AssertionError("Previously-67 recipe result must be reset back to 64 when module disabled");
+        }
+        if (StackSizeModule.shouldSyncRecipeResult(1, 1, false, 67, true, true)) {
+            throw new AssertionError("1-stack recipe result (tools/armor) must never be synced");
+        }
+
         System.out.println("StackSizeCheck PASS");
     }
 }

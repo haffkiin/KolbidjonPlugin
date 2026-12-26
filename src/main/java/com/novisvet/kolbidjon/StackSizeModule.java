@@ -3,7 +3,10 @@ package com.novisvet.kolbidjon;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.DoubleChest;
+import org.bukkit.block.Furnace;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
@@ -17,7 +20,10 @@ import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.inventory.FurnaceBurnEvent;
+import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.FurnaceSmeltEvent;
+import org.bukkit.event.inventory.FurnaceStartSmeltEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCreativeEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -29,16 +35,29 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.LootGenerateEvent;
+import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.DoubleChestInventory;
+import org.bukkit.inventory.FurnaceInventory;
+import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.SmokingRecipe;
+import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -144,6 +163,49 @@ public final class StackSizeModule implements Listener {
         return amount <= VANILLA_DEFAULT_STACK;
     }
 
+    public static int computeEffectiveInventoryMaxStack(
+            int currentMax,
+            int targetSize,
+            boolean enabled,
+            boolean hasOversizedStack
+    ) {
+        if (currentMax < VANILLA_DEFAULT_STACK) {
+            return currentMax;
+        }
+        if (enabled && targetSize > VANILLA_DEFAULT_STACK) {
+            if (hasOversizedStack && currentMax > targetSize) {
+                return currentMax;
+            }
+            return targetSize;
+        }
+        return hasOversizedStack ? currentMax : VANILLA_DEFAULT_STACK;
+    }
+
+    public static boolean isFurnaceType(InventoryType type) {
+        return type != null && isFurnaceTypeName(type.name());
+    }
+
+    public static boolean isFurnaceTypeName(String typeName) {
+        if (typeName == null) {
+            return false;
+        }
+        return "FURNACE".equals(typeName)
+                || "BLAST_FURNACE".equals(typeName)
+                || "SMOKER".equals(typeName);
+    }
+
+    public static boolean shouldSyncRecipeResult(
+            int vanillaDefaultMaxStack,
+            Integer currentComponentValue,
+            boolean isHoneyBottle,
+            int targetSize,
+            boolean onlyDefault64,
+            boolean enabled
+    ) {
+        return shouldApplyStackSize(vanillaDefaultMaxStack, currentComponentValue, isHoneyBottle, targetSize, onlyDefault64, enabled)
+                || shouldResetStackSize(vanillaDefaultMaxStack, currentComponentValue, 1, enabled, targetSize);
+    }
+
     public void reloadSettings() {
         this.enabled = plugin.getConfig().getBoolean("stack-size.enabled", true);
         this.targetStackSize = clampStackSize(
@@ -168,6 +230,7 @@ public final class StackSizeModule implements Listener {
         this.enabled = enabled;
         plugin.getConfig().set("stack-size.enabled", enabled);
         plugin.saveConfig();
+        syncRecipes();
         normalizeAllOnlinePlayers();
     }
 
@@ -178,7 +241,116 @@ public final class StackSizeModule implements Listener {
         plugin.getConfig().set("stack-size.max-stack-size", clamped);
         plugin.getConfig().set("stack-size.enabled", this.enabled);
         plugin.saveConfig();
+        syncRecipes();
         normalizeAllOnlinePlayers();
+    }
+
+    /**
+     * Синхронизирует результаты рецептов переплавки (печь, плавильня, коптильня, костёр)
+     * и камнереза с текущим целевым размером стака.
+     *
+     * Критично для Paper 26.2: AbstractFurnaceBlockEntity.canBurn() проверяет
+     * ItemStack.isSameItemSameComponents(outputSlot, recipeResult) и
+     * outputSlot.getCount() < recipeResult.getMaxStackSize(). Без синхронизации рецептов
+     * печка останавливается намертво после 1-го слитка или на 64.
+     */
+    public int syncRecipes() {
+        List<Recipe> toReplace = new ArrayList<>();
+        Iterator<Recipe> it = Bukkit.recipeIterator();
+        while (it.hasNext()) {
+            Recipe recipe = it.next();
+            if (recipe instanceof CookingRecipe<?> cooking) {
+                ItemStack res = cooking.getResult();
+                if (needsRecipeSync(res) && cooking.getInputChoice() != null) {
+                    toReplace.add(cooking);
+                }
+            } else if (recipe instanceof StonecuttingRecipe stone) {
+                ItemStack res = stone.getResult();
+                if (needsRecipeSync(res) && stone.getInputChoice() != null) {
+                    toReplace.add(stone);
+                }
+            }
+        }
+        if (toReplace.isEmpty()) {
+            return 0;
+        }
+        int updated = 0;
+        for (Recipe recipe : toReplace) {
+            try {
+                if (recipe instanceof CookingRecipe<?> cooking) {
+                    NamespacedKey key = cooking.getKey();
+                    ItemStack result = cooking.getResult().clone();
+                    if (!normalizeItem(result)) {
+                        continue;
+                    }
+                    RecipeChoice choice = cooking.getInputChoice();
+                    CookingRecipe<?> replacement = cloneCookingRecipe(cooking, key, result, choice);
+                    if (replacement == null) {
+                        continue;
+                    }
+                    replacement.setGroup(cooking.getGroup());
+                    replacement.setCategory(cooking.getCategory());
+                    Bukkit.removeRecipe(key, false);
+                    if (Bukkit.addRecipe(replacement, false)) {
+                        updated++;
+                    }
+                } else if (recipe instanceof StonecuttingRecipe stone) {
+                    NamespacedKey key = stone.getKey();
+                    ItemStack result = stone.getResult().clone();
+                    if (!normalizeItem(result)) {
+                        continue;
+                    }
+                    StonecuttingRecipe replacement = new StonecuttingRecipe(key, result, stone.getInputChoice());
+                    replacement.setGroup(stone.getGroup());
+                    Bukkit.removeRecipe(key, false);
+                    if (Bukkit.addRecipe(replacement, false)) {
+                        updated++;
+                    }
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("[StackSize] Failed to sync recipe: " + ex.getMessage());
+            }
+        }
+        if (updated > 0) {
+            Bukkit.updateRecipes();
+            plugin.getLogger().info("[StackSize] Synced " + updated + " cooking/stonecutting recipes to max stack "
+                    + (enabled ? targetStackSize : VANILLA_DEFAULT_STACK));
+        }
+        return updated;
+    }
+
+    private boolean needsRecipeSync(ItemStack result) {
+        if (result == null || result.getType().isAir() || result.getAmount() <= 0) {
+            return false;
+        }
+        Material type = result.getType();
+        int vanillaDefault = type.getMaxStackSize();
+        boolean isHoney = type == Material.HONEY_BOTTLE;
+        Integer current = result.getData(DataComponentTypes.MAX_STACK_SIZE);
+        return shouldSyncRecipeResult(vanillaDefault, current, isHoney, targetStackSize, onlyDefault64, enabled);
+    }
+
+    private static CookingRecipe<?> cloneCookingRecipe(
+            CookingRecipe<?> original,
+            NamespacedKey key,
+            ItemStack result,
+            RecipeChoice choice
+    ) {
+        float exp = original.getExperience();
+        int time = original.getCookingTime();
+        if (original instanceof FurnaceRecipe) {
+            return new FurnaceRecipe(key, result, choice, exp, time);
+        }
+        if (original instanceof BlastingRecipe) {
+            return new BlastingRecipe(key, result, choice, exp, time);
+        }
+        if (original instanceof SmokingRecipe) {
+            return new SmokingRecipe(key, result, choice, exp, time);
+        }
+        if (original instanceof CampfireRecipe) {
+            return new CampfireRecipe(key, result, choice, exp, time);
+        }
+        return null;
     }
 
     public void normalizeAllOnlinePlayers() {
@@ -249,15 +421,38 @@ public final class StackSizeModule implements Listener {
         return false;
     }
 
+    public void applyInventoryMaxStack(Inventory inv) {
+        if (inv == null) {
+            return;
+        }
+        if (inv instanceof DoubleChestInventory dci) {
+            applyInventoryMaxStack(dci.getLeftSide());
+            applyInventoryMaxStack(dci.getRightSide());
+        }
+        boolean hasOversized = hasOversizedStack(inv);
+        int currentMax = inv.getMaxStackSize();
+        int desired = computeEffectiveInventoryMaxStack(currentMax, targetStackSize, enabled, hasOversized);
+        if (desired != currentMax) {
+            inv.setMaxStackSize(desired);
+        }
+    }
+
+    private static boolean hasOversizedStack(Inventory inv) {
+        int size = inv.getSize();
+        for (int i = 0; i < size; i++) {
+            ItemStack item = inv.getItem(i);
+            if (item != null && !item.getType().isAir() && item.getAmount() > VANILLA_DEFAULT_STACK) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void normalizeInventory(Inventory inv) {
         if (inv == null) {
             return;
         }
-        if (enabled && targetStackSize > VANILLA_DEFAULT_STACK
-                && inv.getMaxStackSize() >= VANILLA_DEFAULT_STACK
-                && inv.getMaxStackSize() < targetStackSize) {
-            inv.setMaxStackSize(targetStackSize);
-        }
+        applyInventoryMaxStack(inv);
         int size = inv.getSize();
         for (int i = 0; i < size; i++) {
             ItemStack item = inv.getItem(i);
@@ -290,7 +485,8 @@ public final class StackSizeModule implements Listener {
 
     private static boolean isOutputWorkstation(InventoryType type) {
         return switch (type) {
-            case MERCHANT, STONECUTTER, LOOM, CARTOGRAPHY, WORKBENCH, CRAFTING, SMITHING, ANVIL, GRINDSTONE -> true;
+            case MERCHANT, STONECUTTER, LOOM, CARTOGRAPHY, WORKBENCH, CRAFTING, SMITHING, ANVIL, GRINDSTONE,
+                    FURNACE, BLAST_FURNACE, SMOKER, BREWING -> true;
             default -> false;
         };
     }
@@ -346,6 +542,7 @@ public final class StackSizeModule implements Listener {
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onInventoryPickup(InventoryPickupItemEvent event) {
+        applyInventoryMaxStack(event.getInventory());
         Item entity = event.getItem();
         ItemStack stack = entity.getItemStack();
         if (normalizeItem(stack)) {
@@ -355,6 +552,20 @@ public final class StackSizeModule implements Listener {
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onInventoryMove(InventoryMoveItemEvent event) {
+        Inventory source = event.getSource();
+        Inventory dest = event.getDestination();
+        if (isRealContainer(source)) {
+            applyInventoryMaxStack(source);
+        }
+        if (isRealContainer(dest)) {
+            applyInventoryMaxStack(dest);
+            if (dest instanceof FurnaceInventory fi) {
+                ItemStack existingOut = fi.getResult();
+                if (normalizeItem(existingOut)) {
+                    fi.setResult(existingOut);
+                }
+            }
+        }
         ItemStack stack = event.getItem();
         if (normalizeItem(stack)) {
             event.setItem(stack);
@@ -389,11 +600,46 @@ public final class StackSizeModule implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFurnaceBurn(FurnaceBurnEvent event) {
+        BlockState state = event.getBlock().getState();
+        if (state instanceof Furnace furnace) {
+            normalizeInventory(furnace.getInventory());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onFurnaceStartSmelt(FurnaceStartSmeltEvent event) {
+        BlockState state = event.getBlock().getState();
+        if (state instanceof Furnace furnace) {
+            normalizeInventory(furnace.getInventory());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFurnaceSmelt(FurnaceSmeltEvent event) {
+        BlockState state = event.getBlock().getState();
+        if (state instanceof Furnace furnace) {
+            FurnaceInventory fi = furnace.getInventory();
+            applyInventoryMaxStack(fi);
+            ItemStack existingOut = fi.getResult();
+            if (normalizeItem(existingOut)) {
+                fi.setResult(existingOut);
+            }
+        }
         ItemStack result = event.getResult();
         if (normalizeItem(result)) {
             event.setResult(result);
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onFurnaceExtract(FurnaceExtractEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                normalizeInventory(player.getInventory());
+            }
+        }, 1L);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -442,9 +688,16 @@ public final class StackSizeModule implements Listener {
         normalizeItem(event.getCursor());
         Inventory clicked = event.getClickedInventory();
         if (isRealContainer(clicked)) {
-            normalizeItem(event.getCurrentItem());
+            applyInventoryMaxStack(clicked);
+            ItemStack current = event.getCurrentItem();
+            if (normalizeItem(current)) {
+                event.setCurrentItem(current);
+            }
         }
         Inventory top = event.getView().getTopInventory();
+        if (isRealContainer(top)) {
+            applyInventoryMaxStack(top);
+        }
         if (top != null && isOutputWorkstation(top.getType()) && event.getWhoClicked() instanceof Player player) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (player.isOnline()) {
@@ -456,8 +709,25 @@ public final class StackSizeModule implements Listener {
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onInventoryDrag(InventoryDragEvent event) {
+        Inventory top = event.getView().getTopInventory();
+        if (isRealContainer(top)) {
+            applyInventoryMaxStack(top);
+        }
         normalizeItem(event.getOldCursor());
         normalizeItem(event.getCursor());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onItemConsume(PlayerItemConsumeEvent event) {
+        if (!enabled) {
+            return;
+        }
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                normalizeInventory(player.getInventory());
+            }
+        }, 1L);
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)

@@ -1232,10 +1232,19 @@ public class CityDiplomacyAndEventsModule implements Listener {
     }
 
     private void giveEmeralds(Player player, int amount) {
+        int maxStack = 64;
+        StackSizeModule ssm = plugin.getStackSizeModule();
+        if (ssm != null && ssm.isEnabled() && ssm.getTargetStackSize() > 64) {
+            maxStack = ssm.getTargetStackSize();
+        }
         int remaining = amount;
         while (remaining > 0) {
-            int stackSize = Math.min(64, remaining);
-            Map<Integer, ItemStack> overflow = player.getInventory().addItem(new ItemStack(Material.EMERALD, stackSize));
+            int stackSize = Math.min(maxStack, remaining);
+            ItemStack emeralds = new ItemStack(Material.EMERALD, stackSize);
+            if (ssm != null) {
+                ssm.normalizeItem(emeralds);
+            }
+            Map<Integer, ItemStack> overflow = player.getInventory().addItem(emeralds);
             for (ItemStack extra : overflow.values()) {
                 player.getWorld().dropItemNaturally(player.getLocation(), extra);
             }
