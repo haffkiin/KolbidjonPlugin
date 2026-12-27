@@ -14,6 +14,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
@@ -35,6 +36,7 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -44,6 +46,7 @@ import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.DoubleChestInventory;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
@@ -114,6 +117,24 @@ public final class StackSizeModule implements Listener {
         }
     }
 
+    public static boolean isExcludedMaterial(Material material) {
+        return material != null && isExcludedMaterialName(material.name());
+    }
+
+    /**
+     * Материалы, которые в ванильном Minecraft сравниваются через
+     * ItemStack.isSameItemSameComponents() с эталонным предметом в BlockEntity.
+     * В частности, VaultBlockEntity.Server.isValidToInsert() сверяет ключ игрока с config.keyItem()
+     * (чистый ванильный TRIAL_KEY / OMINOUS_TRIAL_KEY без патча max_stack_size=67).
+     */
+    public static boolean isExcludedMaterialName(String materialName) {
+        if (materialName == null) {
+            return false;
+        }
+        return "TRIAL_KEY".equals(materialName)
+                || "OMINOUS_TRIAL_KEY".equals(materialName);
+    }
+
     public static boolean shouldApplyStackSize(
             int vanillaDefaultMaxStack,
             Integer currentComponentValue,
@@ -122,7 +143,27 @@ public final class StackSizeModule implements Listener {
             boolean onlyDefault64,
             boolean enabled
     ) {
-        if (!enabled || targetSize == VANILLA_DEFAULT_STACK) {
+        return shouldApplyStackSize(
+                vanillaDefaultMaxStack,
+                currentComponentValue,
+                isHoneyBottle,
+                false,
+                targetSize,
+                onlyDefault64,
+                enabled
+        );
+    }
+
+    public static boolean shouldApplyStackSize(
+            int vanillaDefaultMaxStack,
+            Integer currentComponentValue,
+            boolean isHoneyBottle,
+            boolean excludedMaterial,
+            int targetSize,
+            boolean onlyDefault64,
+            boolean enabled
+    ) {
+        if (excludedMaterial || !enabled || targetSize == VANILLA_DEFAULT_STACK) {
             return false;
         }
         if (vanillaDefaultMaxStack <= 1) {
@@ -151,7 +192,18 @@ public final class StackSizeModule implements Listener {
             boolean enabled,
             int targetSize
     ) {
-        if (enabled && targetSize != VANILLA_DEFAULT_STACK) {
+        return shouldResetStackSize(vanillaDefaultMaxStack, currentComponentValue, amount, false, enabled, targetSize);
+    }
+
+    public static boolean shouldResetStackSize(
+            int vanillaDefaultMaxStack,
+            Integer currentComponentValue,
+            int amount,
+            boolean excludedMaterial,
+            boolean enabled,
+            int targetSize
+    ) {
+        if (!excludedMaterial && enabled && targetSize != VANILLA_DEFAULT_STACK) {
             return false;
         }
         if (vanillaDefaultMaxStack != VANILLA_DEFAULT_STACK) {
@@ -408,13 +460,14 @@ public final class StackSizeModule implements Listener {
         Material type = item.getType();
         int vanillaDefault = type.getMaxStackSize();
         boolean isHoney = type == Material.HONEY_BOTTLE;
+        boolean excluded = isExcludedMaterial(type);
         Integer current = item.getData(DataComponentTypes.MAX_STACK_SIZE);
 
-        if (shouldApplyStackSize(vanillaDefault, current, isHoney, targetStackSize, onlyDefault64, enabled)) {
+        if (shouldApplyStackSize(vanillaDefault, current, isHoney, excluded, targetStackSize, onlyDefault64, enabled)) {
             item.setData(DataComponentTypes.MAX_STACK_SIZE, targetStackSize);
             return true;
         }
-        if (shouldResetStackSize(vanillaDefault, current, item.getAmount(), enabled, targetStackSize)) {
+        if (shouldResetStackSize(vanillaDefault, current, item.getAmount(), excluded, enabled, targetStackSize)) {
             item.resetData(DataComponentTypes.MAX_STACK_SIZE);
             return true;
         }
@@ -745,6 +798,28 @@ public final class StackSizeModule implements Listener {
         ItemStack item = inv.getItem(event.getNewSlot());
         if (normalizeItem(item)) {
             inv.setItem(event.getNewSlot(), item);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onPlayerInteractVault(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        if (event.getClickedBlock() == null || event.getClickedBlock().getType() != Material.VAULT) {
+            return;
+        }
+        ItemStack handItem = event.getItem();
+        if (handItem == null || !isExcludedMaterial(handItem.getType())) {
+            return;
+        }
+        if (normalizeItem(handItem)) {
+            EquipmentSlot hand = event.getHand();
+            if (hand == EquipmentSlot.HAND) {
+                event.getPlayer().getInventory().setItemInMainHand(handItem);
+            } else if (hand == EquipmentSlot.OFF_HAND) {
+                event.getPlayer().getInventory().setItemInOffHand(handItem);
+            }
         }
     }
 }

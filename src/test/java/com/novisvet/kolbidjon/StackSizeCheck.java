@@ -163,6 +163,41 @@ public final class StackSizeCheck {
             throw new AssertionError("1-stack recipe result (tools/armor) must never be synced");
         }
 
+        // 11. Исключение ключей испытаний (TRIAL_KEY, OMINOUS_TRIAL_KEY):
+        // VaultBlockEntity проверяет ItemStack.isSameItemSameComponents(stack, config.keyItem()),
+        // поэтому патч max_stack_size=67 ломает открытие Vault в Дворцах испытаний!
+        if (!StackSizeModule.isExcludedMaterialName("TRIAL_KEY")
+                || !StackSizeModule.isExcludedMaterialName("OMINOUS_TRIAL_KEY")) {
+            throw new AssertionError("TRIAL_KEY and OMINOUS_TRIAL_KEY must be excluded from stack resize");
+        }
+        if (StackSizeModule.isExcludedMaterialName("DIAMOND")
+                || StackSizeModule.isExcludedMaterialName("HONEY_BOTTLE")
+                || StackSizeModule.isExcludedMaterialName(null)) {
+            throw new AssertionError("Regular materials and null must NOT be excluded");
+        }
+        if (StackSizeModule.shouldApplyStackSize(64, 64, false, true, 67, true, true)) {
+            throw new AssertionError("Excluded material (Trial Key) must NEVER receive max_stack_size=67");
+        }
+        if (StackSizeModule.shouldApplyStackSize(64, null, false, true, 67, true, true)) {
+            throw new AssertionError("Excluded material with null component must NEVER receive max_stack_size=67");
+        }
+        // Автоматический ремонт уже «испорченных» ключей с max_stack_size=67 даже при ВКЛЮЧЁННОМ модуле
+        if (!StackSizeModule.shouldResetStackSize(64, 67, 1, true, true, 67)) {
+            throw new AssertionError("Already-modified Trial Key (max=67, amount=1) must auto-reset to vanilla 64 even when module is enabled");
+        }
+        if (!StackSizeModule.shouldResetStackSize(64, 67, 64, true, true, 67)) {
+            throw new AssertionError("Already-modified Trial Key (max=67, amount=64) must auto-reset to vanilla 64");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, 67, 65, true, true, 67)) {
+            throw new AssertionError("Must NOT reset Trial Key while stack holds >64 items (prevent item loss)");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, 64, 1, true, true, 67)) {
+            throw new AssertionError("Vanilla Trial Key (max=64) does not need reset");
+        }
+        if (StackSizeModule.shouldResetStackSize(64, null, 1, true, true, 67)) {
+            throw new AssertionError("Vanilla Trial Key (null component) does not need reset");
+        }
+
         System.out.println("StackSizeCheck PASS");
     }
 }
