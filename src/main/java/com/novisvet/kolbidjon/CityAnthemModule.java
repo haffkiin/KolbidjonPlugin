@@ -1,5 +1,6 @@
 package com.novisvet.kolbidjon;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.FireworkEffect;
@@ -26,9 +27,12 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -223,6 +227,10 @@ public class CityAnthemModule implements Listener {
         return mins + ":" + (secs < 10 ? "0" : "") + secs;
     }
 
+    public static boolean shouldEjectJukeboxOnInteract(boolean sneaking, boolean handIsBlock) {
+        return !(sneaking && handIsBlock);
+    }
+
     // ==================== Runtime State ====================
 
     private static final class AnthemGuiHolder implements InventoryHolder {
@@ -251,14 +259,16 @@ public class CityAnthemModule implements Listener {
         final String cityId;
         final AnthemTrack track;
         final BossBar bossBar;
+        final boolean victory;
         final Set<UUID> listeners = new HashSet<>();
         final long startedAtMs;
         int elapsedSeconds = 0;
 
-        ActiveCityAnthem(String cityId, AnthemTrack track, BossBar bossBar) {
+        ActiveCityAnthem(String cityId, AnthemTrack track, BossBar bossBar, boolean victory) {
             this.cityId = cityId;
             this.track = track;
             this.bossBar = bossBar;
+            this.victory = victory;
             this.startedAtMs = System.currentTimeMillis();
         }
     }
@@ -406,13 +416,7 @@ public class CityAnthemModule implements Listener {
                 }
                 applyAnthemSelection(player, cityId, track);
             }
-            case "play", "включить", "старт" -> {
-                if (!isNearCity(cityId, player.getLocation()) && !sultanate.isCityMember(cityId, player.getUniqueId())) {
-                    player.sendMessage("§c[Гимн] §fПодойдите к своему городу, чтобы включить гимн.");
-                    return;
-                }
-                triggerCityAnthem(player, cityId);
-            }
+            case "play", "включить", "старт" -> triggerCityAnthem(player, cityId);
             case "stop", "стоп", "выключить" -> {
                 if (!sultanate.isCityManager(cityId, player.getUniqueId()) && !player.isOp()) {
                     player.sendMessage("§c[Гимн] §fОстанавливать гимн может только правитель или заместитель.");
@@ -643,8 +647,8 @@ public class CityAnthemModule implements Listener {
     }
 
     private ItemStack createImprintedDisc(ItemStack baseDisc, AnthemTrack track, String cityId) {
-        ItemStack copy = baseDisc.clone();
-        copy.setAmount(1);
+        // Создаём чистый ItemStack без чужих PDC-тегов (например, CustomDiscs), чтобы не было конфликтов!
+        ItemStack copy = new ItemStack(baseDisc.getType(), 1);
         ItemMeta meta = copy.getItemMeta();
         if (meta != null) {
             String cityName = sultanate.getCityDisplayName(cityId);
@@ -665,6 +669,9 @@ public class CityAnthemModule implements Listener {
             pdc.set(discCityIdKey, PersistentDataType.STRING, cityId);
             copy.setItemMeta(meta);
         }
+        // КРИТИЧНО для Paper 26.2: убираем ванильный компонент JUKEBOX_PLAYABLE,
+        // чтобы проигрыватель никогда не запускал ванильную мелодию параллельно с гимном!
+        copy.unsetData(DataComponentTypes.JUKEBOX_PLAYABLE);
         return copy;
     }
 
@@ -724,6 +731,9 @@ public class CityAnthemModule implements Listener {
             return;
         }
         playCityAnthem(cityId, false);
+        if (initiator != null && !isNearCity(cityId, initiator.getLocation())) {
+            initiator.sendMessage("§a♪ [Гимн] §fГимн «§e" + track.title() + "§f» торжественно запущен в вашем городе!");
+        }
     }
 
     public void playVictoryAnthem(String cityId) {
@@ -759,7 +769,7 @@ public class CityAnthemModule implements Listener {
         );
         bar.setProgress(1.0);
 
-        ActiveCityAnthem active = new ActiveCityAnthem(cityId, track, bar);
+        ActiveCityAnthem active = new ActiveCityAnthem(cityId, track, bar, victory);
         boolean grantBuff = victory || !isBuffOnCooldown(lastBuffTimeMs.getOrDefault(cityId, 0L), now);
         if (grantBuff) {
             lastBuffTimeMs.put(cityId, now);
@@ -768,7 +778,10 @@ public class CityAnthemModule implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (!isNearCity(cityId, p.getLocation())) continue;
             stopPreview(p.getUniqueId());
-            p.playSound(p.getLocation(), track.soundKey(), SoundCategory.RECORDS, 0.92f, 1.0f);
+            // Глушим любые играющие пластинки/превью перед стартом гимна, чтобы не было наложения!
+            p.stopSound(SoundCategory.RECORDS);
+            // Entity-attached playSound(p, ...): звук плавно следует за игроком по всему городу (не затухает через 16 блоков!)
+            p.playSound(p, track.soundKey(), SoundCategory.RECORDS, 0.92f, 1.0f);
             bar.addPlayer(p);
             active.listeners.add(p.getUniqueId());
             if (grantBuff) {
@@ -779,9 +792,10 @@ public class CityAnthemModule implements Listener {
                     + (grantBuff ? " §b(+Скорость и Спешка!)" : ""));
         }
 
-        // Cheer nearby city villagers
+        // Cheer nearby city villagers (without synchronously loading unloaded chunks!)
         Location center = sultanate.getCityCenter(cityId);
-        if (center != null && center.getWorld() != null && center.getChunk().isLoaded()) {
+        if (center != null && center.getWorld() != null
+                && center.getWorld().isChunkLoaded(center.getBlockX() >> 4, center.getBlockZ() >> 4)) {
             for (Entity ent : center.getWorld().getNearbyEntities(center, 48, 24, 48)) {
                 if (ent instanceof Villager v) {
                     v.getWorld().spawnParticle(Particle.NOTE, v.getLocation().add(0, 2.2, 0), 3, 0.3, 0.2, 0.3, 1.0);
@@ -808,7 +822,8 @@ public class CityAnthemModule implements Listener {
 
     private void playPreview(Player player, AnthemTrack track) {
         stopPreview(player.getUniqueId());
-        player.playSound(player.getLocation(), track.soundKey(), SoundCategory.RECORDS, 0.85f, 1.0f);
+        player.stopSound(SoundCategory.RECORDS);
+        player.playSound(player, track.soundKey(), SoundCategory.RECORDS, 0.85f, 1.0f);
         activePreviews.put(player.getUniqueId(), track.soundKey());
         player.sendMessage("§b♪ [Превью " + PREVIEW_SECONDS + "с] §fИграет §e" + track.title() + " §7(громкость: настройки → Проигрыватели)");
         BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> stopPreview(player.getUniqueId()), PREVIEW_SECONDS * 20L);
@@ -831,14 +846,15 @@ public class CityAnthemModule implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Block block = event.getClickedBlock();
         if (block == null) return;
         Player player = event.getPlayer();
+        EquipmentSlot handSlot = event.getHand();
+        if (handSlot != EquipmentSlot.HAND && handSlot != EquipmentSlot.OFF_HAND) return;
 
-        // 1. Bound city anthem button
-        if (isAnthemButtonMaterial(block.getType())) {
+        // 1. Bound city anthem button (only main hand to avoid double trigger)
+        if (handSlot == EquipmentSlot.HAND && isAnthemButtonMaterial(block.getType())) {
             String cityId = findCityByButton(block);
             if (cityId != null) {
                 if (isCityAnthemPlaying(cityId)) {
@@ -855,34 +871,46 @@ public class CityAnthemModule implements Listener {
             }
         }
 
-        // 2. Jukebox with imprinted City Anthem disc
+        // 2. Jukebox with imprinted City Anthem disc (supports both HAND and OFF_HAND)
         if (block.getType() == Material.JUKEBOX && block.getState() instanceof Jukebox jukebox) {
             String bk = encodeBlockKey(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
+            ItemStack handItem = handSlot == EquipmentSlot.HAND
+                    ? player.getInventory().getItemInMainHand()
+                    : player.getInventory().getItemInOffHand();
             ItemStack existing = jukebox.getRecord();
             if (existing.getType() != Material.AIR) {
-                // Ejecting our anthem disc -> stop sound immediately
-                if (activeJukeboxes.containsKey(bk)) {
+                // Ejecting our anthem disc -> stop sound only if player is not sneak-placing a block
+                if (handSlot == EquipmentSlot.HAND
+                        && activeJukeboxes.containsKey(bk)
+                        && shouldEjectJukeboxOnInteract(player.isSneaking(), handItem.getType().isBlock())) {
                     stopJukeboxAnthem(bk);
                 }
                 return;
             }
 
-            ItemStack hand = player.getInventory().getItemInMainHand();
-            AnthemTrack track = getDiscAnthem(hand);
+            AnthemTrack track = getDiscAnthem(handItem);
             if (track == null) return; // Vanilla or CustomDiscs disc — do not interfere!
 
             event.setCancelled(true);
-            ItemStack single = hand.clone();
+            ItemStack single = handItem.clone();
             single.setAmount(1);
+            // Страховка для уже прошитых ранее пластинок: снимаем ванильный JUKEBOX_PLAYABLE!
+            single.unsetData(DataComponentTypes.JUKEBOX_PLAYABLE);
             jukebox.setRecord(single);
-            jukebox.stopPlaying();
             jukebox.update(true, false);
+            if (block.getState(false) instanceof Jukebox liveJb) {
+                liveJb.stopPlaying();
+            }
 
             if (player.getGameMode() != GameMode.CREATIVE) {
-                if (hand.getAmount() <= 1) {
-                    player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                if (handItem.getAmount() <= 1) {
+                    if (handSlot == EquipmentSlot.HAND) {
+                        player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                    } else {
+                        player.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
+                    }
                 } else {
-                    hand.setAmount(hand.getAmount() - 1);
+                    handItem.setAmount(handItem.getAmount() - 1);
                 }
             }
 
@@ -891,6 +919,38 @@ public class CityAnthemModule implements Listener {
                     : null;
             String cityLabel = cityId != null ? sultanate.getCityDisplayName(cityId) : "";
             startJukeboxAnthem(block, track, cityLabel);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        handleExplodedBlocks(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        handleExplodedBlocks(event.blockList());
+    }
+
+    private void handleExplodedBlocks(List<Block> blocks) {
+        for (Block block : blocks) {
+            if (isAnthemButtonMaterial(block.getType())) {
+                String cityId = findCityByButton(block);
+                if (cityId != null) setCityAnthemButton(cityId, null);
+            } else if (block.getType() == Material.JUKEBOX) {
+                stopJukeboxAnthem(encodeBlockKey(block.getWorld().getName(), block.getX(), block.getY(), block.getZ()));
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onInventoryMoveItem(InventoryMoveItemEvent event) {
+        if (event.getSource().getHolder() instanceof Jukebox jukebox) {
+            Block b = jukebox.getBlock();
+            String bk = encodeBlockKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
+            if (activeJukeboxes.containsKey(bk)) {
+                stopJukeboxAnthem(bk);
+            }
         }
     }
 
@@ -928,17 +988,30 @@ public class CityAnthemModule implements Listener {
 
         Location loc = block.getLocation().add(0.5, 0.5, 0.5);
         ActiveJukeboxAnthem active = new ActiveJukeboxAnthem(bk, loc, track, cityLabel);
+        activeJukeboxes.put(bk, active);
         double r2 = JUKEBOX_HEAR_RADIUS * JUKEBOX_HEAR_RADIUS;
+        // Глушим возможный ванильный трек Jukebox и запускаем гимн через 1 тик, чтобы 100% не было наложения!
         for (Player p : block.getWorld().getPlayers()) {
             if (p.getLocation().distanceSquared(loc) <= r2) {
                 stopPreview(p.getUniqueId());
-                p.playSound(loc, track.soundKey(), SoundCategory.RECORDS, 3.0f, 1.0f);
+                p.stopSound(SoundCategory.RECORDS);
                 active.listeners.add(p.getUniqueId());
+            }
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (activeJukeboxes.get(bk) != active) return;
+            if (block.getState() instanceof Jukebox jb) {
+                jb.stopPlaying();
+            }
+            for (UUID uid : new ArrayList<>(active.listeners)) {
+                Player p = Bukkit.getPlayer(uid);
+                if (p == null || !p.isOnline()) continue;
+                p.stopSound(SoundCategory.RECORDS);
+                p.playSound(loc, track.soundKey(), SoundCategory.RECORDS, 3.0f, 1.0f);
                 String label = cityLabel != null && !cityLabel.isBlank() ? " (" + cityLabel + ")" : "";
                 p.sendActionBar(net.kyori.adventure.text.Component.text("§6♪ Играет: §e" + track.title() + "§7" + label));
             }
-        }
-        activeJukeboxes.put(bk, active);
+        }, 1L);
     }
 
     private void stopJukeboxAnthem(String blockKey) {
@@ -968,7 +1041,8 @@ public class CityAnthemModule implements Listener {
             int remaining = Math.max(0, active.track.durationSeconds() - active.elapsedSeconds);
             String cityName = sultanate.getCityDisplayName(cityId);
             String color = sultanate.getCityColor(cityId);
-            active.bossBar.setTitle("§e♪ Гимн города " + color + cityName + " §7— §f" + active.track.title() + " §8[" + formatDuration(remaining) + "]");
+            String prefix = active.victory ? "§6✦ ПОБЕДНЫЙ ГИМН: " : "§e♪ Гимн города ";
+            active.bossBar.setTitle(prefix + color + cityName + " §7— §f" + active.track.title() + " §8[" + formatDuration(remaining) + "]");
             active.bossBar.setProgress(computeBossBarProgress(active.elapsedSeconds, active.track.durationSeconds()));
 
             // Stop sound if player left the city; show BossBar if entered
@@ -992,12 +1066,16 @@ public class CityAnthemModule implements Listener {
                 }
             }
 
-            // Music notes around the bound button
+            // Music notes around the bound button (and auto-clean if button was washed away/moved)
             BlockPos btn = getCityAnthemButton(cityId);
             if (btn != null) {
                 World w = Bukkit.getWorld(btn.world());
                 if (w != null && w.isChunkLoaded(btn.x() >> 4, btn.z() >> 4)) {
-                    w.spawnParticle(Particle.NOTE, btn.x() + 0.5, btn.y() + 1.0, btn.z() + 0.5, 2, 0.35, 0.35, 0.35, 1.0);
+                    if (!isAnthemButtonMaterial(w.getBlockAt(btn.x(), btn.y(), btn.z()).getType())) {
+                        setCityAnthemButton(cityId, null);
+                    } else {
+                        w.spawnParticle(Particle.NOTE, btn.x() + 0.5, btn.y() + 1.0, btn.z() + 0.5, 2, 0.35, 0.35, 0.35, 1.0);
+                    }
                 }
             }
         }
@@ -1011,7 +1089,9 @@ public class CityAnthemModule implements Listener {
             if (active.elapsedSeconds >= active.track.durationSeconds()
                     || w == null
                     || !w.isChunkLoaded(active.location.getBlockX() >> 4, active.location.getBlockZ() >> 4)
-                    || active.location.getBlock().getType() != Material.JUKEBOX) {
+                    || active.location.getBlock().getType() != Material.JUKEBOX
+                    || !(active.location.getBlock().getState(false) instanceof Jukebox liveJb)
+                    || liveJb.getRecord().getType() == Material.AIR) {
                 stopJukeboxAnthem(bk);
                 continue;
             }
@@ -1040,7 +1120,8 @@ public class CityAnthemModule implements Listener {
     }
 
     private void spawnVictoryFirework(Location center, int index) {
-        if (center.getWorld() == null || !center.getChunk().isLoaded()) return;
+        if (center.getWorld() == null
+                || !center.getWorld().isChunkLoaded(center.getBlockX() >> 4, center.getBlockZ() >> 4)) return;
         double angle = index * (Math.PI * 2.0 / 3.0);
         Location spawnLoc = center.clone().add(Math.cos(angle) * 3.0, 2.0, Math.sin(angle) * 3.0);
         Firework fw = center.getWorld().spawn(spawnLoc, Firework.class);

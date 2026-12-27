@@ -573,7 +573,7 @@ public final class ServerGuideCatalog {
                         "§e3. Свои треки по ссылке (CustomDiscs, нужен SVC): §f/cd create remote \"<YouTube/SoundCloud>\" \"Имя\" §7| §f/cd create local <файл> \"Имя\" §7| §f/cd distance <радиус>",
                         "§e4. Моды и Ресурспак v14: §fстоят §bVoxy§f, §aJEIRecipeFix§f, §eImageFrame§f, §dFemaleGenderSync§f. Сайт: §bhttps://haffkiin.github.io/novi-svet/"
                 ),
-                "В /city -> Гимн города (/city anthem) доступно 12 гимнов БЕЗ МОДОВ (через ресурспак v14): кнопка в центре, именная пластинка из настоящей ванильной, превью 12с и победный салют после Штурма! Плюс CustomDiscs (/cd) для любых треков через SVC."
+                "В /city -> Гимн города (/city anthem): 12 гимнов БЕЗ МОДОВ (ресурспак v14), кнопка в центре, именная пластинка, превью 12с и победный салют! Плюс CustomDiscs (/cd) через SVC."
         ));
 
         list.add(new Topic(
@@ -605,7 +605,7 @@ public final class ServerGuideCatalog {
                         "§e• Экономика и Допы: §f/silicon§7, §f/meme§7, §f/bees§7, §f/cocaine§7, §f/cd §7(свои пластинки), §f/limbo §7(Лимбо: §f/back§7, §f/bw§7, §f/sw§7, §f/hs§7)",
                         "§e• Рестарт и Голосование: §f/rvote delay §7(+5 мин) | §f/rvote cancel §7(отмена)"
                 ),
-                "Главные команды: /guide (и /guide <слово>, /guide book), /city (map, surveyor, merchant, setshelter, quest), /religion (status, /namaz, /prayer, /meditate), /ny, /dedmoroz, /silicon, /bees, /cocaine, /discoveries me, /limbo и /rvote."
+                "Главные команды: /guide, /city (anthem, map, surveyor, merchant, setshelter), /cd (пластинки SVC), /religion (/namaz, /prayer, /meditate), /ny, /dedmoroz, /silicon, /bees, /cocaine, /limbo и /rvote."
         ));
 
         return Collections.unmodifiableList(list);

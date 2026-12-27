@@ -114,6 +114,10 @@ public class CityAnthemCheck {
         assertEquals("2:05", CityAnthemModule.formatDuration(125), "format 125s");
         assertEquals("1:00", CityAnthemModule.formatDuration(60), "format 60s");
         assertEquals("0:05", CityAnthemModule.formatDuration(5), "format 5s");
+
+        assertTrue(CityAnthemModule.shouldEjectJukeboxOnInteract(false, true), "normal right click ejects even with block");
+        assertTrue(CityAnthemModule.shouldEjectJukeboxOnInteract(true, false), "sneak click with non-block ejects");
+        assertTrue(!CityAnthemModule.shouldEjectJukeboxOnInteract(true, true), "sneak click with block places block, does not eject");
     }
 
     private static String idOf(CityAnthemModule.AnthemTrack t) {
