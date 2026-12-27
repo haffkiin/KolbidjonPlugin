@@ -559,19 +559,22 @@ public final class ServerGuideCatalog {
         ));
 
         list.add(new Topic(
-                "server_tech", 2, 23, Material.NOTE_BLOCK, "§b§lГолосовой чат, Моды и Ресурспак",
-                "Simple Voice Chat, Voxy, JEI, ImageFrame, Female Gender и Ресурспак",
+                "server_tech", 2, 23, Material.NOTE_BLOCK, "§b§lГолосовой чат, Пластинки и Моды",
+                "Simple Voice Chat, CustomDiscs (свои треки/гимны), Voxy, JEI, ImageFrame и Ресурспак",
                 "",
-                List.of("голос", "войс", "voice", "мод", "voxy", "jei", "gender", "ресурспак", "текстур", "картинк", "imageframe"),
+                List.of("голос", "войс", "voice", "мод", "voxy", "jei", "gender", "ресурспак", "текстур", "картинк", "imageframe",
+                        "пластинк", "музык", "гимн", "трек", "youtube", "ютуб", "soundcloud", "customdiscs", "проигрывател", "cd"),
                 List.of(
-                        "§e1. Голосовой чат (Simple Voice Chat): §fработает и на основном сервере, и на Лимбо! Нажми §eV §fв игре, чтобы настроить микрофон и группы.",
-                        "§e2. Дальняя прорисовка (Voxy): §fна сервере стоит §bVoxy Server Side §f— если у тебя установлен клиентский мод Voxy, ты видишь мир на сотни чанков!",
-                        "§e3. Рецепты и картинки: §fподдерживаются §aJEI / REI §f(все кастомные рецепты синхронизируются через JEIRecipeFix) и §eImageFrame §f(кастомные картины на картах).",
-                        "§e4. Синхронизация модов: §fустановлен §dFemaleGenderSyncPlugin §fдля полной синхронизации клиентского мода Female Gender.",
-                        "§e5. Ресурспак сервера (v13): §fподключается автоматически при входе — даёт 36 предметов 16×16 и 3D-модель Деда Мороза (не выключай его в настройках сервера!).",
-                        "§e6. Веб-справочник: §fполный иллюстрированный гайд доступен в браузере: §bhttps://haffkiin.github.io/novi-svet/"
+                        "§e1. Голосовой чат (Simple Voice Chat): §fработает и на основном сервере, и на Лимбо! Нажми §eV §fв игре, чтобы настроить микрофон и громкость музыки.",
+                        "§e2. Свои пластинки и гимны городов (CustomDiscs): §fдобудь §6настоящую ванильную пластинку§f, возьми в руку и введи:",
+                        "  §a• /cd create local <файл> \"Название\" §7— записать готовый трек с сервера:",
+                        "    §fsuperearth.mp3 §7(Супер-Земля), §frussia.mp3 §7(Гимн РФ), §fukraine.mp3 §7(Гимн Украины), §farab.mp3 §7(Восток), §fjewish.mp3 §7(Хава Нагила)",
+                        "  §a• /cd create remote \"<ссылка YouTube/SoundCloud>\" \"Название\" §7— записать любой свой трек по ссылке",
+                        "  §a• /cd distance <радиус> §7— кликни по проигрывателю, чтобы гимн играл на всю площадь города (нужен мод Simple Voice Chat)",
+                        "§e3. Дальняя прорисовка (Voxy) и моды: §fстоят §bVoxy Server Side§f, §aJEIRecipeFix§f, §eImageFrame §f(картины на картах) и §dFemaleGenderSync§f.",
+                        "§e4. Ресурспак (v13) и веб-гайд: §f36 предметов 16×16 и 3D Дед Мороз подключаются сами. Сайт: §bhttps://haffkiin.github.io/novi-svet/"
                 ),
-                "На сервере работают Simple Voice Chat (клавиша V), Voxy Server Side для дальней прорисовки, синхронизация рецептов JEI, ImageFrame, Female Gender Sync и автоматический Ресурспак v13."
+                "На сервере работают Simple Voice Chat (клавиша V), кастомные пластинки CustomDiscs (/cd create remote \"<URL>\" \"Название\" и /cd distance <радиус> — отлично для гимнов городов!), Voxy, JEI, ImageFrame, Female Gender Sync и Ресурспак v13."
         ));
 
         list.add(new Topic(
@@ -600,7 +603,7 @@ public final class ServerGuideCatalog {
                         "§e• Города и Штурмы: §f/city§7, §f/city map§7, §f/city surveyor§7, §f/city merchant§7, §f/city setshelter§7, §f/city borders§7, §f/city quest§7, §f/city ally",
                         "§e• Религии и Доблесть: §f/religion§7, §f/religion status§7, §f/namaz§7, §f/quran menu§7, §f/prayer§7, §f/meditate§7, §f/shaitan",
                         "§e• Новый год и Мир: §f/ny§7, §f/ny size§7, §f/dedmoroz status§7, §f/discoveries me§7, §f/kolbidjon§7, §f/church find",
-                        "§e• Экономика и Допы: §f/silicon§7, §f/meme§7, §f/bees§7, §f/cocaine§7, §f/limbo §7(на Лимбо: §f/back§7, §f/bw§7, §f/sw§7, §f/hs§7)",
+                        "§e• Экономика и Допы: §f/silicon§7, §f/meme§7, §f/bees§7, §f/cocaine§7, §f/cd §7(свои пластинки), §f/limbo §7(Лимбо: §f/back§7, §f/bw§7, §f/sw§7, §f/hs§7)",
                         "§e• Рестарт и Голосование: §f/rvote delay §7(+5 мин) | §f/rvote cancel §7(отмена)"
                 ),
                 "Главные команды: /guide (и /guide <слово>, /guide book), /city (map, surveyor, merchant, setshelter, quest), /religion (status, /namaz, /prayer, /meditate), /ny, /dedmoroz, /silicon, /bees, /cocaine, /discoveries me, /limbo и /rvote."

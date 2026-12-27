@@ -50,8 +50,13 @@ public class ServerGuideCheck {
         assertEquals("customitems", idOf(ServerGuideCatalog.findTopic("кастомные предметы крафты 16x16")), "предметы -> customitems");
         assertEquals("fences_cocaine", idOf(ServerGuideCatalog.findTopic("поводок на забор и кокаин")), "заборы/кокаин -> fences_cocaine");
         assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("голосовой чат моды voxy")), "моды/голос -> server_tech");
+        assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("кастомная пластинка гимн города youtube")), "пластинки/гимн -> server_tech");
         assertEquals("restart", idOf(ServerGuideCatalog.findTopic("голосование rvote рестарт")), "рестарт -> restart");
         assertTrue(ServerGuideCatalog.findTopic("абракадабра12345") == null, "Unknown gibberish -> null");
+        ServerGuideCatalog.Topic tech = ServerGuideCatalog.byId("server_tech");
+        assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/cd create remote")), "server_tech must document /cd create remote");
+        ServerGuideCatalog.Topic cmds = ServerGuideCatalog.byId("commands");
+        assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/cd")), "commands must list /cd");
     }
 
     private static void testNpcPromptInjectionAndBookPages() {
