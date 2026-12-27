@@ -55,8 +55,10 @@ public class ServerGuideCheck {
         assertTrue(ServerGuideCatalog.findTopic("абракадабра12345") == null, "Unknown gibberish -> null");
         ServerGuideCatalog.Topic tech = ServerGuideCatalog.byId("server_tech");
         assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/cd create remote")), "server_tech must document /cd create remote");
+        assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/city anthem")), "server_tech must document /city anthem");
         ServerGuideCatalog.Topic cmds = ServerGuideCatalog.byId("commands");
         assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/cd")), "commands must list /cd");
+        assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/city anthem")), "commands must list /city anthem");
     }
 
     private static void testNpcPromptInjectionAndBookPages() {

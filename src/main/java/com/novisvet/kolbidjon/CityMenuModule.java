@@ -340,6 +340,20 @@ public class CityMenuModule implements Listener {
                 "§e▶ Клик — открыть список городов"
         ));
 
+        CityAnthemModule anthemMod = plugin.getCityAnthemModule();
+        CityAnthemModule.AnthemTrack currentAnthem = anthemMod != null ? anthemMod.getCityAnthem(cityId) : null;
+        boolean anthemPlaying = anthemMod != null && anthemMod.isCityAnthemPlaying(cityId);
+        inv.setItem(40, makeItem(
+                Material.JUKEBOX,
+                "§6§l♪ Гимн города",
+                "§7Текущий гимн: " + (currentAnthem != null ? "§a" + currentAnthem.title() : "§cНе выбран"),
+                "§7Статус: " + (anthemPlaying ? "§e♪ Играет сейчас!" : "§712 гимнов без модов"),
+                "§7Кнопка в центре, именная пластинка,",
+                "§7превью 12с и победный салют после Штурма!",
+                "",
+                "§6▶ Клик — открыть меню гимнов"
+        ));
+
         inv.setItem(41, makeItem(
                 Material.LOOM,
                 color + "§lСтиль и форма правления",
@@ -716,6 +730,11 @@ public class CityMenuModule implements Listener {
             }
             case 31 -> openDiplomacyMenu(player, cityId);
             case 39 -> openCitiesListMenu(player);
+            case 40 -> {
+                if (plugin.getCityAnthemModule() != null) {
+                    plugin.getCityAnthemModule().openAnthemMenu(player, cityId);
+                }
+            }
             case 41 -> {
                 if (sultanate.isCityManager(cityId, player.getUniqueId())) {
                     openStyleMenu(player, cityId);

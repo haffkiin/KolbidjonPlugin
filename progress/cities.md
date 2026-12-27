@@ -1,8 +1,8 @@
 # Прогресс: Города 3.0, Районы, Дипломатия и Карта межевания
 
-Последнее обновление: **2026-12-24**  
-Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`  
-Тесты: `CityGovernanceCheck`, `CityDistrictCheck`, `CityDiplomacyCheck`, `CitySurveyorCheck`, `CityRaidAndDoorsCheck`, `SecularMeritCheck`, `CouncilLayoutLoreCheck`, `Wave12UxAndFixesCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`
+Последнее обновление: **2026-12-28**  
+Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `CityAnthemModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`  
+Тесты: `CityGovernanceCheck`, `CityDistrictCheck`, `CityDiplomacyCheck`, `CitySurveyorCheck`, `CityAnthemCheck`, `CityRaidAndDoorsCheck`, `SecularMeritCheck`, `CouncilLayoutLoreCheck`, `Wave12UxAndFixesCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`
 
 ---
 
@@ -27,4 +27,8 @@
   - **Честное распределение Доблести:** награда Светской Доблести (`10..32` пул) распределяется пропорционально нанесённому урону (порог ≥10%), а не за добивание каждого отдельного моба.
   - **Подсветка врагов (как в ванильных набегах):** удар ПКМ по любому **Колоколу** (`BELL`) в городе во время штурма подсвечивает всех живых врагов эффектом `GLOWING` на 15 сек (со звуком резонанса), а последние 1–2 врага в волне (или если волна идёт > 90с) подсвечиваются автоматически.
   - **Эвакуация жителей и оборона Стражников:** во время штурма рабочие смены ставятся на паузу, мирные жители и Тарик бегут в убежище (`/city setshelter` или дома к кроватям) и закрывают двери; Стражники (`JANISSARY`) слышат тревогу по всему городу (`120` бл.), срываются с постов и бегут на перехват.
+- **Гимны Городов БЕЗ МОДОВ (`CityAnthemModule`, 2026-12-28, Ресурспак v14):**
+  - 12 встроенных гимнов (`superearth`, `russia`, `ukraine`, `arab`, `jewish`, `ussr`, `imperial`, `skyrim`, `pirates`, `marseillaise`, `rome`, `newyear`) в потоковом OGG (`stream: true`, `loudnorm`) — слышат **100% игроков без Simple Voice Chat**.
+  - GUI в `/city` → «♪ Гимн города» (`/city anthem`): ПКМ — личное превью 12 сек, ЛКМ (с **настоящей добытой ванильной пластинкой** в руке) — закрепляет гимн за городом и прошивает пластинку в именную «Пластинку гимна города» (работает в любом Jukebox в мире!).
+  - Кнопка в центре города (`/city anthem button`) — играет по всей территории города с `BossBar`, нотами, авто-остановкой при выходе из города, баффом Скорость I + Спешка I (кд 5 мин) и **автоматическим победным гимном + залпом салютов** при отражении Штурма города.
 - **Магистр Тарик (`ADVISOR`):** подключён к ночному комендантскому часу (`shouldParticipateInNightCurfew`), водится на поводке и привязывается к личной кровати (2026-12-14).

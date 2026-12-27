@@ -2352,6 +2352,11 @@ public class SultanateModule implements Listener, TabCompleter {
             }
         }
 
+        // Победный гимн города + залп салютов!
+        if (plugin.getCityAnthemModule() != null) {
+            plugin.getCityAnthemModule().playVictoryAnthem(cityId);
+        }
+
         // Fairly distribute Secular Merit among defending players proportionally to actual damage dealt!
         if (plugin.getReligionModule() != null && !state.contributorDamage.isEmpty()) {
             int meritPool = calculateRaidMeritPool(level, state.plan.totalRaiders());
@@ -3292,6 +3297,14 @@ public class SultanateModule implements Listener, TabCompleter {
                     }
                 }
                 plugin.saveConfig();
+                return true;
+            }
+            case "anthem", "гимн", "гимны" -> {
+                if (plugin.getCityAnthemModule() != null) {
+                    plugin.getCityAnthemModule().handleCommand(player, args);
+                } else {
+                    player.sendMessage("§cМодуль гимнов ещё не загружен.");
+                }
                 return true;
             }
             case "setshelter", "убежище", "укрытие" -> {

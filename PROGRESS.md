@@ -1,6 +1,6 @@
 # PROGRESS.md — Сводка прогресса KolbidjonPlugin (Индекс)
 
-Последнее обновление: **2026-12-27**
+Последнее обновление: **2026-12-28**
 
 > **Модульная структура:** подробные журналы разнесены по категориям внутри `KolbidjonPlugin/progress/` и по отдельным `PROGRESS.md` соседних плагинов, чтобы этот файл оставался быстрым и читался за 15 секунд.
 
@@ -10,9 +10,9 @@
 - **Основной сервер (`nsk1.joinserver.xyz:25666`):** Paper `26.2-135` (Java 25), `accepts-transfers=true`, стабильный `resource-pack-id` UUID (`a7c9e410-2b3d-4f6a-9c8e-1d5f7b3a9e01`).
 - **Лимбо-сервер (`hi4.qwertyx.host:27696`):** Paper `26.2`, `KolbidjonLimboPlugin v3.4.1` (13 режимов + 4 реальные скачанные карты: Parkour Pyramid, Parkour Spiral 3, Parkour Town, The Drop 2 + Лёгкий Дроппер 10 вертикальных шахт + BedWars + SkyWars + Прятки + Охота за Подарками + Печенька + Хрустальный Мост + Грави-Шторм + TNT Run + Sumo + Mace FFA + Spleef) + `Simple Voice Chat v2.6.27`.
 - **Плагины (`nsk1`):** `KolbidjonPlugin v4.0.0`, `FemaleGenderSyncPlugin v1.0.0` (релей под `Female-Gender-Mod 5.1.1` / `female_gender_mod:*` v2), `WinterWorldPlugin v1.0.0` (`25,305` байт), `KolbidjonBeesPlugin v1.0.0`, `CustomDiscs v2.7.1` (+ `PacketEvents v2.15.1`), `JEIRecipeFix v0.4.0`, `Chunky v1.5.66`, `ImageFrame v2026.1.6.0`, `Simple Voice Chat v2.6.27`, `Voxy Server Side v0.24.0 (26.2)`.
-- **Ресурспак:** `KolbidjonResourcePack.zip` **v13** (SHA-1 `5ffc6134c49fb4085e97c29ddeef0a67fa3fb6dd`, POSIX-слеши, релиз `haffkiin/kolbidjon-resource-pack@v13` — добавлена 3D-модель и 16×16 текстуры живого Деда Мороза).
+- **Ресурспак:** `KolbidjonResourcePack.zip` **v14** (SHA-1 `0861fee64517ac4227dfbc1fd27ecd108c6954f0`, `15.58` МБ, POSIX-слеши, релиз `haffkiin/kolbidjon-resource-pack@v14` — добавлены 12 потоковых OGG-гимнов городов для `CityAnthemModule` без модов).
 - **Справочник игроков (GitHub Pages):** `https://haffkiin.github.io/novi-svet/` (генератор `docs/build_guide.py` → `site/index.html`).
-- **Автотесты:** **39/39** в `KolbidjonPlugin` + **1/1** в `FemaleGenderSyncPlugin` + **8/8** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
+- **Автотесты:** **40/40** в `KolbidjonPlugin` + **1/1** в `FemaleGenderSyncPlugin` + **8/8** в `KolbidjonLimboPlugin` + **1/1** в `WinterWorldPlugin` + **1/1** в `KolbidjonBeesPlugin`.
 
 ---
 
@@ -38,6 +38,7 @@
 ---
 
 ## Последние обновления (кратко)
+- **2026-12-28:** **Гимны Городов БЕЗ МОДОВ (`CityAnthemModule` + Ресурспак `v14`, 12 гимнов!)**: добавлен полноценный модуль гимнов городов в `/city` → «♪ Гимн города» (`/city anthem`) с 12 потоковыми OGG-гимнами в автоматическом ресурспаке `v14` (`superearth`, `russia`, `ukraine`, `arab`, `jewish`, `ussr`, `imperial`, `skyrim`, `pirates`, `marseillaise`, `rome`, `newyear`) — слышат **100% игроков без Simple Voice Chat**. Личное превью 12 сек по ПКМ, честная привязка и прошивка именной пластинки из настоящей добытой ванильной пластинки, привязка кнопки в центре города (`/city anthem button`), `BossBar`, бафф Скорость+Спешка (кд 5 мин) и победный гимн + салют после отражения Штурма. Обновлены `/guide`, GitHub Pages и `cities.md`. Автотесты: **40/40**.
 - **2026-12-27:** **Кастомные музыкальные пластинки (`CustomDiscs SVC v2.7.1` + `PacketEvents v2.15.1`) + 5 готовых треков + обновление `/guide` и веб-справочника**: на `nsk1` установлены `CustomDiscs-2.7.1.jar` и `packetevents-spigot-2.15.1.jar` (Paper 26.2, поверх `Simple Voice Chat v2.6.27`). В `plugins/CustomDiscs/musicdata/` предзагружены 5 MP3-треков (`superearth.mp3`, `russia.mp3`, `ukraine.mp3`, `arab.mp3`, `jewish.mp3`); для записи требуется настоящая ванильная пластинка в руке (`/cd create local <файл> "Название"`, `/cd create remote "<YouTube/SoundCloud URL>" "Название"`, `/cd distance <радиус>`). Обновлены `ServerGuideCatalog` (`/guide`), `ServerGuideCheck` и GitHub Pages (`site/index.html`). Автотесты: **39/39**.
 - **2026-12-27:** **Фикс ключей Дворцов испытаний (Vault) для стака 67 (`StackSizeModule`)**: `TRIAL_KEY` и `OMINOUS_TRIAL_KEY` исключены из патча `max_stack_size=67` (из-за строгого сравнения `ItemStack.isSameItemSameComponents` в ванильном `VaultBlockEntity` ключи с компонентом `67` отвергались со звуком отказа). Уже выбитые игроками ключи автоматически очищаются обратно в чистые ванильные при входе, в инвентаре и мгновенно при ПКМ по блоку `VAULT`. Автотесты: **39/39**.
 - **2026-12-26:** **Фикс печек, воронок, двойных сундуков и жителей для стака 67 (`StackSizeModule`, `VillagerWorkModule`, `CityDiplomacyAndEventsModule`)**: синхронизация результатов всех рецептов переплавки (`Furnace`, `Blasting`, `Smoking`, `Campfire`) и камнереза (`Stonecutting`) на целевой размер стака 67 (`syncRecipes` — исправляет зависание `AbstractFurnaceBlockEntity.canBurn` при несовпадении компонентов с рецептом и позволяет переплавлять все 67 штук подряд), автоматическое расширение `maxStackSize` у печек/воронок/двойных сундуков при `FurnaceBurn`/`FurnaceStartSmelt`/`FurnaceSmelt`/`InventoryMove`/`InventoryPickup`/`InventoryClick`/`InventoryDrag`, нормализация пустых бутылок после употребления, а также стакание 67 при выкладке жителями в сундуки и выдаче изумрудов. Автотесты: **39/39**.

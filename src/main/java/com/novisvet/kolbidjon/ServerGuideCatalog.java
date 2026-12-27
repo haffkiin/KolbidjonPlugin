@@ -566,15 +566,14 @@ public final class ServerGuideCatalog {
                         "пластинк", "музык", "гимн", "трек", "youtube", "ютуб", "soundcloud", "customdiscs", "проигрывател", "cd"),
                 List.of(
                         "§e1. Голосовой чат (Simple Voice Chat): §fработает и на основном сервере, и на Лимбо! Нажми §eV §fв игре, чтобы настроить микрофон и громкость музыки.",
-                        "§e2. Свои пластинки и гимны городов (CustomDiscs): §fдобудь §6настоящую ванильную пластинку§f, возьми в руку и введи:",
-                        "  §a• /cd create local <файл> \"Название\" §7— записать готовый трек с сервера:",
-                        "    §fsuperearth.mp3 §7(Супер-Земля), §frussia.mp3 §7(Гимн РФ), §fukraine.mp3 §7(Гимн Украины), §farab.mp3 §7(Восток), §fjewish.mp3 §7(Хава Нагила)",
-                        "  §a• /cd create remote \"<ссылка YouTube/SoundCloud>\" \"Название\" §7— записать любой свой трек по ссылке",
-                        "  §a• /cd distance <радиус> §7— кликни по проигрывателю, чтобы гимн играл на всю площадь города (нужен мод Simple Voice Chat)",
-                        "§e3. Дальняя прорисовка (Voxy) и моды: §fстоят §bVoxy Server Side§f, §aJEIRecipeFix§f, §eImageFrame §f(картины на картах) и §dFemaleGenderSync§f.",
-                        "§e4. Ресурспак (v13) и веб-гайд: §f36 предметов 16×16 и 3D Дед Мороз подключаются сами. Сайт: §bhttps://haffkiin.github.io/novi-svet/"
+                        "§e2. Гимны Городов (12 треков, БЕЗ МОДОВ, ресурспак v14): §fоткрой §e/city §f→ §6«♪ Гимн города» §f(или §e/city anthem§f):",
+                        "  §a• Выбор гимна: §fвозьми §6настоящую ванильную пластинку §fв руку → ЛКМ по любому из 12 гимнов (ПКМ — превью 12 сек!)",
+                        "  §a• Кнопка и Пластинка: §f/city anthem button §7(привязать кнопку в центре города) | §f/city anthem disc §7(прошить пластинку для любого Jukebox)",
+                        "  §a• Фишки: §fслышат 100% игроков без модов, BossBar, бафф Скорость+Спешка (кд 5 мин) и победный гимн + салют после Штурма!",
+                        "§e3. Свои треки по ссылке (CustomDiscs, нужен SVC): §f/cd create remote \"<YouTube/SoundCloud>\" \"Имя\" §7| §f/cd create local <файл> \"Имя\" §7| §f/cd distance <радиус>",
+                        "§e4. Моды и Ресурспак v14: §fстоят §bVoxy§f, §aJEIRecipeFix§f, §eImageFrame§f, §dFemaleGenderSync§f. Сайт: §bhttps://haffkiin.github.io/novi-svet/"
                 ),
-                "На сервере работают Simple Voice Chat (клавиша V), кастомные пластинки CustomDiscs (/cd create remote \"<URL>\" \"Название\" и /cd distance <радиус> — отлично для гимнов городов!), Voxy, JEI, ImageFrame, Female Gender Sync и Ресурспак v13."
+                "В /city -> Гимн города (/city anthem) доступно 12 гимнов БЕЗ МОДОВ (через ресурспак v14): кнопка в центре, именная пластинка из настоящей ванильной, превью 12с и победный салют после Штурма! Плюс CustomDiscs (/cd) для любых треков через SVC."
         ));
 
         list.add(new Topic(
@@ -600,7 +599,7 @@ public final class ServerGuideCatalog {
                 List.of("команд", "help", "помощ", "шпаргалк", "список команд"),
                 List.of(
                         "§e• Энциклопедия: §f/guide §7(2 стр., 28 тем), §f/guide <слово> §7(поиск), §f/guide book §7(книга 29 стр.), §f/guide road",
-                        "§e• Города и Штурмы: §f/city§7, §f/city map§7, §f/city surveyor§7, §f/city merchant§7, §f/city setshelter§7, §f/city borders§7, §f/city quest§7, §f/city ally",
+                        "§e• Города и Штурмы: §f/city§7, §f/city anthem§7, §f/city map§7, §f/city surveyor§7, §f/city merchant§7, §f/city setshelter§7, §f/city borders§7, §f/city quest",
                         "§e• Религии и Доблесть: §f/religion§7, §f/religion status§7, §f/namaz§7, §f/quran menu§7, §f/prayer§7, §f/meditate§7, §f/shaitan",
                         "§e• Новый год и Мир: §f/ny§7, §f/ny size§7, §f/dedmoroz status§7, §f/discoveries me§7, §f/kolbidjon§7, §f/church find",
                         "§e• Экономика и Допы: §f/silicon§7, §f/meme§7, §f/bees§7, §f/cocaine§7, §f/cd §7(свои пластинки), §f/limbo §7(Лимбо: §f/back§7, §f/bw§7, §f/sw§7, §f/hs§7)",
