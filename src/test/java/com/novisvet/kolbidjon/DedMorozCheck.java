@@ -89,6 +89,23 @@ public final class DedMorozCheck {
         double ringDist = Math.hypot(ringPt[0], ringPt[1]);
         check(Math.abs(ringDist - 1.35) < 1e-6, "aura ring point lies on exact radius");
 
-        System.out.println("PASS: DedMorozCheck (self-defense, naughty list, guard cap, gift rarity, visit schedule, shop, aliases, 3D visual, aura)");
+        // 8. Custom Santa voice ("Ho Ho Ho! Merry Christmas!") & anti-milk/anti-villager rules
+        check("kolbidjon:santa.merry_christmas".equals(DedMorozModule.SOUND_MERRY_CHRISTMAS), "merry christmas sound key matches sounds.json");
+        check("kolbidjon:santa.hohoho".equals(DedMorozModule.SOUND_HOHOHO), "hohoho sound key matches sounds.json");
+        check(DedMorozModule.SOUND_MERRY_CHRISTMAS.equals(DedMorozModule.selectSantaVoiceKey(true)), "festive greeting picks merry christmas voice");
+        check(DedMorozModule.SOUND_HOHOHO.equals(DedMorozModule.selectSantaVoiceKey(false)), "ambient/casual picks hohoho voice");
+
+        check(DedMorozModule.computeNextVoiceDelayMillis(14_000L, 26_000L, 0.0) == 14_000L, "min ambient voice delay");
+        check(DedMorozModule.computeNextVoiceDelayMillis(14_000L, 26_000L, 1.0) == 26_000L, "max ambient voice delay");
+        check(DedMorozModule.computeNextVoiceDelayMillis(14_000L, 26_000L, 0.5) == 20_000L, "mid ambient voice delay");
+        check(DedMorozModule.computeNextVoiceDelayMillis(20_000L, 10_000L, 0.5) == 20_000L, "inverted voice bounds fallback");
+        check(DedMorozModule.computeNextVoiceDelayMillis(500L, 1000L, 0.0) == 5_000L, "minimum 5s voice safety floor");
+
+        check(DedMorozModule.shouldSpeakAmbientVoice(true, 30_000L, 25_000L), "speaks when player nearby and timer due");
+        check(!DedMorozModule.shouldSpeakAmbientVoice(false, 30_000L, 25_000L), "silent when no nearby players");
+        check(!DedMorozModule.shouldSpeakAmbientVoice(true, 20_000L, 25_000L), "waits before next scheduled voice");
+        check(!DedMorozModule.shouldSpeakAmbientVoice(true, 30_000L, 0L), "invalid zero timestamp does not spam");
+
+        System.out.println("PASS: DedMorozCheck (self-defense, naughty list, guard cap, gift rarity, visit schedule, shop, aliases, 3D visual, aura, Santa voice)");
     }
 }

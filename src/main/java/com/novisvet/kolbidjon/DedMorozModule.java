@@ -10,6 +10,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -79,6 +80,11 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     public static final String VISUAL_MODEL_KEY = "ded_moroz_npc";
+    public static final String SOUND_MERRY_CHRISTMAS = "kolbidjon:santa.merry_christmas";
+    public static final String SOUND_HOHOHO = "kolbidjon:santa.hohoho";
+    public static final long AMBIENT_VOICE_MIN_MS = 14_000L;
+    public static final long AMBIENT_VOICE_MAX_MS = 26_000L;
+    public static final double AMBIENT_VOICE_HEAR_RADIUS = 24.0;
 
     private static final class DedMorozMenuHolder implements InventoryHolder {
         final UUID santaEntityId;
@@ -136,6 +142,8 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
     private final Map<UUID, Long> lastFrostRetaliation = new HashMap<>();
     private final Map<UUID, Long> lastGuardSummon = new HashMap<>();
     private final Map<UUID, Long> lastAuraNotice = new HashMap<>();
+    private final Map<UUID, Long> nextAmbientVoiceAt = new HashMap<>();
+    private final Map<UUID, Long> lastInteractVoiceAt = new HashMap<>();
 
     private long nextAutoVisitAtMillis = 0L;
     private int auraStep = 0;
@@ -252,6 +260,21 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         return new double[] { Math.cos(angleRad) * radius, Math.sin(angleRad) * radius };
     }
 
+    public static String selectSantaVoiceKey(boolean festiveGreeting) {
+        return festiveGreeting ? SOUND_MERRY_CHRISTMAS : SOUND_HOHOHO;
+    }
+
+    public static long computeNextVoiceDelayMillis(long minMs, long maxMs, double randomUnit) {
+        long min = Math.max(5_000L, minMs);
+        long max = Math.max(min, maxMs);
+        double clamped = Math.max(0.0, Math.min(1.0, randomUnit));
+        return min + Math.round((max - min) * clamped);
+    }
+
+    public static boolean shouldSpeakAmbientVoice(boolean hasNearbyPlayer, long nowMillis, long nextVoiceAtMillis) {
+        return hasNearbyPlayer && nextVoiceAtMillis > 0L && nowMillis >= nextVoiceAtMillis;
+    }
+
     // ==================== Lifecycle & Scheduler ====================
 
     public void startTasks() {
@@ -300,15 +323,21 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
             Entity entity = Bukkit.getEntity(data.entityId());
             if (!(entity instanceof WanderingTrader santa) || !santa.isValid() || santa.isDead()) {
                 removeVisualEntity(data.visualEntityId());
+                nextAmbientVoiceAt.remove(data.entityId());
+                lastInteractVoiceAt.remove(data.entityId());
                 santaIt.remove();
                 continue;
             }
             if (now >= data.expiresAtMillis()) {
                 departSanta(santa, data.visualEntityId(), true);
+                nextAmbientVoiceAt.remove(data.entityId());
+                lastInteractVoiceAt.remove(data.entityId());
                 santaIt.remove();
                 continue;
             }
+            sanitizeSantaEntity(santa);
             applyGameplayAura(santa, auraRadius, now);
+            tickAmbientVoice(santa, now);
         }
 
         // 2. Tick temporary snowman bodyguards
@@ -391,6 +420,9 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         santa.setCustomName("§c§l❄ Дед Мороз ❄");
         santa.setCustomNameVisible(true);
         santa.setInvisible(true);
+        santa.setSilent(true);
+        santa.setCanDrinkMilk(false);
+        santa.setCanDrinkPotion(false);
         santa.setRemoveWhenFarAway(false);
         santa.setCanPickupItems(false);
         santa.setDespawnDelay(durationSec * 20 + 200);
@@ -407,7 +439,8 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         equipSanta(santa);
         ItemDisplay visual = spawnSantaVisual(loc);
 
-        long expiresAt = System.currentTimeMillis() + durationSec * 1000L;
+        long now = System.currentTimeMillis();
+        long expiresAt = now + durationSec * 1000L;
         activeSantas.put(santa.getUniqueId(), new ActiveSanta(
                 santa.getUniqueId(),
                 visual != null ? visual.getUniqueId() : null,
@@ -415,10 +448,12 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
                 expiresAt,
                 new HashSet<>(),
                 new HashSet<>()));
+        nextAmbientVoiceAt.put(santa.getUniqueId(),
+                now + computeNextVoiceDelayMillis(AMBIENT_VOICE_MIN_MS, AMBIENT_VOICE_MAX_MS, random.nextDouble()));
 
         launchFestiveFirework(loc.clone().add(0.0, 1.5, 0.0), Color.RED, Color.AQUA);
         world.playSound(loc, Sound.BLOCK_BELL_USE, 1.4f, 1.15f);
-        world.playSound(loc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 0.9f);
+        playSantaVoice(santa, true, 1.35f);
         world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0.0, 1.2, 0.0), 40, 1.2, 1.0, 1.2, 0.05);
 
         int mins = Math.max(1, Math.round(durationSec / 60.0f));
@@ -436,28 +471,14 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         EntityEquipment eq = santa.getEquipment();
         if (eq == null) return;
 
-        NewYearModule ny = plugin.getNewYearModule();
-        ItemStack hat = ny != null ? ny.createSantaHat() : createColoredLeather(Material.LEATHER_HELMET, Color.fromRGB(205, 32, 32));
-        ItemStack coat = plugin.getNpcAiModule() != null
-                ? plugin.getNpcAiModule().createTravelerCoat()
-                : createColoredLeather(Material.LEATHER_CHESTPLATE, Color.fromRGB(190, 24, 24));
-        ItemStack legs = createColoredLeather(Material.LEATHER_LEGGINGS, Color.fromRGB(185, 24, 24));
-        ItemStack boots = createColoredLeather(Material.LEATHER_BOOTS, Color.fromRGB(240, 244, 255));
-
-        ItemStack staff = new ItemStack(Material.END_ROD);
-        ItemMeta staffMeta = staff.getItemMeta();
-        if (staffMeta != null) {
-            staffMeta.setDisplayName("§b§lПосох Деда Мороза");
-            staffMeta.addEnchant(Enchantment.UNBREAKING, 3, true);
-            staffMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-            staff.setItemMeta(staffMeta);
-        }
-
-        eq.setHelmet(hat);
-        eq.setChestplate(coat);
-        eq.setLeggings(legs);
-        eq.setBoots(boots);
-        eq.setItemInMainHand(staff);
+        // 3D ItemDisplay (kolbidjon:ded_moroz_npc) already renders the full outfit & ice staff;
+        // keep hands empty so nothing ever floats in front of Santa's face.
+        eq.setHelmet(null);
+        eq.setChestplate(null);
+        eq.setLeggings(null);
+        eq.setBoots(null);
+        eq.setItemInMainHand(null);
+        eq.setItemInOffHand(null);
 
         eq.setHelmetDropChance(0.0f);
         eq.setChestplateDropChance(0.0f);
@@ -465,6 +486,62 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         eq.setBootsDropChance(0.0f);
         eq.setItemInMainHandDropChance(0.0f);
         eq.setItemInOffHandDropChance(0.0f);
+    }
+
+    private void sanitizeSantaEntity(WanderingTrader santa) {
+        if (santa.canDrinkMilk()) santa.setCanDrinkMilk(false);
+        if (santa.canDrinkPotion()) santa.setCanDrinkPotion(false);
+        if (!santa.isSilent()) santa.setSilent(true);
+        EntityEquipment eq = santa.getEquipment();
+        if (eq != null) {
+            ItemStack main = eq.getItemInMainHand();
+            if (main != null && main.getType() != Material.AIR) {
+                eq.setItemInMainHand(null);
+            }
+            ItemStack off = eq.getItemInOffHand();
+            if (off != null && off.getType() != Material.AIR) {
+                eq.setItemInOffHand(null);
+            }
+        }
+    }
+
+    private void playSantaVoice(WanderingTrader santa, boolean festiveGreeting, float volume) {
+        if (santa == null || !santa.isValid()) return;
+        String soundKey = selectSantaVoiceKey(festiveGreeting);
+        float pitch = 0.97f + random.nextFloat() * 0.06f;
+        santa.getWorld().playSound(santa.getLocation(), soundKey, SoundCategory.NEUTRAL, volume, pitch);
+    }
+
+    private void playSantaVoiceThrottled(WanderingTrader santa, boolean festiveGreeting, float volume, long cooldownMs) {
+        if (santa == null || !santa.isValid()) return;
+        long now = System.currentTimeMillis();
+        long last = lastInteractVoiceAt.getOrDefault(santa.getUniqueId(), 0L);
+        if (!canTriggerCooldown(now, last, cooldownMs)) return;
+        lastInteractVoiceAt.put(santa.getUniqueId(), now);
+        playSantaVoice(santa, festiveGreeting, volume);
+    }
+
+    private void tickAmbientVoice(WanderingTrader santa, long now) {
+        long nextAt = nextAmbientVoiceAt.getOrDefault(santa.getUniqueId(), 0L);
+        if (nextAt <= 0L) {
+            nextAmbientVoiceAt.put(santa.getUniqueId(),
+                    now + computeNextVoiceDelayMillis(AMBIENT_VOICE_MIN_MS, AMBIENT_VOICE_MAX_MS, random.nextDouble()));
+            return;
+        }
+        double radiusSq = AMBIENT_VOICE_HEAR_RADIUS * AMBIENT_VOICE_HEAR_RADIUS;
+        boolean hasNearby = false;
+        Location sLoc = santa.getLocation();
+        for (Player p : santa.getWorld().getPlayers()) {
+            if (p.getLocation().distanceSquared(sLoc) <= radiusSq) {
+                hasNearby = true;
+                break;
+            }
+        }
+        if (shouldSpeakAmbientVoice(hasNearby, now, nextAt)) {
+            playSantaVoice(santa, false, 1.15f);
+            nextAmbientVoiceAt.put(santa.getUniqueId(),
+                    now + computeNextVoiceDelayMillis(AMBIENT_VOICE_MIN_MS, AMBIENT_VOICE_MAX_MS, random.nextDouble()));
+        }
     }
 
     private ItemStack createColoredLeather(Material mat, Color color) {
@@ -593,6 +670,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         launchFestiveFirework(loc.clone().add(0.0, 1.5, 0.0), Color.AQUA, Color.WHITE);
         world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0.0, 1.2, 0.0), 45, 1.3, 1.1, 1.3, 0.06);
         world.playSound(loc, Sound.ENTITY_FIREWORK_ROCKET_TWINKLE, 1.0f, 1.2f);
+        playSantaVoice(santa, true, 1.3f);
         removeVisualEntity(visualId);
         santa.remove();
         if (announce) {
@@ -612,6 +690,8 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
             }
         }
         activeSantas.clear();
+        nextAmbientVoiceAt.clear();
+        lastInteractVoiceAt.clear();
         for (GuardSnowman guard : new ArrayList<>(activeGuards.values())) {
             Entity e = Bukkit.getEntity(guard.entityId());
             if (e instanceof Snowman snowman && snowman.isValid()) {
@@ -686,17 +766,18 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
                 }
                 naughtyUntil.remove(player.getUniqueId());
                 santa.getWorld().spawnParticle(Particle.HEART, santa.getLocation().add(0.0, 2.0, 0.0), 6, 0.3, 0.2, 0.3, 0.0);
-                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_YES, 1.0f, 1.1f);
+                playSantaVoice(santa, false, 1.15f);
                 player.sendMessage("§b❄ §c§lДед Мороз: §f«Ох, вкусное печенье! Ладно, прощаю тебя, больше не балуйся!»");
             } else {
                 long leftSec = Math.max(1L, (until - now) / 1000L);
-                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 0.85f);
+                player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.9f, 0.7f);
                 player.sendMessage("§b❄ §c§lДед Мороз: §f«Ай-яй-яй, ты в §cСписке непослушных§f ещё §e"
                         + leftSec + " сек§f! Принеси §6Печеньку§f, чтобы помириться!»");
                 return;
             }
         }
 
+        playSantaVoiceThrottled(santa, false, 1.05f, 4_000L);
         openDedMorozMenu(player, santa);
     }
 
@@ -810,7 +891,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
     private void handleFreeGift(Player player, WanderingTrader santa, ActiveSanta data) {
         if (data == null) return;
         if (data.giftedPlayers().contains(player.getUniqueId())) {
-            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.9f, 1.0f);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.9f, 0.75f);
             player.sendMessage("§b❄ §c§lДед Мороз: §f«Ты уже получил подарок в этот визит, дружок!»");
             return;
         }
@@ -826,6 +907,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
 
         launchFestiveFirework(santa.getLocation().add(0.0, 1.5, 0.0), rarity.primaryColor, rarity.fadeColor);
         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.2f);
+        playSantaVoice(santa, true, 1.2f);
         if (offeredTreat) {
             player.sendMessage("§b❄ §c§lДед Мороз: §f«Ммм, печенька с молоком! Держи особый подарок: " + rarity.title + "§f!»");
         } else {
@@ -841,15 +923,16 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
             player.addPotionEffect(new PotionEffect(PotionEffectType.LUCK, 20 * 60 * 5, 0, true, true));
             launchFestiveFirework(player.getLocation().add(0.0, 1.2, 0.0), Color.YELLOW, Color.RED);
             player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.3f);
+            playSantaVoice(santa, true, 1.2f);
             player.sendMessage("§a✦ Получено «Новогоднее настроение»: §eУдача I (5 мин) §aи полное согревание!");
         } else {
-            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_AMBIENT, 1.0f, 1.1f);
+            playSantaVoiceThrottled(santa, true, 1.1f, 3_500L);
         }
     }
 
     private void handleShopPurchase(Player player, WanderingTrader santa, int slot, int price) {
         if (!hasEmeralds(player, price)) {
-            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 1.0f);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.9f, 0.75f);
             player.sendMessage("§cНужно §a" + price + " Изумруд(ов)§c для обмена у Деда Мороза.");
             return;
         }
@@ -864,6 +947,7 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
         }
         giveOrDrop(player, reward);
         player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.25f);
+        playSantaVoiceThrottled(santa, false, 1.05f, 3_000L);
         santa.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, santa.getLocation().add(0.0, 1.6, 0.0), 6, 0.4, 0.3, 0.4, 0.0);
         player.sendMessage("§b❄ §aОбмен успешен! §7(-" + price + " изумр.)");
     }
@@ -947,6 +1031,8 @@ public class DedMorozModule implements Listener, CommandExecutor, TabCompleter {
             event.getDrops().clear();
             event.setDroppedExp(0);
             ActiveSanta removed = activeSantas.remove(event.getEntity().getUniqueId());
+            nextAmbientVoiceAt.remove(event.getEntity().getUniqueId());
+            lastInteractVoiceAt.remove(event.getEntity().getUniqueId());
             if (removed != null) {
                 removeVisualEntity(removed.visualEntityId());
             }
