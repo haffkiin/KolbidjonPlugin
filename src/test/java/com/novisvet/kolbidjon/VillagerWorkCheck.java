@@ -22,6 +22,7 @@ public class VillagerWorkCheck {
         testFishermanBarrelAndSafetyHelpers();
         testFarmerPlantingRealModeAndStuckGuard();
         testDirectBlockAccessAndBedCard();
+        testFarmerGlassGreenhouseAndSnowFixes();
         System.out.println("VillagerWorkCheck PASSED!");
     }
 
@@ -300,6 +301,90 @@ public class VillagerWorkCheck {
         assertTrue(vanillaLine.contains("есть") && vanillaLine.contains("авто"), "Vanilla home bed shows 'есть' + auto");
         String noBedLine = VillagerWorkModule.formatBedCardLine(false, null, false);
         assertTrue(noBedLine.contains("нет"), "No bed shows 'нет'");
+    }
+
+    private static void testFarmerGlassGreenhouseAndSnowFixes() {
+        // 1. Snow layers (1..4) must be walkable and NOT block line-of-sight
+        assertTrue(VillagerWorkModule.isWalkableSnowLayer(Material.SNOW, 1), "1-layer snow is walkable");
+        assertTrue(VillagerWorkModule.isWalkableSnowLayer(Material.SNOW, 2), "2-layer snow is walkable");
+        assertTrue(VillagerWorkModule.isWalkableSnowLayer(Material.SNOW, 4), "4-layer snow is walkable");
+        assertTrue(!VillagerWorkModule.isWalkableSnowLayer(Material.SNOW, 0), "0 layers invalid");
+        assertTrue(!VillagerWorkModule.isWalkableSnowLayer(Material.SNOW, 5), "5-layer deep snow not walkable");
+        assertTrue(!VillagerWorkModule.isWalkableSnowLayer(Material.SNOW_BLOCK, 2), "SNOW_BLOCK is solid block, not snow layer");
+
+        assertTrue(VillagerWorkModule.isSafeStandSpotWithSnow(
+                Material.GRASS_BLOCK, true, Material.SNOW, false, 2, Material.AIR, true),
+                "2-layer snow on grass (isPassable=false in Paper 26.2) must be safe stand spot");
+        assertTrue(VillagerWorkModule.isSafeStandSpotWithSnow(
+                Material.GRASS_BLOCK, true, Material.SNOW, false, 3, Material.AIR, true),
+                "3-layer snow on grass must be safe stand spot");
+        assertTrue(!VillagerWorkModule.isSafeStandSpotWithSnow(
+                Material.GRASS_BLOCK, true, Material.SNOW, false, 6, Material.AIR, true),
+                "6-layer snow is too tall to stand in");
+        assertTrue(!VillagerWorkModule.isSafeStandSpotWithSnow(
+                Material.GRASS_BLOCK, true, Material.GLASS_PANE, false, 0, Material.AIR, true),
+                "GLASS_PANE is never a safe stand spot");
+        assertTrue(VillagerWorkModule.isSafeStandSpotWithSnow(
+                Material.FARMLAND, true, Material.WHEAT, true, 0, Material.AIR, true),
+                "WHEAT on FARMLAND is safe stand spot");
+
+        // 5-arg barrier check with snow layers
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.SNOW, false, false, false, 2),
+                "2-layer snow does NOT block line of sight");
+        assertTrue(!VillagerWorkModule.isBlockingBarrier(Material.SNOW, true, false, false, 3),
+                "3-layer snow does NOT block line of sight");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.SNOW, true, false, false, 6),
+                "6-layer snow blocks line of sight");
+        assertTrue(VillagerWorkModule.isBlockingBarrier(Material.GLASS_PANE, true, false, false, 0),
+                "GLASS_PANE blocks line of sight");
+
+        // 2. Diagonal corner LOS: sealed glass corner blocks, single adjacent glass pane does NOT false-positive!
+        assertTrue(!VillagerWorkModule.isDiagonalCornerClear(true, true),
+                "Sealed corner (both orthogonal blocks are glass/walls) must BLOCK reach");
+        assertTrue(VillagerWorkModule.isDiagonalCornerClear(true, false),
+                "Single adjacent glass pane next to chest with open side must NOT falsely block");
+        assertTrue(VillagerWorkModule.isDiagonalCornerClear(false, true),
+                "Other single open corner must NOT falsely block");
+        assertTrue(VillagerWorkModule.isDiagonalCornerClear(false, false),
+                "Both corners open -> clear");
+
+        // 3. Path endpoint accessibility: partial path ending outside glass must be rejected
+        assertTrue(!VillagerWorkModule.isPathEndpointAccessible(true, 1.2, 0.2, false, 1.9, 2.0),
+                "Path ending outside glass wall (clearLine=false) is NOT accessible");
+        assertTrue(!VillagerWorkModule.isPathEndpointAccessible(true, 4.5, 0.0, true, 1.9, 2.0),
+                "Path ending 4.5 blocks short is NOT accessible");
+        assertTrue(!VillagerWorkModule.isPathEndpointAccessible(false, 0.5, 0.0, true, 1.9, 2.0),
+                "Missing path is NOT accessible");
+        assertTrue(VillagerWorkModule.isPathEndpointAccessible(true, 0.6, 0.2, true, 1.9, 2.0),
+                "Path ending at crop with clear line IS accessible");
+
+        // 4. Anti-thrash pathfinding reissue guard
+        assertTrue(!VillagerWorkModule.shouldReissueMove(true, true, 1000L),
+                "Do NOT reset active path to same target every 1s");
+        assertTrue(VillagerWorkModule.shouldReissueMove(true, true, 3100L),
+                "Allow refresh after >=3s");
+        assertTrue(VillagerWorkModule.shouldReissueMove(true, false, 500L),
+                "Immediately issue when target changed");
+        assertTrue(VillagerWorkModule.shouldReissueMove(false, true, 500L),
+                "Immediately issue when path finished/lost");
+
+        // 5. Orthogonal approach preferred over diagonal corner + barrier cluster backoff
+        assertTrue(VillagerWorkModule.approachScore(1, 0, 0, 4.0) < VillagerWorkModule.approachScore(1, 1, 0, 4.0),
+                "Orthogonal stand spot preferred over diagonal corner");
+        assertTrue(VillagerWorkModule.unreachableCooldownMs(true) >= 45_000L,
+                "Glass/barrier-blocked target gets >=45s backoff");
+        assertTrue(VillagerWorkModule.unreachableCooldownMs(false) >= 30_000L,
+                "Normal unreachable target gets >=30s backoff");
+
+        // 6. Door cross-side selection picks safe tile closest to target
+        assertEquals(0, VillagerWorkModule.pickDoorCrossSideIndex(9.0, true, 25.0, true),
+                "Picks side A when closer to target");
+        assertEquals(1, VillagerWorkModule.pickDoorCrossSideIndex(25.0, true, 4.0, true),
+                "Picks side B when closer to target");
+        assertEquals(1, VillagerWorkModule.pickDoorCrossSideIndex(4.0, false, 25.0, true),
+                "Skips unsafe side A and picks safe side B");
+        assertEquals(-1, VillagerWorkModule.pickDoorCrossSideIndex(4.0, false, 9.0, false),
+                "Returns -1 when neither side is safe");
     }
 
     private static void assertTrue(boolean cond, String msg) {

@@ -2,6 +2,7 @@ package com.novisvet.kolbidjon;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -185,6 +186,7 @@ public class SultanateModule implements Listener, TabCompleter {
     );
 
     public static final int DEFAULT_VILLAGER_SATIETY = 85;
+    public static final long BED_CHUNK_RESCAN_TTL_MS = 60_000L;
 
     private static final Set<Material> HEARTY_VILLAGER_FOODS = Set.of(
             Material.BREAD,
@@ -261,6 +263,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<String, Long> lastBellRingAt = new HashMap<>();
     private final Map<String, Map<String, Integer>> cachedChunkVillagers = new HashMap<>();
     private final Map<String, Map<String, Integer>> cachedChunkBeds = new HashMap<>();
+    private final Map<String, Long> bedChunkRescanAt = new HashMap<>();
     private final Map<UUID, Location> villagerSeekingFood = new HashMap<>();
     private final Map<UUID, Long> villagerSeekingFoodSince = new HashMap<>();
     private final Map<String, Long> lastHungerWarningAt = new HashMap<>();
@@ -918,11 +921,11 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     public double getNaturalGrowthChance() {
-        return Math.max(0.0, Math.min(1.0, plugin.getConfig().getDouble("sultanate.natural-growth-chance", 0.20)));
+        return Math.max(0.0, Math.min(1.0, plugin.getConfig().getDouble("sultanate.natural-growth-chance", 0.06)));
     }
 
     public int getNaturalGrowthCooldownMinutes() {
-        return Math.max(1, plugin.getConfig().getInt("sultanate.natural-growth-cooldown-minutes", 25));
+        return Math.max(1, plugin.getConfig().getInt("sultanate.natural-growth-cooldown-minutes", 180));
     }
 
     public int getNaturalGrowthMinHappiness() {
@@ -1365,14 +1368,60 @@ public class SultanateModule implements Listener, TabCompleter {
         }, 100L);
     }
 
+    public static int computeChunkSectionIndex(int worldY, int minWorldHeight) {
+        return (worldY - minWorldHeight) >> 4;
+    }
+
+    public static boolean shouldRescanBedChunk(boolean hasCachedValue, long nowMs, long lastScannedMs, long ttlMs) {
+        if (!hasCachedValue || lastScannedMs <= 0L) return true;
+        return (nowMs - lastScannedMs) >= Math.max(1L, ttlMs);
+    }
+
+    public static String formatCityFoodInfoLine(int avgSatiety, int foodStock, boolean hasBarn) {
+        String satColor = avgSatiety >= 60 ? "§a" : (avgSatiety >= 40 ? "§e" : "§c");
+        if (hasBarn) {
+            return "§6Питание: " + satColor + avgSatiety + "% §7(Амбар + фермеры: §e" + foodStock + " еды§7)";
+        }
+        if (foodStock > 0) {
+            return "§6Питание: " + satColor + avgSatiety + "% §7(из сундуков фермеров: §e" + foodStock + " еды§7 | общий Амбар: §e/city setbarn§7)";
+        }
+        return "§6Питание: " + satColor + avgSatiety + "% §c(нет еды! Поставь Амбар: §e/city setbarn §cили сундук Фермера/Мясника/Рыбака)";
+    }
+
     private int countLiveBedsInChunk(Chunk chunk, int centerY, int cityHeight) {
         if (chunk == null) return 0;
+        World w = chunk.getWorld();
+        if (w == null) return 0;
         int maxDy = Math.max(4, cityHeight);
+        int minWorldY = w.getMinHeight();
+        int maxWorldY = w.getMaxHeight() - 1;
+        int minY = Math.max(minWorldY, centerY - maxDy);
+        int maxY = Math.min(maxWorldY, centerY + maxDy);
+        if (minY > maxY) return 0;
+
+        ChunkSnapshot snap = chunk.getChunkSnapshot(false, false, false);
+        int totalSections = (w.getMaxHeight() - minWorldY) >> 4;
+        int startSec = computeChunkSectionIndex(minY, minWorldY);
+        int endSec = computeChunkSectionIndex(maxY, minWorldY);
         int beds = 0;
-        for (BlockState state : chunk.getTileEntities()) {
-            if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
-            if (Math.abs(state.getY() - centerY) <= maxDy) {
-                beds++;
+
+        for (int secIdx = startSec; secIdx <= endSec; secIdx++) {
+            if (secIdx >= 0 && secIdx < totalSections && snap.isSectionEmpty(secIdx)) {
+                continue;
+            }
+            int secBottomY = Math.max(minY, minWorldY + (secIdx << 4));
+            int secTopY = Math.min(maxY, minWorldY + (secIdx << 4) + 15);
+            for (int y = secBottomY; y <= secTopY; y++) {
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        Material mat = snap.getBlockType(x, y, z);
+                        if (isBedMaterial(mat)
+                                && snap.getBlockData(x, y, z) instanceof Bed bedData
+                                && bedData.getPart() == Bed.Part.HEAD) {
+                            beds++;
+                        }
+                    }
+                }
             }
         }
         return beds;
@@ -1404,6 +1453,7 @@ public class SultanateModule implements Listener, TabCompleter {
         Location center = getCityLocation(cityId, "center");
         if (center != null && center.getWorld() != null && center.getWorld().equals(chunk.getWorld())) {
             liveBeds = countLiveBedsInChunk(chunk, center.getBlockY(), (int) Math.ceil(getCityHeight()));
+            bedChunkRescanAt.put(cityId + "|" + rawKey, System.currentTimeMillis());
         }
         boolean changed = updateChunkCacheInConfig(cityId, rawKey, liveVillagers, liveBeds);
         if (changed && saveSoon) {
@@ -1516,6 +1566,16 @@ public class SultanateModule implements Listener, TabCompleter {
         return "§7Рост: §eнужно >" + villagers + " кроватей";
     }
 
+    public static String formatCooldownDurationRu(int minutes) {
+        int safe = Math.max(0, minutes);
+        if (safe < 60) {
+            return safe + " мин.";
+        }
+        int hours = safe / 60;
+        int rem = safe % 60;
+        return rem == 0 ? (hours + "ч") : (hours + "ч " + rem + "м");
+    }
+
     public static String formatGrowthStatusLine(boolean growthEnabled, int villagers, int beds,
                                                 int growthLimit, int trust, int happiness,
                                                 int cooldownMinutesRemaining) {
@@ -1538,7 +1598,7 @@ public class SultanateModule implements Listener, TabCompleter {
             return "§7Рост: §eнужно >" + villagers + " кроватей";
         }
         if (cooldownMinutesRemaining > 0) {
-            return "§7Рост: §eпауза ~" + cooldownMinutesRemaining + " мин. §7(до " + growthLimit + ")";
+            return "§7Рост: §eпауза ~" + formatCooldownDurationRu(cooldownMinutesRemaining) + " §7(до " + growthLimit + ")";
         }
         if (happiness >= 85) {
             return "§7Рост: §aидёт §6(×2, до " + growthLimit + ")";
@@ -2111,24 +2171,52 @@ public class SultanateModule implements Listener, TabCompleter {
         Location center = getCityLocation(cityId, "center");
         if (center == null || center.getWorld() == null) return null;
         World w = center.getWorld();
+        int minWorldY = w.getMinHeight();
+        int maxWorldY = w.getMaxHeight() - 1;
+        int maxDy = (int) Math.ceil(getCityHeight());
+        int minY = Math.max(minWorldY, center.getBlockY() - maxDy);
+        int maxY = Math.min(maxWorldY, center.getBlockY() + maxDy);
+        int totalSections = (w.getMaxHeight() - minWorldY) >> 4;
+        int startSec = computeChunkSectionIndex(minY, minWorldY);
+        int endSec = computeChunkSectionIndex(maxY, minWorldY);
+        Map<String, Integer> bedCache = cachedChunkBeds.get(cityId);
+
         Location best = null;
         double bestDistSq = Double.MAX_VALUE;
         for (String raw : getCityChunks(cityId)) {
+            if (bedCache != null && bedCache.containsKey(raw) && bedCache.getOrDefault(raw, 0) <= 0
+                    && bedChunkRescanAt.containsKey(cityId + "|" + raw)) {
+                continue;
+            }
             String[] parts = raw.split(":");
             if (parts.length != 3 || !w.getName().equals(parts[0])) continue;
             try {
                 int cx = Integer.parseInt(parts[1]);
                 int cz = Integer.parseInt(parts[2]);
                 if (!w.isChunkLoaded(cx, cz)) continue;
-                for (BlockState state : w.getChunkAt(cx, cz).getTileEntities()) {
-                    if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
-                    Location bedLoc = state.getLocation().add(0.5, 0.2, 0.5);
-                    double dSq = near != null && w.equals(near.getWorld())
-                            ? bedLoc.distanceSquared(near)
-                            : bedLoc.distanceSquared(center);
-                    if (dSq < bestDistSq) {
-                        bestDistSq = dSq;
-                        best = bedLoc;
+                ChunkSnapshot snap = w.getChunkAt(cx, cz).getChunkSnapshot(false, false, false);
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                for (int secIdx = startSec; secIdx <= endSec; secIdx++) {
+                    if (secIdx >= 0 && secIdx < totalSections && snap.isSectionEmpty(secIdx)) continue;
+                    int secBottomY = Math.max(minY, minWorldY + (secIdx << 4));
+                    int secTopY = Math.min(maxY, minWorldY + (secIdx << 4) + 15);
+                    for (int y = secBottomY; y <= secTopY; y++) {
+                        for (int x = 0; x < 16; x++) {
+                            for (int z = 0; z < 16; z++) {
+                                Material mat = snap.getBlockType(x, y, z);
+                                if (!isBedMaterial(mat)) continue;
+                                if (!(snap.getBlockData(x, y, z) instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
+                                Location bedLoc = new Location(w, baseX + x + 0.5, y + 0.2, baseZ + z + 0.5);
+                                double dSq = near != null && w.equals(near.getWorld())
+                                        ? bedLoc.distanceSquared(near)
+                                        : bedLoc.distanceSquared(center);
+                                if (dSq < bestDistSq) {
+                                    bestDistSq = dSq;
+                                    best = bedLoc;
+                                }
+                            }
+                        }
                     }
                 }
             } catch (NumberFormatException ignored) {}
@@ -2476,6 +2564,7 @@ public class SultanateModule implements Listener, TabCompleter {
                         Integer bedsInChunk = null;
                         if (cw.equals(center.getWorld())) {
                             bedsInChunk = countLiveBedsInChunk(chunk, centerY, cityHeight);
+                            bedChunkRescanAt.put(cityId + "|" + raw, System.currentTimeMillis());
                             loadedLiveBeds.put(raw, bedsInChunk);
                         }
                         if (updateChunkCacheInConfig(cityId, raw, inChunk, bedsInChunk)) {
@@ -2666,11 +2755,13 @@ public class SultanateModule implements Listener, TabCompleter {
         World w = center.getWorld();
         if (w == null) return 0;
         int cityHeight = (int) Math.ceil(getCityHeight());
+        long nowMs = System.currentTimeMillis();
         Set<String> ownedRaw = cityId != null ? getCityChunks(cityId) : Collections.emptySet();
         if (cityId != null && !ownedRaw.isEmpty()) {
             Map<String, Integer> liveCounts = new HashMap<>();
             Map<String, Integer> cache = cachedChunkBeds.computeIfAbsent(cityId, k -> new HashMap<>());
             int centerY = center.getBlockY();
+            boolean anyUpdated = false;
             for (String raw : ownedRaw) {
                 if (raw == null) continue;
                 String[] parts = raw.split(":");
@@ -2679,11 +2770,25 @@ public class SultanateModule implements Listener, TabCompleter {
                     int cx = Integer.parseInt(parts[1]);
                     int cz = Integer.parseInt(parts[2]);
                     if (!w.isChunkLoaded(cx, cz)) continue;
-                    int inChunk = countLiveBedsInChunk(w.getChunkAt(cx, cz), centerY, cityHeight);
+                    String rescanKey = cityId + "|" + raw;
+                    boolean hasCached = cache.containsKey(raw);
+                    long lastScan = bedChunkRescanAt.getOrDefault(rescanKey, 0L);
+                    int inChunk;
+                    if (shouldRescanBedChunk(hasCached, nowMs, lastScan, BED_CHUNK_RESCAN_TTL_MS)) {
+                        inChunk = countLiveBedsInChunk(w.getChunkAt(cx, cz), centerY, cityHeight);
+                        bedChunkRescanAt.put(rescanKey, nowMs);
+                        if (updateChunkCacheInConfig(cityId, raw, null, inChunk)) {
+                            anyUpdated = true;
+                        }
+                    } else {
+                        inChunk = cache.getOrDefault(raw, 0);
+                    }
                     liveCounts.put(raw, inChunk);
-                    cache.put(raw, inChunk);
                 } catch (NumberFormatException ignored) {
                 }
+            }
+            if (anyUpdated) {
+                scheduleChunkCacheSave();
             }
             return mergeChunkCounts(ownedRaw, liveCounts, cache);
         }
@@ -2696,21 +2801,7 @@ public class SultanateModule implements Listener, TabCompleter {
             int chunkX = unpackChunkX(key);
             int chunkZ = unpackChunkZ(key);
             if (!w.isChunkLoaded(chunkX, chunkZ)) continue;
-            for (BlockState state : w.getChunkAt(chunkX, chunkZ).getTileEntities()) {
-                if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
-                Location bed = state.getLocation();
-                if (!isBedCountedForCity(false, bed.getBlockX(), bed.getBlockY(), bed.getBlockZ(),
-                        center.getBlockX(), center.getBlockY(), center.getBlockZ(),
-                        radius, bedHeight, cityHeight)) {
-                    continue;
-                }
-                beds++;
-            }
-        }
-        if (beds == 0) {
-            // Fallback is deliberately capped: the normal path reads loaded chunk tile entities.
-            // A full 97x97x65 brute-force scan every 90s was a measurable lag spike.
-            beds = scanBedsByBlocks(center, Math.min(radius, 24), Math.min(bedHeight, 16));
+            beds += countLiveBedsInChunk(w.getChunkAt(chunkX, chunkZ), center.getBlockY(), bedHeight);
         }
         return beds;
     }
@@ -3657,9 +3748,7 @@ public class SultanateModule implements Listener, TabCompleter {
             player.sendMessage("§dКровати: §f" + bedsCount + " §7| " + growthStatus);
             int avgSatiety = getCityAverageSatiety(cityId);
             int foodStock = getCityAvailableFoodCount(cityId);
-            String satColor = avgSatiety >= 60 ? "§a" : (avgSatiety >= 40 ? "§e" : "§c");
-            player.sendMessage("§6Питание: " + satColor + avgSatiety + "% §7(запас: §e" + foodStock + " §7еды"
-                    + (hasCityBarn(cityId) ? "§7, Амбар §a✔" : "§7, §e/city setbarn") + "§7)");
+            player.sendMessage(formatCityFoodInfoLine(avgSatiety, foodStock, hasCityBarn(cityId)));
             player.sendMessage("§eВера: §f" + ReligionModule.Faith.fromString(faith).getDisplay() + " §7| §aДоверие: §f" + trust + " §7| §eДанники: §f" + vassals + "/" + maxVassals(cityId));
             player.sendMessage("§dСоюзники: §f" + (allies.isEmpty() ? "нет" : String.join(", ", allies)));
             player.sendMessage("§7Меню: §e/city §7| Карта: §f/city map §7| Чанк: §f/city buychunk §7| Стиль: §f/city type");
@@ -4623,11 +4712,55 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBedBlockPlace(BlockPlaceEvent event) {
+        if (!isBedMaterial(event.getBlock().getType())) return;
+        scheduleBedChunkRefresh(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBedBlockBreak(BlockBreakEvent event) {
+        if (!isBedMaterial(event.getBlock().getType())) return;
+        scheduleBedChunkRefresh(event.getBlock());
+    }
+
+    private void scheduleBedChunkRefresh(Block block) {
+        if (block == null || !plugin.isEnabled()) return;
+        World w = block.getWorld();
+        int cx = block.getX() >> 4;
+        int cz = block.getZ() >> 4;
+        Set<Long> chunkKeys = new LinkedHashSet<>();
+        chunkKeys.add(packChunkKey(cx, cz));
+        // If bed straddles a chunk border, refresh adjacent half's chunk too
+        if (block.getBlockData() instanceof Bed bedData) {
+            BlockFace dir = bedData.getPart() == Bed.Part.HEAD ? bedData.getFacing().getOppositeFace() : bedData.getFacing();
+            Block other = block.getRelative(dir);
+            chunkKeys.add(packChunkKey(other.getX() >> 4, other.getZ() >> 4));
+        }
+        for (long ck : chunkKeys) {
+            int kCx = unpackChunkX(ck);
+            int kCz = unpackChunkZ(ck);
+            String cityId = findCityAtChunk(w, kCx, kCz);
+            if (cityId == null) continue;
+            String raw = getChunkKey(w.getName(), kCx, kCz);
+            bedChunkRescanAt.remove(cityId + "|" + raw);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (w.isChunkLoaded(kCx, kCz)) {
+                    refreshOwnedChunkCache(cityId, w.getChunkAt(kCx, kCz), null, true);
+                }
+            }, 1L);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onCityChunkLoad(ChunkLoadEvent event) {
         Chunk chunk = event.getChunk();
         String cityId = findCityAtChunk(chunk);
         if (cityId == null || !plugin.isEnabled()) return;
+        String raw = getChunkKey(chunk);
+        if (raw != null) {
+            bedChunkRescanAt.remove(cityId + "|" + raw);
+        }
         World w = chunk.getWorld();
         int cx = chunk.getX();
         int cz = chunk.getZ();

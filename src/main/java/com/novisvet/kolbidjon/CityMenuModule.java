@@ -214,8 +214,10 @@ public class CityMenuModule implements Listener {
         passportLore.add("§2Казна: §a" + treasury + " изумр. §8| §bРайонов: §f" + distinctDistricts);
         passportLore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers + "/" + villagerCap);
         String foodColor = hBreakdown.avgSatiety() >= 60 ? "§a" : (hBreakdown.avgSatiety() >= 30 ? "§e" : "§c");
+        String foodSourceHint = CityDistrictModule.formatFoodSourceHint(sultanate.hasCityBarn(cityId), hBreakdown.foodStock());
         passportLore.add("§dКровати: §f" + beds + " §8| " + growthLine);
         passportLore.add("§6Питание: " + foodColor + hBreakdown.avgSatiety() + "% §8(запас: §f" + hBreakdown.foodStock() + " еды§8)");
+        passportLore.add(foodSourceHint);
         passportLore.add("");
         passportLore.add("§aБонус типа: §f" + type.getBonusDescription());
         passportLore.add("§6Перк уровня: §f" + CityDiplomacyAndEventsModule.levelPerkDescription(level));
@@ -233,6 +235,7 @@ public class CityMenuModule implements Listener {
         happinessLore.add("");
         happinessLore.add("§eИз чего складывается:");
         happinessLore.addAll(CityDistrictModule.formatHappinessBreakdownLines(hBreakdown));
+        happinessLore.add(foodSourceHint);
         happinessLore.add("");
         happinessLore.add("§aАктивные эффекты:");
         happinessLore.addAll(CityDistrictModule.formatHappinessActivePerks(happiness));

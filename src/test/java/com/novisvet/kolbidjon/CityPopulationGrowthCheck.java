@@ -30,6 +30,8 @@ public class CityPopulationGrowthCheck {
         testFoodSatietyValueAndClamp();
         testComputeCityFoodHappinessDelta();
         testShouldFallbackToCachedFoodStock();
+        testChunkSectionIndexAndBedRescanTtl();
+        testFormatCityFoodInfoLine();
         System.out.println("CityPopulationGrowthCheck PASSED!");
     }
 
@@ -195,22 +197,28 @@ public class CityPopulationGrowthCheck {
     }
 
     private static void testEffectiveGrowthCooldownAndChanceScaling() {
-        // Cooldown scaling with default base 25m
+        // Cooldown scaling with default base 25m and new very-rare default 180m
         assertEquals(12, SultanateModule.effectiveGrowthCooldownMinutes(25, 85), "Happiness 85 -> 12m");
         assertEquals(12, SultanateModule.effectiveGrowthCooldownMinutes(25, 100), "Happiness 100 -> 12m");
         assertEquals(18, SultanateModule.effectiveGrowthCooldownMinutes(25, 70), "Happiness 70 -> 18m");
         assertEquals(18, SultanateModule.effectiveGrowthCooldownMinutes(25, 84), "Happiness 84 -> 18m");
         assertEquals(25, SultanateModule.effectiveGrowthCooldownMinutes(25, 69), "Happiness 69 -> 25m");
         assertEquals(25, SultanateModule.effectiveGrowthCooldownMinutes(25, 0), "Happiness 0 -> 25m");
+        assertEquals(86, SultanateModule.effectiveGrowthCooldownMinutes(180, 85), "180m Golden Age -> 86m");
+        assertEquals(130, SultanateModule.effectiveGrowthCooldownMinutes(180, 70), "180m Prosperity -> 130m");
+        assertEquals(180, SultanateModule.effectiveGrowthCooldownMinutes(180, 60), "180m Normal -> 180m");
         assertEquals(5, SultanateModule.effectiveGrowthCooldownMinutes(2, 90), "Minimum boosted cooldown is 5m");
         assertEquals(1, SultanateModule.effectiveGrowthCooldownMinutes(0, 50), "Minimum base cooldown is 1m");
 
-        // Chance scaling with default base 0.20
+        // Chance scaling with 0.20 and new very-rare default 0.06
         assertApprox(0.40, SultanateModule.effectiveGrowthChance(0.20, 85), "Happiness 85 -> 0.40");
         assertApprox(0.40, SultanateModule.effectiveGrowthChance(0.20, 100), "Happiness 100 -> 0.40");
         assertApprox(0.30, SultanateModule.effectiveGrowthChance(0.20, 70), "Happiness 70 -> 0.30");
         assertApprox(0.30, SultanateModule.effectiveGrowthChance(0.20, 84), "Happiness 84 -> 0.30");
         assertApprox(0.20, SultanateModule.effectiveGrowthChance(0.20, 69), "Happiness 69 -> 0.20");
+        assertApprox(0.12, SultanateModule.effectiveGrowthChance(0.06, 85), "0.06 Golden Age -> 0.12");
+        assertApprox(0.09, SultanateModule.effectiveGrowthChance(0.06, 70), "0.06 Prosperity -> 0.09");
+        assertApprox(0.06, SultanateModule.effectiveGrowthChance(0.06, 60), "0.06 Normal -> 0.06");
         assertApprox(1.0, SultanateModule.effectiveGrowthChance(0.80, 90), "Chance clamped at 1.0");
         assertApprox(0.0, SultanateModule.effectiveGrowthChance(-0.2, 90), "Negative chance clamped at 0.0");
     }
@@ -299,6 +307,17 @@ public class CityPopulationGrowthCheck {
 
         String cooldown = SultanateModule.formatGrowthStatusLine(true, 6, 10, 12, 100, 80, 14);
         assertTrue(cooldown.contains("14") && cooldown.contains("мин"), "Cooldown 7-arg: " + cooldown);
+
+        String cooldownExactHours = SultanateModule.formatGrowthStatusLine(true, 6, 10, 12, 100, 60, 180);
+        assertTrue(cooldownExactHours.contains("3ч") && !cooldownExactHours.contains("180"), "Exact hours cooldown: " + cooldownExactHours);
+
+        String cooldownHoursMins = SultanateModule.formatGrowthStatusLine(true, 6, 10, 12, 100, 75, 135);
+        assertTrue(cooldownHoursMins.contains("2ч 15м"), "Hours+mins cooldown: " + cooldownHoursMins);
+
+        assertEquals("3ч", SultanateModule.formatCooldownDurationRu(180), "180m -> 3ч");
+        assertEquals("2ч 15м", SultanateModule.formatCooldownDurationRu(135), "135m -> 2ч 15м");
+        assertEquals("1ч 26м", SultanateModule.formatCooldownDurationRu(86), "86m -> 1ч 26м");
+        assertEquals("45 мин.", SultanateModule.formatCooldownDurationRu(45), "45m -> 45 мин.");
 
         String activeNormal = SultanateModule.formatGrowthStatusLine(true, 6, 10, 12, 100, 60, 0);
         assertTrue(activeNormal.contains("идёт") && activeNormal.contains("12"), "Active normal 7-arg: " + activeNormal);
@@ -389,6 +408,39 @@ public class CityPopulationGrowthCheck {
         // Containers found -> live count is real
         assertTrue(!SultanateModule.shouldFallbackToCachedFoodStock(1, 0, true, true), "Loaded container found -> live count");
         assertTrue(!SultanateModule.shouldFallbackToCachedFoodStock(2, 5, false, false), "Loaded worker containers found -> live count");
+    }
+
+    private static void testChunkSectionIndexAndBedRescanTtl() {
+        // Overworld minHeight = -64
+        assertEquals(0, SultanateModule.computeChunkSectionIndex(-64, -64), "Overworld y=-64 -> sec 0");
+        assertEquals(0, SultanateModule.computeChunkSectionIndex(-49, -64), "Overworld y=-49 -> sec 0");
+        assertEquals(1, SultanateModule.computeChunkSectionIndex(-48, -64), "Overworld y=-48 -> sec 1");
+        assertEquals(4, SultanateModule.computeChunkSectionIndex(0, -64), "Overworld y=0 -> sec 4");
+        assertEquals(8, SultanateModule.computeChunkSectionIndex(64, -64), "Overworld y=64 -> sec 8");
+        assertEquals(23, SultanateModule.computeChunkSectionIndex(319, -64), "Overworld y=319 -> sec 23");
+        // Nether minHeight = 0
+        assertEquals(0, SultanateModule.computeChunkSectionIndex(0, 0), "Nether y=0 -> sec 0");
+        assertEquals(4, SultanateModule.computeChunkSectionIndex(64, 0), "Nether y=64 -> sec 4");
+
+        long now = 200_000L;
+        long ttl = SultanateModule.BED_CHUNK_RESCAN_TTL_MS;
+        assertTrue(SultanateModule.shouldRescanBedChunk(false, now, now - 1_000L, ttl), "Missing cache triggers scan");
+        assertTrue(SultanateModule.shouldRescanBedChunk(true, now, 0L, ttl), "Invalidated/boot cache triggers scan");
+        assertTrue(!SultanateModule.shouldRescanBedChunk(true, now, now - (ttl - 1L), ttl), "Within TTL uses cache");
+        assertTrue(SultanateModule.shouldRescanBedChunk(true, now, now - ttl, ttl), "At TTL triggers rescan");
+    }
+
+    private static void testFormatCityFoodInfoLine() {
+        String withBarn = SultanateModule.formatCityFoodInfoLine(85, 42, true);
+        assertTrue(withBarn.contains("Амбар + фермеры") && withBarn.contains("42"), "With barn: " + withBarn);
+
+        String farmersOnly = SultanateModule.formatCityFoodInfoLine(75, 18, false);
+        assertTrue(farmersOnly.contains("сундуков фермеров") && farmersOnly.contains("/city setbarn") && farmersOnly.contains("18"),
+                "Farmers only: " + farmersOnly);
+
+        String noFood = SultanateModule.formatCityFoodInfoLine(30, 0, false);
+        assertTrue(noFood.contains("нет еды") && noFood.contains("/city setbarn") && noFood.contains("Фермера"),
+                "No food: " + noFood);
     }
 
     private static void assertTrue(boolean cond, String msg) {

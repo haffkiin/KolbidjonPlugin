@@ -390,8 +390,8 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.bed-height", 32.0);
         getConfig().addDefault("sultanate.natural-growth-enabled", true);
         getConfig().addDefault("sultanate.natural-growth-max", 12);
-        getConfig().addDefault("sultanate.natural-growth-chance", 0.20);
-        getConfig().addDefault("sultanate.natural-growth-cooldown-minutes", 25);
+        getConfig().addDefault("sultanate.natural-growth-chance", 0.06);
+        getConfig().addDefault("sultanate.natural-growth-cooldown-minutes", 180);
         getConfig().addDefault("sultanate.natural-growth-min-happiness", 55);
         getConfig().addDefault("sultanate.hunger-enabled", true);
         getConfig().addDefault("sultanate.hunger-decay-per-cycle", 6);

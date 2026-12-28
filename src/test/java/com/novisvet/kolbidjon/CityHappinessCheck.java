@@ -277,5 +277,19 @@ public final class CityHappinessCheck {
         List<String> lowPerks = CityDistrictModule.formatHappinessActivePerks(low.total());
         check(lowPerks.stream().anyMatch(s -> s.contains("55%") || s.contains("приостановлен")),
                 "Low happiness perks explain growth pause");
+
+        // Food source clarity hints
+        String noBarnNoFood = CityDistrictModule.formatFoodSourceHint(false, 0);
+        check(noBarnNoFood.contains("/city setbarn") && noBarnNoFood.contains("Фермера"),
+                "No barn + 0 food must tell player to use /city setbarn or worker chests: " + noBarnNoFood);
+        String workerFoodOnly = CityDistrictModule.formatFoodSourceHint(false, 12);
+        check(workerFoodOnly.contains("Фермера") && workerFoodOnly.contains("/city setbarn"),
+                "Worker food only explains source + optional barn: " + workerFoodOnly);
+        String barnWithFood = CityDistrictModule.formatFoodSourceHint(true, 30);
+        check(barnWithFood.contains("Амбар") && barnWithFood.contains("Фермера"),
+                "Barn + food explains both sources: " + barnWithFood);
+        String emptyBarn = CityDistrictModule.formatFoodSourceHint(true, 0);
+        check(emptyBarn.contains("пуст") && emptyBarn.contains("/city setbarn"),
+                "Empty barn tells player to restock: " + emptyBarn);
     }
 }

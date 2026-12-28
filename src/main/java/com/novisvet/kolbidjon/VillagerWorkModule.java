@@ -1,5 +1,6 @@
 package com.novisvet.kolbidjon;
 
+import com.destroystokyo.paper.entity.Pathfinder;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -12,7 +13,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.Openable;
+import org.bukkit.block.data.type.Door;
+import org.bukkit.block.data.type.Snow;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -37,6 +41,7 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -111,17 +116,25 @@ public class VillagerWorkModule implements Listener {
     }
 
     private record FarmScanResult(
-            Location nearestMature,
-            Location nearestEmptyFarmland,
-            Location nearestGrowing,
+            List<Location> matureCandidates,
+            List<Location> emptyFarmlandCandidates,
+            List<Location> growingCandidates,
             Material dominantCrop,
             boolean hasAnyFarmBlock
-    ) {}
+    ) {
+        Location nearestMature() { return matureCandidates.isEmpty() ? null : matureCandidates.get(0); }
+        Location nearestEmptyFarmland() { return emptyFarmlandCandidates.isEmpty() ? null : emptyFarmlandCandidates.get(0); }
+        Location nearestGrowing() { return growingCandidates.isEmpty() ? null : growingCandidates.get(0); }
+    }
 
     private static final class WorkerState {
         Phase phase = Phase.TO_INTERIOR;
         Location targetLoc = null;
         Location effectLoc = null;
+        Location doorEntryWaypoint = null;
+        Location doorExitWaypoint = null;
+        Location lastMoveDest = null;
+        long lastMoveIssuedAt = 0L;
         long phaseStartedAt = 0L;
         long phaseDurationMs = 0L;
         long lastProgressAt = 0L;
@@ -134,6 +147,8 @@ public class VillagerWorkModule implements Listener {
         long lastScanAt = 0L;
         long lastFarmScanAt = 0L;
         boolean lastFarmHasBlocks = false;
+        List<Location> cachedFarmDoors = Collections.emptyList();
+        long lastDoorScanAt = 0L;
         int inWaterSeconds = 0;
         String status = "Готовится к смене";
         int producedToday = 0;
@@ -555,11 +570,25 @@ public class VillagerWorkModule implements Listener {
         };
     }
 
+    public static boolean isWalkableSnowLayer(Material mat, int layers) {
+        return mat == Material.SNOW && layers >= 1 && layers <= 4;
+    }
+
     public static boolean isSafeStandSpot(Material floorMat, boolean floorSolid,
                                           Material feetMat, boolean feetPassable,
                                           Material headMat, boolean headPassable) {
+        return isSafeStandSpotWithSnow(floorMat, floorSolid, feetMat, feetPassable, 0, headMat, headPassable);
+    }
+
+    public static boolean isSafeStandSpotWithSnow(Material floorMat, boolean floorSolid,
+                                                  Material feetMat, boolean feetPassable, int feetSnowLayers,
+                                                  Material headMat, boolean headPassable) {
         if (floorMat == null || !floorSolid || isHazardousWalkBlock(floorMat)) return false;
-        if (feetMat != null && (!feetPassable || isHazardousWalkBlock(feetMat))) return false;
+        if (feetMat != null) {
+            if (isHazardousWalkBlock(feetMat)) return false;
+            boolean feetOk = feetPassable || isWalkableSnowLayer(feetMat, feetSnowLayers) || isHarvestableCrop(feetMat);
+            if (!feetOk) return false;
+        }
         if (headMat != null && (!headPassable || isHazardousWalkBlock(headMat))) return false;
         return true;
     }
@@ -636,14 +665,61 @@ public class VillagerWorkModule implements Listener {
     }
 
     public static boolean isBlockingBarrier(Material mat, boolean solid, boolean passable, boolean isOpenDoorOrGate) {
+        return isBlockingBarrier(mat, solid, passable, isOpenDoorOrGate, 0);
+    }
+
+    public static boolean isBlockingBarrier(Material mat, boolean solid, boolean passable,
+                                            boolean isOpenDoorOrGate, int snowLayers) {
         if (mat == null || mat == Material.AIR || mat == Material.CAVE_AIR || mat == Material.VOID_AIR) return false;
         if (isOpenDoorOrGate) return false;
+        if (isWalkableSnowLayer(mat, snowLayers)) return false;
         if (passable) return false;
         if (solid) return true;
         String name = mat.name();
         return name.contains("GLASS") || name.contains("PANE") || name.equals("IRON_BARS")
                 || name.endsWith("_WALL") || name.endsWith("_FENCE")
-                || name.endsWith("_DOOR") || name.endsWith("_FENCE_GATE");
+                || name.endsWith("_DOOR") || name.endsWith("_FENCE_GATE")
+                || mat == Material.SNOW;
+    }
+
+    public static boolean isDiagonalCornerClear(boolean cornerABlocked, boolean cornerBBlocked) {
+        return !(cornerABlocked && cornerBBlocked);
+    }
+
+    public static boolean isPathEndpointAccessible(boolean hasPath,
+                                                   double finalToTargetHoriz,
+                                                   double finalToTargetVert,
+                                                   boolean clearLineFromFinal,
+                                                   double maxReachHoriz,
+                                                   double maxReachVert) {
+        return hasPath
+                && clearLineFromFinal
+                && finalToTargetHoriz <= maxReachHoriz
+                && finalToTargetVert <= maxReachVert;
+    }
+
+    public static boolean shouldReissueMove(boolean hasActivePath, boolean sameDestination, long msSinceLastIssue) {
+        return !hasActivePath || !sameDestination || msSinceLastIssue >= 3000L;
+    }
+
+    public static double approachScore(int dx, int dz, int dy, double refDistSq) {
+        double diagonalPenalty = (dx != 0 && dz != 0) ? 3.0 : 0.0;
+        double targetPenalty = (dx * dx + dz * dz) * 2.0 + diagonalPenalty + Math.abs(dy) * 0.8;
+        return targetPenalty + refDistSq * 0.12;
+    }
+
+    public static long unreachableCooldownMs(boolean blockedByBarrier) {
+        return blockedByBarrier ? 50_000L : 30_000L;
+    }
+
+    public static int pickDoorCrossSideIndex(double distSideASq, boolean sideASafe,
+                                             double distSideBSq, boolean sideBSafe) {
+        if (sideASafe && sideBSafe) {
+            return distSideASq <= distSideBSq ? 0 : 1;
+        }
+        if (sideASafe) return 0;
+        if (sideBSafe) return 1;
+        return -1;
     }
 
     public static boolean canInteractWithBlock(double distHoriz, double distVert,
@@ -1340,10 +1416,10 @@ public class VillagerWorkModule implements Listener {
                     st.status = "FISHERMAN".equals(profile.professionKey()) && isWaterOrIceBlock(workBlock)
                             ? "Идёт к воде на рыбалку"
                             : "Обходит мастерскую";
-                    moveVillagerTo(v, st.targetLoc, 0.78);
+                    moveVillagerSmart(v, st, st.targetLoc, 0.78, now);
                     return;
                 }
-                moveVillagerTo(v, st.targetLoc, 0.78);
+                moveVillagerSmart(v, st, st.targetLoc, 0.78, now);
                 updateMoveProgress(v, st, now);
                 long stuckMs = now - st.lastProgressAt;
                 Location blockTarget = st.effectLoc != null ? st.effectLoc : st.targetLoc;
@@ -1403,7 +1479,7 @@ public class VillagerWorkModule implements Listener {
             case TO_STATION -> {
                 Location approach = resolveSafeApproach(stationLoc, v.getLocation());
                 Location dest = approach != null ? approach : stationLoc;
-                moveVillagerTo(v, dest, 0.80);
+                moveVillagerSmart(v, st, dest, 0.80, now);
                 updateMoveProgress(v, st, now);
                 long stuckMs = now - st.lastProgressAt;
                 if (hasDirectAccess(v.getLocation(), stationLoc, 1.9, 2.0)) {
@@ -1444,7 +1520,7 @@ public class VillagerWorkModule implements Listener {
             case TO_CHEST -> {
                 Location approach = resolveSafeApproach(chestLoc, v.getLocation());
                 Location dest = approach != null ? approach : chestLoc;
-                moveVillagerTo(v, dest, 0.80);
+                moveVillagerSmart(v, st, dest, 0.80, now);
                 updateMoveProgress(v, st, now);
                 long stuckMs = now - st.lastProgressAt;
                 if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
@@ -1508,40 +1584,56 @@ public class VillagerWorkModule implements Listener {
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (scan.nearestMature() != null && st.cropsHarvestedTrip < 6) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
+                    Location nextMature = st.cropsHarvestedTrip < 6
+                            ? pickReachableFarmTarget(v, bounds, scan.matureCandidates(), st, now)
+                            : null;
+                    if (nextMature != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_CROP, nextMature, now, "Собирает урожай на ферме");
                         return true;
                     }
-                    if (st.bonemealPouch > 0 && st.cropsHarvestedTrip < 6 && scan.nearestGrowing() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                    Location nextGrow = (st.bonemealPouch > 0 && st.cropsHarvestedTrip < 6)
+                            ? pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now)
+                            : null;
+                    if (nextGrow != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
                         return true;
                     }
                     if (!st.harvestBasket.isEmpty()) {
-                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                         return true;
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     st.phaseStartedAt = now;
                     return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
 
-                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
-                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.95, 1.9);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
                 if (stuck) {
-                    // Never harvest through glass/walls or from afar: mark unreachable and pick another crop!
-                    markUnreachable(st, st.targetLoc, now);
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, st.targetLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
+                        return true;
+                    }
+                    // Never harvest through glass/walls or circle glass: blacklist cluster for 50s!
+                    markUnreachableCluster(st, st.targetLoc, now, unreachableCooldownMs(true));
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     return true;
                 }
 
                 if (arrived) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, st.targetLoc);
                     harvestCropAndReplant(v, st.targetLoc.getBlock(), st);
                     st.cropsHarvestedTrip++;
@@ -1550,23 +1642,31 @@ public class VillagerWorkModule implements Listener {
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (st.cropsHarvestedTrip < 6 && scan.nearestMature() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
-                    } else if (st.cropsHarvestedTrip < 6 && st.bonemealPouch > 0 && scan.nearestGrowing() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                    Location nextMature = st.cropsHarvestedTrip < 6
+                            ? pickReachableFarmTarget(v, bounds, scan.matureCandidates(), st, now)
+                            : null;
+                    if (nextMature != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_CROP, nextMature, now, "Собирает урожай на ферме");
                     } else {
-                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        Location nextGrow = (st.cropsHarvestedTrip < 6 && st.bonemealPouch > 0)
+                                ? pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now)
+                                : null;
+                        if (nextGrow != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
+                        } else {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        }
                     }
                 }
                 return true;
             }
             case FARM_DEPOSIT_HARVEST -> {
-                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
-                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 2.0, 2.0)) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     boolean deposited = depositHarvestBasket(v, chestLoc, st, cityHappiness);
@@ -1580,6 +1680,15 @@ public class VillagerWorkModule implements Listener {
                         st.phase = Phase.FARM_PATROL;
                     }
                 } else if (isMoveStuck(elapsed, stuckMs)) {
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, chestLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
+                        return true;
+                    }
+                    clearDoorWaypoints(st);
                     st.status = "§eНе может подойти к сундуку";
                     st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
@@ -1587,12 +1696,12 @@ public class VillagerWorkModule implements Listener {
                 return true;
             }
             case FARM_FETCH_BONEMEAL -> {
-                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
-                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 2.0, 2.0)) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     int taken = fetchBonemealFromChest(chestLoc, 4 - st.bonemealPouch);
@@ -1601,8 +1710,9 @@ public class VillagerWorkModule implements Listener {
                         FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                         st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                         st.lastFarmScanAt = now;
-                        if (scan.nearestGrowing() != null) {
-                            beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                        Location nextGrow = pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now);
+                        if (nextGrow != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
                             return true;
                         }
                     }
@@ -1610,6 +1720,15 @@ public class VillagerWorkModule implements Listener {
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
                 } else if (isMoveStuck(elapsed, stuckMs)) {
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, chestLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
+                        return true;
+                    }
+                    clearDoorWaypoints(st);
                     st.status = "§eНе может подойти к сундуку";
                     st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
@@ -1619,11 +1738,12 @@ public class VillagerWorkModule implements Listener {
             case FARM_TO_BONEMEAL -> {
                 if (st.bonemealPouch <= 0) {
                     if (!st.harvestBasket.isEmpty()) {
-                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                         return true;
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     st.phaseStartedAt = now;
                     return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
@@ -1631,80 +1751,109 @@ public class VillagerWorkModule implements Listener {
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (scan.nearestGrowing() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
+                    Location nextGrow = pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now);
+                    if (nextGrow != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
                         return true;
                     }
                     if (!st.harvestBasket.isEmpty()) {
-                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                         return true;
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     st.phaseStartedAt = now;
                     return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
 
-                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
-                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.95, 1.9);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
                 if (stuck) {
-                    markUnreachable(st, st.targetLoc, now);
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, st.targetLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
+                        return true;
+                    }
+                    markUnreachableCluster(st, st.targetLoc, now, unreachableCooldownMs(true));
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     return true;
                 }
 
                 if (arrived) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, st.targetLoc);
                     applyBonemealToCrop(v, st.targetLoc.getBlock(), st);
                     Block bonemealed = st.targetLoc.getBlock();
                     st.targetLoc = null;
 
                     if (isMatureCropBlock(bonemealed)) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, bonemealed.getLocation(), now, "Собирает урожай на ферме");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_CROP, bonemealed.getLocation(), now, "Собирает урожай на ферме");
                         return true;
                     }
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (scan.nearestMature() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
-                    } else if (st.bonemealPouch > 0 && scan.nearestGrowing() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
-                    } else if (!st.harvestBasket.isEmpty()) {
-                        beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                    Location nextMature = pickReachableFarmTarget(v, bounds, scan.matureCandidates(), st, now);
+                    if (nextMature != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_CROP, nextMature, now, "Собирает урожай на ферме");
                     } else {
-                        st.phase = Phase.FARM_PATROL;
-                        st.phaseStartedAt = now;
+                        Location nextGrow = st.bonemealPouch > 0
+                                ? pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now)
+                                : null;
+                        if (nextGrow != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
+                        } else if (!st.harvestBasket.isEmpty()) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                        } else {
+                            st.phase = Phase.FARM_PATROL;
+                            st.phaseStartedAt = now;
+                        }
                     }
                 }
                 return true;
             }
             case FARM_FETCH_SEEDS -> {
-                Location approach = resolveSafeApproach(chestLoc, v.getLocation());
-                moveVillagerTo(v, approach != null ? approach : chestLoc, 0.82);
+                stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
-                if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
+                if (hasDirectAccess(v.getLocation(), chestLoc, 2.0, 2.0)) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (fetchSeedsFromChest(chestLoc, scan.dominantCrop(), st) > 0 && scan.nearestEmptyFarmland() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
-                        return true;
+                    if (fetchSeedsFromChest(chestLoc, scan.dominantCrop(), st) > 0) {
+                        Location nextEmpty = pickReachableFarmTarget(v, bounds, scan.emptyFarmlandCandidates(), st, now);
+                        if (nextEmpty != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_PLANT, nextEmpty, now, "Засаживает пустые грядки");
+                            return true;
+                        }
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
                 } else if (isMoveStuck(elapsed, stuckMs)) {
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, chestLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, chestLoc, 0.84, now);
+                        return true;
+                    }
+                    clearDoorWaypoints(st);
                     st.status = "§eНе может подойти к сундуку";
                     st.phase = Phase.IDLE_WAIT;
                     st.phaseStartedAt = now;
@@ -1715,6 +1864,7 @@ public class VillagerWorkModule implements Listener {
                 if (st.seedPouchCount <= 0 || st.seedPouchType == null) {
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     st.phaseStartedAt = now;
                     return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
@@ -1722,31 +1872,42 @@ public class VillagerWorkModule implements Listener {
                     FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                     st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                     st.lastFarmScanAt = now;
-                    if (scan.nearestEmptyFarmland() != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                    Location nextEmpty = pickReachableFarmTarget(v, bounds, scan.emptyFarmlandCandidates(), st, now);
+                    if (nextEmpty != null) {
+                        beginFarmerMove(v, st, bounds, Phase.FARM_TO_PLANT, nextEmpty, now, "Засаживает пустые грядки");
                         return true;
                     }
                     st.phase = Phase.FARM_PATROL;
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     st.phaseStartedAt = now;
                     return shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks);
                 }
 
-                Location dest = resolveSafeApproach(st.targetLoc, v.getLocation());
-                moveVillagerTo(v, dest != null ? dest : st.targetLoc, 0.85);
+                stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
                 updateMoveProgress(v, st, now);
                 long elapsed = now - st.phaseStartedAt;
                 long stuckMs = now - st.lastProgressAt;
 
-                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.85, 1.8);
+                boolean arrived = hasDirectAccess(v.getLocation(), st.targetLoc, 1.95, 1.9);
                 boolean stuck = !arrived && isMoveStuck(elapsed, stuckMs);
                 if (stuck) {
-                    markUnreachable(st, st.targetLoc, now);
+                    if (!hasDoorWaypoint(st) && assignBestDoorWaypoints(v, bounds, st.targetLoc, st, now)) {
+                        st.phaseStartedAt = now;
+                        st.lastProgressAt = now;
+                        st.lastProgressLoc = v.getLocation().clone();
+                        st.lastMoveDest = null;
+                        stepFarmerMoveToTarget(v, st, bounds, st.targetLoc, 0.85, now);
+                        return true;
+                    }
+                    markUnreachableCluster(st, st.targetLoc, now, unreachableCooldownMs(true));
                     st.targetLoc = null;
+                    clearDoorWaypoints(st);
                     return true;
                 }
 
                 if (arrived) {
+                    clearDoorWaypoints(st);
                     faceTarget(v, st.targetLoc);
                     plantSeedOnFarmland(v, st.targetLoc.getBlock(), st);
                     st.targetLoc = null;
@@ -1754,8 +1915,9 @@ public class VillagerWorkModule implements Listener {
                         FarmScanResult scan = scanFarm(world, bounds, v.getLocation(), st.unreachableUntil, now);
                         st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                         st.lastFarmScanAt = now;
-                        if (scan.nearestEmptyFarmland() != null) {
-                            beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
+                        Location nextEmpty = pickReachableFarmTarget(v, bounds, scan.emptyFarmlandCandidates(), st, now);
+                        if (nextEmpty != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_PLANT, nextEmpty, now, "Засаживает пустые грядки");
                             return true;
                         }
                     }
@@ -1767,14 +1929,14 @@ public class VillagerWorkModule implements Listener {
             default -> {
                 // Idle or patrol: check real field priorities (throttled scan every 3s when waiting!)
                 if (!st.harvestBasket.isEmpty()) {
-                    beginFarmerMove(v, st, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
+                    beginFarmerMove(v, st, bounds, Phase.FARM_DEPOSIT_HARVEST, chestLoc, now, "Несёт урожай в сундук");
                     return true;
                 }
 
                 boolean needScan = (now - st.lastFarmScanAt >= 3000L) || st.lastFarmScanAt == 0L;
                 if (!needScan) {
                     if (shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks)) {
-                        stepFarmerPatrol(v, stationLoc, st, now);
+                        stepFarmerPatrol(v, stationLoc, bounds, st, now);
                         return true;
                     }
                     return false;
@@ -1784,35 +1946,42 @@ public class VillagerWorkModule implements Listener {
                 st.lastFarmHasBlocks = scan.hasAnyFarmBlock();
                 st.lastFarmScanAt = now;
 
-                if (scan.nearestMature() != null) {
+                Location nextMature = pickReachableFarmTarget(v, bounds, scan.matureCandidates(), st, now);
+                if (nextMature != null) {
                     st.cropsHarvestedTrip = 0;
-                    beginFarmerMove(v, st, Phase.FARM_TO_CROP, scan.nearestMature(), now, "Собирает урожай на ферме");
+                    beginFarmerMove(v, st, bounds, Phase.FARM_TO_CROP, nextMature, now, "Собирает урожай на ферме");
                     return true;
                 }
-                if (scan.nearestEmptyFarmland() != null) {
+                if (!scan.emptyFarmlandCandidates().isEmpty()) {
                     if (st.seedPouchCount > 0 && st.seedPouchType != null) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_PLANT, scan.nearestEmptyFarmland(), now, "Засаживает пустые грядки");
-                        return true;
+                        Location nextEmpty = pickReachableFarmTarget(v, bounds, scan.emptyFarmlandCandidates(), st, now);
+                        if (nextEmpty != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_PLANT, nextEmpty, now, "Засаживает пустые грядки");
+                            return true;
+                        }
                     }
                     if (chestHasPlantableSeed(chestLoc, scan.dominantCrop())) {
-                        beginFarmerMove(v, st, Phase.FARM_FETCH_SEEDS, chestLoc, now, "Идёт за семенами в сундук");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_FETCH_SEEDS, chestLoc, now, "Идёт за семенами в сундук");
                         return true;
                     }
                 }
-                if (scan.nearestGrowing() != null) {
+                if (!scan.growingCandidates().isEmpty()) {
                     if (st.bonemealPouch > 0) {
-                        beginFarmerMove(v, st, Phase.FARM_TO_BONEMEAL, scan.nearestGrowing(), now, "Удобряет грядки костной мукой");
-                        return true;
+                        Location nextGrow = pickReachableFarmTarget(v, bounds, scan.growingCandidates(), st, now);
+                        if (nextGrow != null) {
+                            beginFarmerMove(v, st, bounds, Phase.FARM_TO_BONEMEAL, nextGrow, now, "Удобряет грядки костной мукой");
+                            return true;
+                        }
                     }
                     if (chestHasMaterial(chestLoc, Material.BONE_MEAL)) {
-                        beginFarmerMove(v, st, Phase.FARM_FETCH_BONEMEAL, chestLoc, now, "Идёт за костной мукой");
+                        beginFarmerMove(v, st, bounds, Phase.FARM_FETCH_BONEMEAL, chestLoc, now, "Идёт за костной мукой");
                         return true;
                     }
                 }
 
                 if (shouldUseRealFarmMode(customBounds != null, st.lastFarmHasBlocks)) {
                     st.phase = Phase.FARM_PATROL;
-                    stepFarmerPatrol(v, stationLoc, st, now);
+                    stepFarmerPatrol(v, stationLoc, bounds, st, now);
                     return true;
                 }
                 return false;
@@ -1820,17 +1989,75 @@ public class VillagerWorkModule implements Listener {
         }
     }
 
-    private void beginFarmerMove(Villager v, WorkerState st, Phase phase, Location target, long now, String status) {
+    private boolean hasDoorWaypoint(WorkerState st) {
+        return st.doorEntryWaypoint != null || st.doorExitWaypoint != null;
+    }
+
+    private void clearDoorWaypoints(WorkerState st) {
+        st.doorEntryWaypoint = null;
+        st.doorExitWaypoint = null;
+    }
+
+    private void beginFarmerMove(Villager v, WorkerState st, FarmBounds bounds, Phase phase, Location target, long now, String status) {
         st.phase = phase;
         st.targetLoc = target != null ? target.clone() : null;
         st.phaseStartedAt = now;
         st.lastProgressAt = now;
         st.lastProgressLoc = v.getLocation().clone();
+        st.lastMoveDest = null;
         st.status = status;
         if (target != null) {
-            Location dest = resolveSafeApproach(target, v.getLocation());
-            moveVillagerTo(v, dest != null ? dest : target, 0.84);
+            Location approach = resolveSafeApproach(target, v.getLocation());
+            Location dest = approach != null ? approach : target;
+            Pathfinder.PathResult direct = findDirectAccessiblePath(v, dest, target, 2.0, 2.0);
+            if (direct != null) {
+                clearDoorWaypoints(st);
+                issuePathResult(v, st, direct, dest, 0.84, now);
+            } else {
+                if (!hasDoorWaypoint(st)) {
+                    assignBestDoorWaypoints(v, bounds, target, st, now);
+                }
+                stepFarmerMoveToTarget(v, st, bounds, target, 0.84, now);
+            }
         }
+    }
+
+    private void stepFarmerMoveToTarget(Villager v, WorkerState st, FarmBounds bounds, Location target, double speed, long now) {
+        if (target == null) return;
+        Location approach = resolveSafeApproach(target, v.getLocation());
+        Location dest = approach != null ? approach : target;
+        // Stage 1: walk cleanly to the villager's entry side of the greenhouse wooden door
+        if (st.doorEntryWaypoint != null) {
+            boolean atEntry = horizontalDistSq(v.getLocation(), st.doorEntryWaypoint) <= 2.2 * 2.2
+                    && Math.abs(v.getLocation().getY() - st.doorEntryWaypoint.getY()) <= 2.2;
+            if (atEntry) {
+                tryOpenNearbyWoodenDoor(v, st.doorExitWaypoint != null ? st.doorExitWaypoint : dest);
+                st.doorEntryWaypoint = null;
+                st.phaseStartedAt = now;
+                st.lastProgressAt = now;
+                st.lastProgressLoc = v.getLocation().clone();
+                st.lastMoveDest = null;
+            } else {
+                moveVillagerSmart(v, st, st.doorEntryWaypoint, speed, now);
+                return;
+            }
+        }
+        // Stage 2: step straight through the open wooden door onto the target side
+        if (st.doorExitWaypoint != null) {
+            boolean crossedDoor = horizontalDistSq(v.getLocation(), st.doorExitWaypoint) <= 1.8 * 1.8
+                    && Math.abs(v.getLocation().getY() - st.doorExitWaypoint.getY()) <= 2.2;
+            if (crossedDoor) {
+                st.doorExitWaypoint = null;
+                st.phaseStartedAt = now;
+                st.lastProgressAt = now;
+                st.lastProgressLoc = v.getLocation().clone();
+                st.lastMoveDest = null;
+            } else {
+                moveVillagerSmart(v, st, st.doorExitWaypoint, speed, now);
+                return;
+            }
+        }
+        moveVillagerSmart(v, st, dest, speed, now);
     }
 
     private void updateMoveProgress(Villager v, WorkerState st, long now) {
@@ -1849,16 +2076,33 @@ public class VillagerWorkModule implements Listener {
     private void markUnreachable(WorkerState st, Location loc, long now) {
         if (loc == null || loc.getWorld() == null) return;
         String key = serializeBlockLoc(loc.getWorld().getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
-        st.unreachableUntil.put(key, now + 30_000L);
+        st.unreachableUntil.put(key, now + unreachableCooldownMs(false));
     }
 
-    private void stepFarmerPatrol(Villager v, Location stationLoc, WorkerState st, long now) {
+    private void markUnreachableCluster(WorkerState st, Location loc, long now, long cooldownMs) {
+        if (loc == null || loc.getWorld() == null) return;
+        String wName = loc.getWorld().getName();
+        int bx = loc.getBlockX();
+        int by = loc.getBlockY();
+        int bz = loc.getBlockZ();
+        long until = now + Math.max(30_000L, cooldownMs);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                st.unreachableUntil.put(serializeBlockLoc(wName, bx + dx, by, bz + dz), until);
+            }
+        }
+    }
+
+    private void stepFarmerPatrol(Villager v, Location stationLoc, FarmBounds bounds, WorkerState st, long now) {
         st.status = "Ухаживает за полем (ждёт созревания)";
         if (now - st.phaseStartedAt >= 6000L) {
             st.phaseStartedAt = now;
             Location dest = resolveSafeApproach(stationLoc, v.getLocation());
             if (dest != null && horizontalDistSq(v.getLocation(), dest) > 9.0) {
-                moveVillagerTo(v, dest, 0.65);
+                Pathfinder.PathResult direct = findDirectAccessiblePath(v, dest, stationLoc, 2.2, 2.2);
+                if (direct != null) {
+                    issuePathResult(v, st, direct, dest, 0.65, now);
+                }
             }
         }
     }
@@ -1898,12 +2142,9 @@ public class VillagerWorkModule implements Listener {
     }
 
     private FarmScanResult scanFarm(World world, FarmBounds bounds, Location from, Map<String, Long> unreachableUntil, long now) {
-        Location bestMature = null;
-        double bestMatureDist = Double.MAX_VALUE;
-        Location bestEmpty = null;
-        double bestEmptyDist = Double.MAX_VALUE;
-        Location bestGrowing = null;
-        double bestGrowingDist = Double.MAX_VALUE;
+        List<Location> matureList = new ArrayList<>();
+        List<Location> emptyList = new ArrayList<>();
+        List<Location> growingList = new ArrayList<>();
         Map<Material, Integer> cropCounts = new HashMap<>();
         boolean hasAny = false;
         String wName = world.getName();
@@ -1922,11 +2163,7 @@ public class VillagerWorkModule implements Listener {
                         if (isEmptyFarmlandBlock(b)) {
                             String key = serializeBlockLoc(wName, x, y, z);
                             if (unreachableUntil.getOrDefault(key, 0L) <= now) {
-                                double dSq = b.getLocation().distanceSquared(from);
-                                if (dSq < bestEmptyDist) {
-                                    bestEmptyDist = dSq;
-                                    bestEmpty = b.getLocation();
-                                }
+                                emptyList.add(b.getLocation());
                             }
                         }
                         continue;
@@ -1936,21 +2173,22 @@ public class VillagerWorkModule implements Listener {
                     cropCounts.merge(mat, 1, Integer::sum);
                     String key = serializeBlockLoc(wName, x, y, z);
                     if (unreachableUntil.getOrDefault(key, 0L) > now) continue;
-                    double dSq = b.getLocation().distanceSquared(from);
                     if (isMatureCropBlock(b)) {
-                        if (dSq < bestMatureDist) {
-                            bestMatureDist = dSq;
-                            bestMature = b.getLocation();
-                        }
+                        matureList.add(b.getLocation());
                     } else if (isGrowingCropBlock(b)) {
-                        if (dSq < bestGrowingDist) {
-                            bestGrowingDist = dSq;
-                            bestGrowing = b.getLocation();
-                        }
+                        growingList.add(b.getLocation());
                     }
                 }
             }
         }
+
+        Comparator<Location> byDist = Comparator.comparingDouble(l -> l.distanceSquared(from));
+        matureList.sort(byDist);
+        emptyList.sort(byDist);
+        growingList.sort(byDist);
+        if (matureList.size() > 10) matureList = new ArrayList<>(matureList.subList(0, 10));
+        if (emptyList.size() > 10) emptyList = new ArrayList<>(emptyList.subList(0, 10));
+        if (growingList.size() > 10) growingList = new ArrayList<>(growingList.subList(0, 10));
 
         Material dominant = null;
         int dominantCount = 0;
@@ -1960,7 +2198,225 @@ public class VillagerWorkModule implements Listener {
                 dominant = entry.getKey();
             }
         }
-        return new FarmScanResult(bestMature, bestEmpty, bestGrowing, dominant, hasAny);
+        return new FarmScanResult(matureList, emptyList, growingList, dominant, hasAny);
+    }
+
+    private Location pickReachableFarmTarget(Villager v, FarmBounds bounds, List<Location> candidates,
+                                             WorkerState st, long now) {
+        if (candidates == null || candidates.isEmpty()) return null;
+        int limit = Math.min(6, candidates.size());
+        for (int i = 0; i < limit; i++) {
+            Location cand = candidates.get(i);
+            Location approach = resolveSafeApproach(cand, v.getLocation());
+            Location dest = approach != null ? approach : cand;
+            if (findDirectAccessiblePath(v, dest, cand, 2.0, 2.0) != null) {
+                clearDoorWaypoints(st);
+                return cand;
+            }
+        }
+        // None of the closest candidates had a direct unobstructed path (e.g. farmer outside a glass greenhouse!):
+        // Look for a wooden greenhouse door and route cleanly through it (entrySide -> open door -> exitSide)!
+        if (assignBestDoorWaypoints(v, bounds, candidates.get(0), st, now)) {
+            Location doorRef = st.doorExitWaypoint != null ? st.doorExitWaypoint : st.doorEntryWaypoint;
+            Location bestForDoor = candidates.get(0);
+            double bestDist = doorRef != null ? bestForDoor.distanceSquared(doorRef) : 0.0;
+            if (doorRef != null) {
+                for (int i = 1; i < candidates.size(); i++) {
+                    double d = candidates.get(i).distanceSquared(doorRef);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestForDoor = candidates.get(i);
+                    }
+                }
+            }
+            return bestForDoor;
+        }
+        // Truly sealed behind glass/walls with no door: blacklist checked clusters so farmer won't run circles!
+        for (int i = 0; i < Math.min(3, candidates.size()); i++) {
+            markUnreachableCluster(st, candidates.get(i), now, unreachableCooldownMs(true));
+        }
+        st.status = "§eФерма за стеклом/стеной (нужна дверь)";
+        return null;
+    }
+
+    private Pathfinder.PathResult findDirectAccessiblePath(Villager v, Location approach, Location targetBlock,
+                                                           double maxHoriz, double maxVert) {
+        if (v == null || approach == null || targetBlock == null) return null;
+        try {
+            Pathfinder pf = v.getPathfinder();
+            pf.setCanOpenDoors(true);
+            pf.setCanPassDoors(true);
+            Location goal = adjustTargetForSnow(approach);
+            Pathfinder.PathResult path = pf.findPath(goal);
+            if (path == null) return null;
+            Location finalPt = path.getFinalPoint();
+            if (finalPt == null || finalPt.getWorld() == null || !finalPt.getWorld().equals(targetBlock.getWorld())) {
+                return null;
+            }
+            double dx = finalPt.getX() - (targetBlock.getBlockX() + 0.5);
+            double dz = finalPt.getZ() - (targetBlock.getBlockZ() + 0.5);
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            double vert = Math.abs(finalPt.getY() - targetBlock.getBlockY());
+            boolean clearLine = hasClearLineToBlock(finalPt, targetBlock);
+            if (isPathEndpointAccessible(true, horiz, vert, clearLine, maxHoriz, maxVert)) {
+                return path;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private List<Location> getFarmAreaDoors(World world, FarmBounds bounds, Location extraFocus, WorkerState st, long now) {
+        if (now - st.lastDoorScanAt < 20_000L && st.lastDoorScanAt > 0L) {
+            return st.cachedFarmDoors;
+        }
+        List<Location> doors = new ArrayList<>();
+        if (world == null || bounds == null) {
+            st.cachedFarmDoors = doors;
+            st.lastDoorScanAt = now;
+            return doors;
+        }
+        int minX = bounds.minX() - 4;
+        int maxX = bounds.maxX() + 4;
+        int minZ = bounds.minZ() - 4;
+        int maxZ = bounds.maxZ() + 4;
+        int minY = Math.max(world.getMinHeight(), bounds.minY() - 1);
+        int maxY = Math.min(world.getMaxHeight() - 1, bounds.maxY() + 1);
+        if (extraFocus != null && world.equals(extraFocus.getWorld())) {
+            minX = Math.min(minX, extraFocus.getBlockX() - 4);
+            maxX = Math.max(maxX, extraFocus.getBlockX() + 4);
+            minZ = Math.min(minZ, extraFocus.getBlockZ() - 4);
+            maxZ = Math.max(maxZ, extraFocus.getBlockZ() + 4);
+        }
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    Block b = world.getBlockAt(x, y, z);
+                    if (!SultanateModule.isVillagerOperableDoor(b.getType())) continue;
+                    if (b.getBlockData() instanceof Door door && door.getHalf() != Bisected.Half.BOTTOM) continue;
+                    doors.add(b.getLocation());
+                }
+            }
+        }
+        st.cachedFarmDoors = doors;
+        st.lastDoorScanAt = now;
+        return doors;
+    }
+
+    private boolean assignBestDoorWaypoints(Villager v, FarmBounds bounds, Location targetBlock, WorkerState st, long now) {
+        if (v == null || bounds == null || targetBlock == null || targetBlock.getWorld() == null) return false;
+        World world = targetBlock.getWorld();
+        if (!world.equals(v.getWorld())) return false;
+        List<Location> doors = getFarmAreaDoors(world, bounds, targetBlock, st, now);
+        if (doors.isEmpty()) return false;
+
+        Location vLoc = v.getLocation();
+        Location bestEntry = null;
+        Location bestExit = null;
+        double bestScore = Double.MAX_VALUE;
+
+        for (Location doorLoc : doors) {
+            if (!world.isChunkLoaded(doorLoc.getBlockX() >> 4, doorLoc.getBlockZ() >> 4)) continue;
+            Block doorBlock = doorLoc.getBlock();
+            if (!SultanateModule.isVillagerOperableDoor(doorBlock.getType())) continue;
+
+            BlockFace[] axes = extractDoorPassageAxes(doorBlock);
+            Block sideA = doorBlock.getRelative(axes[0]);
+            Block sideB = doorBlock.getRelative(axes[1]);
+            boolean safeA = isSafeStandBlock(sideA);
+            boolean safeB = isSafeStandBlock(sideB);
+            double distA = sideA.getLocation().add(0.5, 0, 0.5).distanceSquared(targetBlock);
+            double distB = sideB.getLocation().add(0.5, 0, 0.5).distanceSquared(targetBlock);
+            int exitIdx = pickDoorCrossSideIndex(distA, safeA, distB, safeB);
+            if (exitIdx < 0) continue;
+
+            Location exitTile = (exitIdx == 0 ? sideA : sideB).getLocation();
+            Block entryBlock = (exitIdx == 0 ? sideB : sideA);
+            Location entryTile = isSafeStandBlock(entryBlock) ? entryBlock.getLocation() : doorLoc;
+
+            // Skip if villager is already standing right on the target side of this door
+            if (horizontalDistSq(vLoc, exitTile) <= 2.2 * 2.2 && Math.abs(vLoc.getY() - exitTile.getY()) <= 2.0) {
+                continue;
+            }
+            // Verify villager can actually path to the entry side of this door (never behind closed door/glass!)
+            boolean reachableEntry = false;
+            try {
+                Pathfinder pf = v.getPathfinder();
+                pf.setCanOpenDoors(true);
+                pf.setCanPassDoors(true);
+                Pathfinder.PathResult toEntry = pf.findPath(adjustTargetForSnow(entryTile));
+                if (toEntry != null && toEntry.getFinalPoint() != null
+                        && horizontalDistSq(toEntry.getFinalPoint(), doorLoc) <= 3.5 * 3.5) {
+                    reachableEntry = true;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!reachableEntry) continue;
+
+            double score = vLoc.distanceSquared(entryTile) + exitTile.distanceSquared(targetBlock);
+            if (score < bestScore) {
+                bestScore = score;
+                bestEntry = entryTile;
+                bestExit = exitTile;
+            }
+        }
+        if (bestExit == null) return false;
+        // If already at entry side, advance straight to exit side
+        if (bestEntry != null && horizontalDistSq(vLoc, bestEntry) <= 2.0 * 2.0) {
+            st.doorEntryWaypoint = null;
+        } else {
+            st.doorEntryWaypoint = bestEntry;
+        }
+        st.doorExitWaypoint = bestExit;
+        return true;
+    }
+
+    private BlockFace[] extractDoorPassageAxes(Block doorBlock) {
+        if (doorBlock.getBlockData() instanceof Door door) {
+            BlockFace facing = door.getFacing();
+            BlockFace opp = facing.getOppositeFace();
+            if (isSafeStandBlock(doorBlock.getRelative(facing)) || isSafeStandBlock(doorBlock.getRelative(opp))) {
+                return new BlockFace[]{facing, opp};
+            }
+        }
+        // Fallback: pick whichever axis (E/W or N/S) has safe pass-through blocks
+        if (isSafeStandBlock(doorBlock.getRelative(BlockFace.EAST)) && isSafeStandBlock(doorBlock.getRelative(BlockFace.WEST))) {
+            return new BlockFace[]{BlockFace.EAST, BlockFace.WEST};
+        }
+        return new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH};
+    }
+
+    private void tryOpenNearbyWoodenDoor(Villager v, Location moveGoal) {
+        if (v == null || v.getWorld() == null) return;
+        World w = v.getWorld();
+        Location vLoc = v.getLocation();
+        int vx = vLoc.getBlockX();
+        int vy = vLoc.getBlockY();
+        int vz = vLoc.getBlockZ();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dx * dx + dz * dz > 5) continue;
+                for (int dy = -1; dy <= 1; dy++) {
+                    int y = vy + dy;
+                    if (y < w.getMinHeight() || y >= w.getMaxHeight()) continue;
+                    Block b = w.getBlockAt(vx + dx, y, vz + dz);
+                    if (!SultanateModule.isVillagerOperableDoor(b.getType())) continue;
+                    if (!(b.getBlockData() instanceof Door door)) continue;
+                    Block bottom = (door.getHalf() == Bisected.Half.TOP) ? b.getRelative(BlockFace.DOWN) : b;
+                    if (!(bottom.getBlockData() instanceof Door bottomDoor) || bottomDoor.isOpen()) continue;
+                    if (moveGoal != null && moveGoal.getWorld() != null && moveGoal.getWorld().equals(w)) {
+                        double goalDist = bottom.getLocation().add(0.5, 0, 0.5).distanceSquared(moveGoal);
+                        double selfToGoal = vLoc.distanceSquared(moveGoal);
+                        if (goalDist > selfToGoal + 9.0 && (dx * dx + dz * dz) > 2) continue;
+                    }
+                    bottomDoor.setOpen(true);
+                    bottom.setBlockData(bottomDoor, true);
+                    w.playSound(bottom.getLocation(), Sound.BLOCK_WOODEN_DOOR_OPEN, 0.55f, 1.0f);
+                    return;
+                }
+            }
+        }
     }
 
     private void plantSeedOnFarmland(Villager v, Block farmlandBlock, WorkerState st) {
@@ -2430,7 +2886,8 @@ public class VillagerWorkModule implements Listener {
         if (b == null) return false;
         Material mat = b.getType();
         boolean isOpenDoorOrGate = b.getBlockData() instanceof Openable openable && openable.isOpen();
-        return isBlockingBarrier(mat, mat.isSolid(), b.isPassable(), isOpenDoorOrGate);
+        int snowLayers = (mat == Material.SNOW && b.getBlockData() instanceof Snow snow) ? snow.getLayers() : 0;
+        return isBlockingBarrier(mat, mat.isSolid(), b.isPassable(), isOpenDoorOrGate, snowLayers);
     }
 
     private boolean hasClearLineToBlock(Location fromLoc, Location blockLoc) {
@@ -2444,8 +2901,24 @@ public class VillagerWorkModule implements Listener {
         int tx = blockLoc.getBlockX();
         int ty = blockLoc.getBlockY();
         int tz = blockLoc.getBlockZ();
-        if (fx == tx && fz == tz && Math.abs(fy - ty) <= 1) {
+        int dx = Math.abs(fx - tx);
+        int dz = Math.abs(fz - tz);
+        if (dx == 0 && dz == 0 && Math.abs(fy - ty) <= 1) {
             return true;
+        }
+        // Orthogonally adjacent tile: no horizontal wall exists between directly touching blocks
+        if (dx + dz == 1 && Math.abs(fy - ty) <= 1) {
+            return true;
+        }
+        // Diagonally adjacent tile: blocked ONLY when both orthogonal corner blocks are barriers
+        if (dx == 1 && dz == 1 && Math.abs(fy - ty) <= 1) {
+            int checkY = Math.max(fy, ty);
+            if (!w.isChunkLoaded(tx >> 4, fz >> 4) || !w.isChunkLoaded(fx >> 4, tz >> 4)) return false;
+            boolean cornerA = isBlockBarrier(w.getBlockAt(tx, checkY, fz))
+                    || (ty != checkY && isBlockBarrier(w.getBlockAt(tx, ty, fz)));
+            boolean cornerB = isBlockBarrier(w.getBlockAt(fx, checkY, tz))
+                    || (ty != checkY && isBlockBarrier(w.getBlockAt(fx, ty, tz)));
+            return isDiagonalCornerClear(cornerA, cornerB);
         }
 
         double sx = fromLoc.getX();
@@ -2507,9 +2980,11 @@ public class VillagerWorkModule implements Listener {
         if (y - 1 < w.getMinHeight() || y + 1 >= w.getMaxHeight()) return false;
         Block floor = feetBlock.getRelative(BlockFace.DOWN);
         Block head = feetBlock.getRelative(BlockFace.UP);
-        return isSafeStandSpot(
+        int snowLayers = (feetBlock.getType() == Material.SNOW && feetBlock.getBlockData() instanceof Snow snow)
+                ? snow.getLayers() : 0;
+        return isSafeStandSpotWithSnow(
                 floor.getType(), floor.getType().isSolid(),
-                feetBlock.getType(), feetBlock.isPassable(),
+                feetBlock.getType(), feetBlock.isPassable(), snowLayers,
                 head.getType(), head.isPassable()
         );
     }
@@ -2560,9 +3035,8 @@ public class VillagerWorkModule implements Listener {
                     Location standCenter = candidate.getLocation().add(0.5, 0.0, 0.5);
                     // Reject spots on the other side of glass panes, walls, fences, or closed doors!
                     if (!hasClearLineToBlock(standCenter, workBlock)) continue;
-                    double targetPenalty = (dx * dx + dz * dz) * 2.0 + Math.abs(dy) * 0.8;
                     double refDist = standCenter.distanceSquared(ref);
-                    double score = targetPenalty + refDist * 0.12;
+                    double score = approachScore(dx, dz, dy, refDist);
                     if (score < bestScore) {
                         bestScore = score;
                         best = candidate.getLocation();
@@ -2583,10 +3057,63 @@ public class VillagerWorkModule implements Listener {
         v.setRotation(yaw, 0.0f);
     }
 
+    private Location adjustTargetForSnow(Location target) {
+        if (target == null || target.getWorld() == null) return target;
+        double yOffset = 0.0;
+        if (target.getWorld().isChunkLoaded(target.getBlockX() >> 4, target.getBlockZ() >> 4)) {
+            Block b = target.getBlock();
+            if (b.getType() == Material.SNOW && b.getBlockData() instanceof Snow snow
+                    && isWalkableSnowLayer(Material.SNOW, snow.getLayers())) {
+                yOffset = snow.getLayers() * 0.125;
+            }
+        }
+        return new Location(target.getWorld(), target.getBlockX() + 0.5, target.getBlockY() + yOffset, target.getBlockZ() + 0.5);
+    }
+
+    private void issuePathResult(Villager v, WorkerState st, Pathfinder.PathResult path, Location dest, double speed, long now) {
+        if (v == null || path == null) return;
+        try {
+            Pathfinder pf = v.getPathfinder();
+            pf.setCanOpenDoors(true);
+            pf.setCanPassDoors(true);
+            pf.moveTo(path, speed);
+            st.lastMoveDest = dest != null ? dest.clone() : null;
+            st.lastMoveIssuedAt = now;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void moveVillagerSmart(Villager v, WorkerState st, Location target, double speed, long now) {
+        if (v == null || target == null || target.getWorld() == null || !target.getWorld().equals(v.getWorld())) return;
+        tryOpenNearbyWoodenDoor(v, target);
+        boolean sameDest = st.lastMoveDest != null
+                && st.lastMoveDest.getWorld() != null
+                && st.lastMoveDest.getWorld().equals(target.getWorld())
+                && st.lastMoveDest.getBlockX() == target.getBlockX()
+                && st.lastMoveDest.getBlockY() == target.getBlockY()
+                && st.lastMoveDest.getBlockZ() == target.getBlockZ();
+        boolean hasPath = false;
+        try {
+            Pathfinder pf = v.getPathfinder();
+            pf.setCanOpenDoors(true);
+            pf.setCanPassDoors(true);
+            hasPath = pf.hasPath();
+        } catch (Throwable ignored) {
+        }
+        if (shouldReissueMove(hasPath, sameDest, now - st.lastMoveIssuedAt)) {
+            moveVillagerTo(v, target, speed);
+            st.lastMoveDest = target.clone();
+            st.lastMoveIssuedAt = now;
+        }
+    }
+
     private void moveVillagerTo(Villager v, Location target, double speed) {
         if (target == null || target.getWorld() == null || !target.getWorld().equals(v.getWorld())) return;
         try {
-            v.getPathfinder().moveTo(target.clone().add(0.5, 0.0, 0.5), speed);
+            Pathfinder pf = v.getPathfinder();
+            pf.setCanOpenDoors(true);
+            pf.setCanPassDoors(true);
+            pf.moveTo(adjustTargetForSnow(target), speed);
         } catch (Throwable ignored) {
         }
     }

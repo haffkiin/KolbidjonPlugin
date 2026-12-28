@@ -500,6 +500,19 @@ public class CityDistrictModule implements Listener {
         return tips;
     }
 
+    public static String formatFoodSourceHint(boolean hasBarn, int foodStock) {
+        if (hasBarn) {
+            if (foodStock > 0) {
+                return "§7Еда берётся из §aАмбара §7(§e/city setbarn§7) и сундуков Фермера/Мясника/Рыбака";
+            }
+            return "§eАмбар пуст! §7Положите еду в Амбар (§e/city setbarn§7) или сундук Фермера/Мясника/Рыбака";
+        }
+        if (foodStock > 0) {
+            return "§7Еда берётся из сундуков Фермера/Мясника/Рыбака §8(общий Амбар: /city setbarn)";
+        }
+        return "§eПоставь сундук/бочку и введи /city setbarn! §8(или сундук Фермера/Мясника/Рыбака)";
+    }
+
     // --- Public Query Contract ---
 
     public String getChunkDistrict(String cityId, String chunkKey) {
@@ -563,6 +576,7 @@ public class CityDistrictModule implements Listener {
         for (String line : formatHappinessBreakdownLines(b)) {
             player.sendMessage(line);
         }
+        player.sendMessage(formatFoodSourceHint(sultanate.hasCityBarn(cityId), b.foodStock()));
         player.sendMessage("§aАктивные бонусы сейчас:");
         for (String perk : formatHappinessActivePerks(total)) {
             player.sendMessage(perk);
