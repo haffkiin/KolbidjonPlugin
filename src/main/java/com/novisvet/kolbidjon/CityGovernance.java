@@ -2,6 +2,7 @@ package com.novisvet.kolbidjon;
 
 import org.bukkit.Material;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -13,6 +14,17 @@ import java.util.Random;
 public final class CityGovernance {
 
     private CityGovernance() {}
+
+    private static List<String> buildSharedFunnyCitizenNames() {
+        return List.of(
+                "Голда", "Навальный", "Санька Бредихин", "Муххамед", "Путин",
+                "Эль Патрон", "Аркадий Паровозов", "Джошуа", "Камшут",
+                "Коч Братан", "Сигма", "Чиназес", "Шлёпа", "Дед Инсайд",
+                "Биба", "Боба", "Олег"
+        );
+    }
+
+    public static final List<String> SHARED_FUNNY_CITIZEN_NAMES = buildSharedFunnyCitizenNames();
 
     public enum CityType {
         SULTANATE(
@@ -185,7 +197,9 @@ public final class CityGovernance {
             this.citizenTitle = citizenTitle;
             this.guardLabel = guardLabel;
             this.levelTitles = levelTitles;
-            this.citizenNames = citizenNames;
+            LinkedHashSet<String> mergedNames = new LinkedHashSet<>(citizenNames);
+            mergedNames.addAll(buildSharedFunnyCitizenNames());
+            this.citizenNames = List.copyOf(mergedNames);
             this.greetings = greetings;
             this.bonusDescription = bonusDescription;
         }

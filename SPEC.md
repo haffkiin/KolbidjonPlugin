@@ -4,15 +4,21 @@
 
 ---
 
-## 1. Города и государства (Cities 3.0 + Карта межевания)
-Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`.
+## 1. Города и государства (Cities 3.0 + Живые города 4.0)
+Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `CityAnthemModule.java`, `CityGuardModule.java`, `CityMigrationModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`.
 
 - **Основная команда:** `/city` (алиасы: `/город`, `/города`, `/держава`) + обратная совместимость `/sultan`.
-- **Интерактивное GUI-меню (`/city`):** 7 экранов (`NO_CITY`, `CREATE_TYPE`, `MAIN`, `DISTRICTS`, `CITIES`, `STYLE`, `DIPLOMACY`) на базе `InventoryHolder`.
+- **Интерактивное GUI-меню (`/city`):** 7 экранов (`NO_CITY`, `CREATE_TYPE`, `MAIN`, `DISTRICTS`, `CITIES`, `STYLE`, `DIPLOMACY`) на базе `InventoryHolder`, включая кнопку **Счастья города** (слот 13 `SUNFLOWER` с 8-факторной разбивкой), кнопку **Паспортов и Миграции** (слот 30 `PAPER`), **Стражей города** (слот 24) и **Гимнов** (слот 40).
 - **Телепорты отключены:** `/city home` и `/city visit` не телепортируют, а выводят координаты `X, Y, Z` и расстояние до города.
-- **6 типов государств:** Султанат (`§6`), Королевство (`§b`), Республика (`§a`), Вольный город (`§e`), Цитадель (`§9`), Империя (`§5`).
+- **6 типов государств (`CityGovernance`):** Султанат (`§6`), Королевство (`§b`), Республика (`§a`), Вольный город (`§e`), Цитадель (`§9`), Империя (`§5`) — культурные имена + общий пул весёлых серверных имён (`SHARED_FUNNY_CITIZEN_NAMES`).
 - **Карта межевания (`CitySurveyorModule`):** крафт `Бумага + Компас` или `/city surveyor` — живая 2D-карта `15×15` чанков прямо в руке, 3D-подсветка текущего чанка и периметра городов рядом, интерактивная GUI-карта `9×5` (`/city map`) с покупкой чанков в 1 клик.
-- **Территория, районы и перки (без приватов для игроков):** `sultanate.territory-protection: false` по умолчанию — никаких приватов блоков, сундуков, воронок, поводков на заборах, жителей, ядер ДЦ и подарков. Стартовые `3×3` чанка, покупка примыкающих (`24 + 8 × доп.`), 6 районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), перки уровней 1–5, защита городов от спавна монстров (+ буфер 1 чанка и `blockLight >= 8`), цветные теги в Tab/чате, `BossBar` на набеги, ночной комендантский час для жителей и Магистра Тарика, а также подсчёт кроватей для естественного роста населения по **всем купленным чанкам города** (`sultanate.natural-growth-*`, статус кроватей и роста виден в `/city` и `/city info`).
+- **Точный подсчёт, Счастье 2.0, Голод и Амбар, Паспорта и Миграция:**
+  - Жители и кровати считаются строго по **купленным чанкам города** с почанковым кэшем выгруженных чанков (`cities.<id>.chunk_cache`) и строгой фильтрацией `isEligibleCityVillager` (без утечек малышей-инженеров ДЦ и чужих городов). Естественный рост привязан к счастью (≥55%, кд `25→18→12` мин, шанс `0.20→0.30→0.40`, лимит `12`).
+  - **Счастье города 2.0 (`/city happiness`, `CityDistrictModule`):** 8-факторная прозрачная формула (`base 40 + housing -10..+15 + food -15..+10 + diversity 0..25 + parks 0..15 + treasury 0..10 + civic 0..5 + governance`) с активными бонусами (скорость роста населения, ускорение мастерских −15%/−25% + шанс +1 бонус-предмета, +10% наград заказов, `Удача I` в Золотой век ≥85%).
+  - **Голод и Амбар (`/city setbarn`, `SultanateModule`):** сытость `0–100%` (`villager_satiety`), жители сами ходят к Амбару (сундук/бочка) или сундукам Фермера/Мясника/Рыбака за обычной едой (не трогают золотые яблоки и кастомные вещи), кормление с рук `Shift+ПКМ`.
+  - **Паспорта и Миграция (`/city passport [issue]`, `/city migrants`, `CityMigrationModule`):** паспорта `SRB-0042`, статусы `CITIZEN`/`MIGRANT`/`ILLEGAL`, лояльность `0–100%`; `ПКМ Бумагой` — осмотр, `Shift+ПКМ Бумагой` — выдача гражданства; побег в более счастливый/сытый город из-за побоев, голода, отсутствия работы/кровати или низкого счастья (защита малых городов ≤2 жит., очередь `pending_migrants` для выгруженных чанков).
+  - **Стражи города 2.0 (`CityGuardModule`):** посты по координатам, патруль границ, запас железа до 64 слитков с автопочинкой и фикс прохода/ближнего боя в 1–3 слоях снега.
+- **Территория, районы и перки (без приватов для игроков):** `sultanate.territory-protection: false` по умолчанию — никаких приватов блоков, сундуков, воронок, поводков на заборах, жителей, ядер ДЦ и подарков. Стартовые `3×3` чанка, покупка примыкающих (`24 + 8 × доп.`), 6 районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), перки уровней 1–5, защита городов от спавна монстров (+ буфер 1 чанка и `blockLight >= 8`), цветные теги в Tab/чате, `BossBar` на штурмы, ночной комендантский час для жителей и Магистра Тарика.
 
 ---
 
@@ -67,10 +73,10 @@
 
 ---
 
-## 6. Карта исходников (45 классов) и автотестов (42 проверки)
+## 6. Карта исходников (47 классов) и автотестов (44 проверки)
 
 - **Ядро и инфраструктура (9):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`), `StackSizeModule` (`StackSizeCheck`), `FenceLeadModule` (`FenceLeadCheck`), `ServerGuideCatalog` (`ServerGuideCheck`)
-- **Города и экономика (12):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `CityAnthemModule` (`CityAnthemCheck`), `CityGuardModule` (`CityGuardCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `CityPopulationGrowthCheck`, `CityRaidAndDoorsCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
+- **Города и экономика (13):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `CityAnthemModule` (`CityAnthemCheck`), `CityGuardModule` (`CityGuardCheck`), `CityMigrationModule` (`CityMigrationCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `CityPopulationGrowthCheck`, `CityRaidAndDoorsCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`, `CityHappinessCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
 - **Предметы и Новый год (4):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`), `DedMorozModule` (`DedMorozCheck`), `CocaineModule` (`CocaineCheck`)
 - **Религии (4):** `ReligionModule`, `PathBalance` (`PathBalanceCheck`), `PathAid`, `ChapelTemptation` (`ChapelTemptationCheck`)
 - **Постройки мира (6):** `StructureModule` (`LandmarkCheck`, `StructureWinterAndCleanCheck`), `CaravanseraiLayout`, `CaravanseraiTrail` (`CaravanseraiCheck`), `ChapelLayout`, `ShrineLayout` (`ShrineLayoutLoreCheck`), `OasisTemplate`

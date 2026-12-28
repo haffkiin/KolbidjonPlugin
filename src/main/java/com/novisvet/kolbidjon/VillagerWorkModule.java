@@ -397,6 +397,23 @@ public class VillagerWorkModule implements Listener {
         };
     }
 
+    public static int effectiveCycleSeconds(int tier, int happiness) {
+        return effectiveCycleSeconds(tier, happiness, 85);
+    }
+
+    public static int effectiveCycleSeconds(int tier, int happiness, int villagerSatiety) {
+        int base = cycleSecondsForTier(tier);
+        double mult = CityDistrictModule.workshopSpeedMultiplier(happiness);
+        if (villagerSatiety < 30) {
+            mult *= 1.35;
+        }
+        return Math.max(12, (int) Math.round(base * mult));
+    }
+
+    public static boolean canReceiveHappinessBonusOutput(Material mat, int maxStackSize) {
+        return mat != null && maxStackSize > 1;
+    }
+
     public static double librarianEnchantChance(int tier) {
         return switch (tier) {
             case 3 -> 0.25;
@@ -999,6 +1016,11 @@ public class VillagerWorkModule implements Listener {
         p.sendMessage("§7• Станок: " + (stationRaw != null ? "§a" + formatCoords(stationRaw) : "§cне привязан §7(ПКМ станком по жителю)"));
         p.sendMessage("§7• Рабочий сундук: " + chestLine);
         p.sendMessage("§7• Кровать: " + buildBedCardLine(v));
+        if (sultanate != null) {
+            int sat = sultanate.getVillagerSatiety(v);
+            String satColor = sat >= 60 ? "§a" : (sat >= 30 ? "§e" : "§c");
+            p.sendMessage("§7• Сытость: " + satColor + sat + "%" + (sat < 30 ? " §c(голоден: работа замедлена!)" : ""));
+        }
         if (profile != null) {
             if ("FARMER".equals(profKey)) {
                 p.sendMessage("§7• Полевые припасы (в сундук): §fКостная мука (удобрение) и Семена (засадка пашни)");
@@ -1056,6 +1078,8 @@ public class VillagerWorkModule implements Listener {
             boolean workingHours = isWorkingTime(world.getTime(), world.isThundering());
             boolean isNight = shouldResetDailyProduction(world.getTime());
             boolean raidActive = sultanate.isRaidActive(cityId);
+            CityDistrictModule distMod = plugin.getCityDistrictModule();
+            int cityHappiness = distMod != null ? distMod.getCityHappiness(cityId) : 50;
 
             List<Villager> cityVillagers = collectCityVillagers(cityId, center, tickedThisPass);
             for (Villager v : cityVillagers) {
@@ -1150,39 +1174,48 @@ public class VillagerWorkModule implements Listener {
                     st.lastScanAt = now;
                 }
 
-                if ("FARMER".equals(profKey) && stepFarmerRealWork(v, stationLoc, chestLoc, st, now)) {
+                if ("FARMER".equals(profKey) && stepFarmerRealWork(v, stationLoc, chestLoc, st, now, cityHappiness)) {
                     continue;
                 }
 
-                stepWorkerStateMachine(v, profile, stationLoc, chestLoc, st, now);
+                int villagerSatiety = sultanate.getVillagerSatiety(v);
+                stepWorkerStateMachine(v, profile, stationLoc, chestLoc, st, now, cityHappiness, villagerSatiety);
             }
         }
     }
 
     private List<Villager> collectCityVillagers(String cityId, Location center, Set<UUID> seen) {
         List<Villager> out = new ArrayList<>();
-        World world = center.getWorld();
+        Set<String> chunks = sultanate.getCityChunks(cityId);
+        if (chunks != null && !chunks.isEmpty()) {
+            for (String raw : chunks) {
+                String[] parts = raw.split(":");
+                if (parts.length != 3) continue;
+                World cw = Bukkit.getWorld(parts[0]);
+                if (cw == null) continue;
+                try {
+                    int cx = Integer.parseInt(parts[1]);
+                    int cz = Integer.parseInt(parts[2]);
+                    if (!cw.isChunkLoaded(cx, cz)) continue;
+                    for (Entity ent : cw.getChunkAt(cx, cz).getEntities()) {
+                        if (ent instanceof Villager v
+                                && sultanate.isEligibleCityVillager(v, cityId)
+                                && seen.add(v.getUniqueId())) {
+                            out.add(v);
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return out;
+        }
+        World world = center != null ? center.getWorld() : null;
         if (world == null) return out;
         for (Entity ent : world.getNearbyEntities(center, 128, 80, 128, e -> e instanceof Villager)) {
-            if (ent instanceof Villager v && seen.add(v.getUniqueId())) {
+            if (ent instanceof Villager v
+                    && sultanate.isEligibleCityVillager(v, cityId)
+                    && seen.add(v.getUniqueId())) {
                 out.add(v);
-            }
-        }
-        for (String raw : sultanate.getCityChunks(cityId)) {
-            String[] parts = raw.split(":");
-            if (parts.length != 3) continue;
-            World cw = Bukkit.getWorld(parts[0]);
-            if (cw == null) continue;
-            try {
-                int cx = Integer.parseInt(parts[1]);
-                int cz = Integer.parseInt(parts[2]);
-                if (!cw.isChunkLoaded(cx, cz)) continue;
-                for (Entity ent : cw.getChunkAt(cx, cz).getEntities()) {
-                    if (ent instanceof Villager v && seen.add(v.getUniqueId())) {
-                        out.add(v);
-                    }
-                }
-            } catch (NumberFormatException ignored) {
             }
         }
         return out;
@@ -1268,9 +1301,9 @@ public class VillagerWorkModule implements Listener {
     }
 
     private void stepWorkerStateMachine(Villager v, WorkProfile profile, Location stationLoc,
-                                        Location chestLoc, WorkerState st, long now) {
+                                        Location chestLoc, WorkerState st, long now, int cityHappiness, int villagerSatiety) {
         long elapsed = now - st.phaseStartedAt;
-        int tierCycleSec = cycleSecondsForTier(st.cachedTier);
+        int tierCycleSec = effectiveCycleSeconds(st.cachedTier, cityHappiness, villagerSatiety);
         long workStepMs = Math.max(2500L, (tierCycleSec * 1000L) / 6L);
 
         switch (st.phase) {
@@ -1434,7 +1467,7 @@ public class VillagerWorkModule implements Listener {
                 }
                 faceTarget(v, chestLoc);
                 v.swingMainHand();
-                performChestExchange(v, profile, chestLoc, st, now);
+                performChestExchange(v, profile, chestLoc, st, now, cityHappiness);
             }
             default -> {
                 st.phase = Phase.TO_INTERIOR;
@@ -1447,7 +1480,7 @@ public class VillagerWorkModule implements Listener {
 
     // ==================== Real Farmer Field Work (Harvest + Plant + Replant + Bonemeal) ====================
 
-    private boolean stepFarmerRealWork(Villager v, Location stationLoc, Location chestLoc, WorkerState st, long now) {
+    private boolean stepFarmerRealWork(Villager v, Location stationLoc, Location chestLoc, WorkerState st, long now, int cityHappiness) {
         FarmBounds customBounds = parseFarmBounds(v.getPersistentDataContainer().get(farmBoundsKey, PersistentDataType.STRING));
         FarmBounds bounds = customBounds != null ? customBounds : resolveFarmBounds(v, stationLoc);
         if (bounds == null) return false;
@@ -1536,7 +1569,7 @@ public class VillagerWorkModule implements Listener {
                 if (hasDirectAccess(v.getLocation(), chestLoc, 1.9, 2.0)) {
                     faceTarget(v, chestLoc);
                     v.swingMainHand();
-                    boolean deposited = depositHarvestBasket(v, chestLoc, st);
+                    boolean deposited = depositHarvestBasket(v, chestLoc, st, cityHappiness);
                     st.cropsHarvestedTrip = 0;
                     st.targetLoc = null;
                     st.phaseStartedAt = now;
@@ -2056,7 +2089,7 @@ public class VillagerWorkModule implements Listener {
         block.getWorld().playSound(fx, Sound.ITEM_BONE_MEAL_USE, 0.7f, 1.1f);
     }
 
-    private boolean depositHarvestBasket(Villager v, Location chestLoc, WorkerState st) {
+    private boolean depositHarvestBasket(Villager v, Location chestLoc, WorkerState st, int cityHappiness) {
         if (st.harvestBasket.isEmpty()) return true;
         if (!(chestLoc.getBlock().getState() instanceof Container container)) {
             st.status = "§eСундук не найден";
@@ -2064,11 +2097,17 @@ public class VillagerWorkModule implements Listener {
         }
         Inventory inv = container.getInventory();
         boolean depositedAny = false;
+        Material firstDepositedMat = null;
+        int firstDepositedMaxStack = 0;
         List<ItemStack> remaining = new ArrayList<>();
         for (ItemStack item : st.harvestBasket) {
             if (hasSpaceFor(inv, item)) {
                 inv.addItem(item);
                 depositedAny = true;
+                if (firstDepositedMat == null && canReceiveHappinessBonusOutput(item.getType(), item.getMaxStackSize())) {
+                    firstDepositedMat = item.getType();
+                    firstDepositedMaxStack = item.getMaxStackSize();
+                }
             } else {
                 remaining.add(item);
             }
@@ -2077,6 +2116,15 @@ public class VillagerWorkModule implements Listener {
         st.harvestBasket.addAll(remaining);
 
         if (depositedAny) {
+            double bonusChance = CityDistrictModule.workshopBonusOutputChance(cityHappiness);
+            if (bonusChance > 0.0 && firstDepositedMat != null
+                    && canReceiveHappinessBonusOutput(firstDepositedMat, firstDepositedMaxStack)
+                    && random.nextDouble() < bonusChance) {
+                ItemStack bonus = new ItemStack(firstDepositedMat, 1);
+                if (hasSpaceFor(inv, bonus)) {
+                    inv.addItem(bonus);
+                }
+            }
             st.producedToday++;
             st.status = "Сложил урожай в сундук";
             Location fx = chestLoc.clone().add(0.5, 1.1, 0.5);
@@ -2157,7 +2205,7 @@ public class VillagerWorkModule implements Listener {
         }
     }
 
-    private void performChestExchange(Villager v, WorkProfile profile, Location chestLoc, WorkerState st, long now) {
+    private void performChestExchange(Villager v, WorkProfile profile, Location chestLoc, WorkerState st, long now, int cityHappiness) {
         if (!(chestLoc.getBlock().getState() instanceof Container container)) {
             st.status = "§eСундук не найден";
             st.phase = Phase.IDLE_WAIT;
@@ -2187,6 +2235,15 @@ public class VillagerWorkModule implements Listener {
 
         consumeMaterial(inv, raw.material(), raw.amount());
         inv.addItem(product);
+        double bonusChance = CityDistrictModule.workshopBonusOutputChance(cityHappiness);
+        if (bonusChance > 0.0
+                && canReceiveHappinessBonusOutput(product.getType(), product.getMaxStackSize())
+                && random.nextDouble() < bonusChance) {
+            ItemStack bonus = new ItemStack(product.getType(), 1);
+            if (hasSpaceFor(inv, bonus)) {
+                inv.addItem(bonus);
+            }
+        }
         st.producedToday++;
         st.status = "Работает (Ур. " + st.cachedTier + ")";
 

@@ -18,6 +18,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Container;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.Openable;
 import org.bukkit.block.data.type.Bed;
@@ -52,10 +53,15 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -178,6 +184,44 @@ public class SultanateModule implements Listener, TabCompleter {
             "Дауд", "Омар", "Исмаил", "Ахмад", "Салим", "Рашид", "Халил", "Али", "Мансур"
     );
 
+    public static final int DEFAULT_VILLAGER_SATIETY = 85;
+
+    private static final Set<Material> HEARTY_VILLAGER_FOODS = Set.of(
+            Material.BREAD,
+            Material.BAKED_POTATO,
+            Material.PUMPKIN_PIE,
+            Material.COOKED_BEEF,
+            Material.COOKED_PORKCHOP,
+            Material.COOKED_MUTTON,
+            Material.COOKED_CHICKEN,
+            Material.COOKED_RABBIT,
+            Material.COOKED_COD,
+            Material.COOKED_SALMON,
+            Material.MUSHROOM_STEW,
+            Material.RABBIT_STEW,
+            Material.BEETROOT_SOUP
+    );
+
+    private static final Set<Material> SIMPLE_VILLAGER_FOODS = Set.of(
+            Material.CARROT,
+            Material.POTATO,
+            Material.BEETROOT,
+            Material.APPLE,
+            Material.MELON_SLICE,
+            Material.SWEET_BERRIES,
+            Material.GLOW_BERRIES,
+            Material.DRIED_KELP,
+            Material.COOKIE,
+            Material.BEEF,
+            Material.PORKCHOP,
+            Material.MUTTON,
+            Material.CHICKEN,
+            Material.RABBIT,
+            Material.COD,
+            Material.SALMON,
+            Material.TROPICAL_FISH
+    );
+
     private final KolbidjonPlugin plugin;
     private final NamespacedKey npcNameKey;
     private final NamespacedKey npcJobKey;
@@ -189,6 +233,10 @@ public class SultanateModule implements Listener, TabCompleter {
     private final NamespacedKey captureOwnerKey;
     private final NamespacedKey captureSessionKey;
     private final NamespacedKey homeBedKey;
+    private final NamespacedKey villagerSatietyKey;
+    private final NamespacedKey workChestPdcKey;
+    private final NamespacedKey workChestLegacyPdcKey;
+    private final NamespacedKey workStationPdcKey;
 
     private final Map<UUID, String> pendingTaskType = new HashMap<>();
     private final Map<UUID, Location> pendingTaskLoc = new HashMap<>();
@@ -211,6 +259,12 @@ public class SultanateModule implements Listener, TabCompleter {
     private final Map<String, ActiveRaidState> activeRaids = new HashMap<>();
     private final Map<String, TrackedDoor> villagerTrackedDoors = new HashMap<>();
     private final Map<String, Long> lastBellRingAt = new HashMap<>();
+    private final Map<String, Map<String, Integer>> cachedChunkVillagers = new HashMap<>();
+    private final Map<String, Map<String, Integer>> cachedChunkBeds = new HashMap<>();
+    private final Map<UUID, Location> villagerSeekingFood = new HashMap<>();
+    private final Map<UUID, Long> villagerSeekingFoodSince = new HashMap<>();
+    private final Map<String, Long> lastHungerWarningAt = new HashMap<>();
+    private boolean chunkCacheSaveScheduled = false;
     private final Random random = new Random();
     private CityDistrictModule districtModule;
     private CityDiplomacyAndEventsModule diplomacyModule;
@@ -229,6 +283,10 @@ public class SultanateModule implements Listener, TabCompleter {
         this.plugin = plugin;
         this.npcNameKey = new NamespacedKey(plugin, "sultanate_npc_name");
         this.homeBedKey = new NamespacedKey(plugin, "villager_home_bed");
+        this.villagerSatietyKey = new NamespacedKey(plugin, "villager_satiety");
+        this.workChestPdcKey = new NamespacedKey(plugin, "villager_work_chest");
+        this.workChestLegacyPdcKey = new NamespacedKey(plugin, "villager_chest");
+        this.workStationPdcKey = new NamespacedKey(plugin, "villager_workstation");
         this.npcJobKey = new NamespacedKey(plugin, "sultanate_npc_job");
         this.npcCityKey = new NamespacedKey(plugin, "sultanate_npc_city");
         this.raiderMobKey = new NamespacedKey(plugin, "sultanate_raider");
@@ -238,6 +296,7 @@ public class SultanateModule implements Listener, TabCompleter {
         this.captureOwnerKey = new NamespacedKey(plugin, "capture_owner");
         this.captureSessionKey = new NamespacedKey(plugin, "capture_session");
         backfillStarterChunks();
+        loadChunkCaches();
         startTasks();
     }
 
@@ -252,12 +311,28 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     public boolean isSpecialNpc(Villager v) {
+        if (v == null) return false;
         PersistentDataContainer pdc = v.getPersistentDataContainer();
         return pdc.has(plugin.getKolbidjonNpcKey(), PersistentDataType.BYTE) ||
                 pdc.has(plugin.getHaramVillagerKey(), PersistentDataType.BYTE) ||
-                plugin.getStructureModule().isApostate(v) ||
+                (plugin.getStructureModule() != null && plugin.getStructureModule().isApostate(v)) ||
                 (plugin.getCityMerchantModule() != null && plugin.getCityMerchantModule().isMerchant(v)) ||
-                (plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAiSpecialNpc(v));
+                (plugin.getNpcAiModule() != null && plugin.getNpcAiModule().isAiSpecialNpc(v)) ||
+                (plugin.getSiliconValleyModule() != null && plugin.getSiliconValleyModule().isSiliconWorker(v));
+    }
+
+    public static boolean isEligibleCityVillagerData(boolean valid, boolean dead, boolean specialNpc,
+                                                     String existingCityId, String targetCityId) {
+        if (!valid || dead || specialNpc || targetCityId == null || targetCityId.isBlank()) {
+            return false;
+        }
+        return existingCityId == null || existingCityId.isBlank() || targetCityId.equals(existingCityId);
+    }
+
+    public boolean isEligibleCityVillager(Villager v, String cityId) {
+        if (v == null || cityId == null) return false;
+        String existingCity = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+        return isEligibleCityVillagerData(v.isValid(), v.isDead(), isSpecialNpc(v), existingCity, cityId);
     }
 
     public boolean cityExists(String cityId) {
@@ -839,11 +914,330 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     public int getNaturalGrowthMax() {
-        return Math.max(0, plugin.getConfig().getInt("sultanate.natural-growth-max", 18));
+        return Math.max(0, plugin.getConfig().getInt("sultanate.natural-growth-max", 12));
     }
 
     public double getNaturalGrowthChance() {
-        return Math.max(0.0, Math.min(1.0, plugin.getConfig().getDouble("sultanate.natural-growth-chance", 0.25)));
+        return Math.max(0.0, Math.min(1.0, plugin.getConfig().getDouble("sultanate.natural-growth-chance", 0.20)));
+    }
+
+    public int getNaturalGrowthCooldownMinutes() {
+        return Math.max(1, plugin.getConfig().getInt("sultanate.natural-growth-cooldown-minutes", 25));
+    }
+
+    public int getNaturalGrowthMinHappiness() {
+        return Math.max(0, Math.min(100, plugin.getConfig().getInt("sultanate.natural-growth-min-happiness", 55)));
+    }
+
+    public boolean isHungerEnabled() {
+        return plugin.getConfig().getBoolean("sultanate.hunger-enabled", true);
+    }
+
+    public int getHungerDecayPerCycle() {
+        return Math.max(0, Math.min(30, plugin.getConfig().getInt("sultanate.hunger-decay-per-cycle", 6)));
+    }
+
+    public static int clampSatiety(int value) {
+        return Math.max(0, Math.min(100, value));
+    }
+
+    public static boolean isVillagerEdibleFood(Material mat, boolean hasCustomPdc) {
+        if (mat == null || hasCustomPdc) return false;
+        return HEARTY_VILLAGER_FOODS.contains(mat) || SIMPLE_VILLAGER_FOODS.contains(mat);
+    }
+
+    public static int foodSatietyValue(Material mat) {
+        if (mat == null) return 0;
+        if (HEARTY_VILLAGER_FOODS.contains(mat)) return 40;
+        if (SIMPLE_VILLAGER_FOODS.contains(mat)) return 25;
+        return 0;
+    }
+
+    public static int computeCityFoodHappinessDelta(int avgSatiety, int availableFoodUnits, int villagerCount) {
+        if (villagerCount <= 0) return 0;
+        if (avgSatiety >= 75 && availableFoodUnits >= villagerCount) return 10;
+        if (avgSatiety >= 60) return 5;
+        if (avgSatiety >= 40) return 0;
+        if (avgSatiety >= 20) return -8;
+        return -15;
+    }
+
+    public int getVillagerSatiety(Villager v) {
+        if (v == null) return DEFAULT_VILLAGER_SATIETY;
+        Integer stored = v.getPersistentDataContainer().get(villagerSatietyKey, PersistentDataType.INTEGER);
+        if (stored == null) return DEFAULT_VILLAGER_SATIETY;
+        return clampSatiety(stored);
+    }
+
+    public void setVillagerSatiety(Villager v, int value) {
+        if (v == null) return;
+        v.getPersistentDataContainer().set(villagerSatietyKey, PersistentDataType.INTEGER, clampSatiety(value));
+    }
+
+    public int feedVillager(Villager v, Material foodMat) {
+        if (v == null) return DEFAULT_VILLAGER_SATIETY;
+        int gain = foodSatietyValue(foodMat);
+        int next = clampSatiety(getVillagerSatiety(v) + gain);
+        setVillagerSatiety(v, next);
+        if (gain > 0 && v.isValid() && !v.isDead()) {
+            v.getWorld().playSound(v.getLocation(), Sound.ENTITY_GENERIC_EAT, 0.75f, 1.0f);
+            v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, v.getLocation().add(0, 1.6, 0), 6, 0.3, 0.25, 0.3, 0.02);
+        }
+        return next;
+    }
+
+    public boolean hasCityBarn(String cityId) {
+        return cityId != null && getCityLocation(cityId, "barn") != null;
+    }
+
+    private static boolean isCityFoodContainerType(Material mat) {
+        return mat == Material.CHEST || mat == Material.TRAPPED_CHEST || mat == Material.BARREL;
+    }
+
+    private boolean isCustomItemStack(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+        return !meta.getPersistentDataContainer().isEmpty() || meta.hasCustomModelData();
+    }
+
+    private boolean isEdibleFoodStack(ItemStack item) {
+        return item != null && item.getAmount() > 0
+                && isVillagerEdibleFood(item.getType(), isCustomItemStack(item));
+    }
+
+    private Location parseWorkLocPdc(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String[] parts = raw.split(",");
+        if (parts.length != 4) return null;
+        World w = Bukkit.getWorld(parts[0]);
+        if (w == null) return null;
+        try {
+            return new Location(w, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private String canonicalContainerKey(Location loc, Container container) {
+        if (container != null && container.getInventory().getHolder() instanceof DoubleChest dc) {
+            Location l = dc.getLocation();
+            if (l != null && l.getWorld() != null) {
+                return "dc:" + l.getWorld().getName() + ":" + Math.round(l.getX() * 2) + ":" + l.getBlockY() + ":" + Math.round(l.getZ() * 2);
+            }
+        }
+        if (loc == null || loc.getWorld() == null) return "";
+        return loc.getWorld().getName() + ":" + loc.getBlockX() + ":" + loc.getBlockY() + ":" + loc.getBlockZ();
+    }
+
+    private void addLoadedFoodContainer(List<Location> out, Set<String> seenKeys, Location loc, boolean barrelOnly) {
+        if (loc == null || loc.getWorld() == null) return;
+        World w = loc.getWorld();
+        if (!w.isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return;
+        Block b = loc.getBlock();
+        Material t = b.getType();
+        if (barrelOnly ? (t != Material.BARREL) : !isCityFoodContainerType(t)) return;
+        if (!(b.getState() instanceof Container container)) return;
+        String key = canonicalContainerKey(b.getLocation(), container);
+        if (seenKeys.add(key)) {
+            out.add(b.getLocation());
+        }
+    }
+
+    private List<Villager> collectLoadedCityVillagers(String cityId) {
+        List<Villager> out = new ArrayList<>();
+        if (cityId == null || !hasCity(cityId)) return out;
+        Set<UUID> seen = new java.util.HashSet<>();
+        Set<String> ownedChunks = getCityChunks(cityId);
+        if (!ownedChunks.isEmpty()) {
+            for (String raw : ownedChunks) {
+                String[] parts = raw.split(":");
+                if (parts.length != 3) continue;
+                World w = Bukkit.getWorld(parts[0]);
+                if (w == null) continue;
+                try {
+                    int cx = Integer.parseInt(parts[1]);
+                    int cz = Integer.parseInt(parts[2]);
+                    if (!w.isChunkLoaded(cx, cz)) continue;
+                    Chunk chunk = w.getChunkAt(cx, cz);
+                    if (!chunk.isEntitiesLoaded()) continue;
+                    for (Entity e : chunk.getEntities()) {
+                        if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && seen.add(v.getUniqueId())) {
+                            out.add(v);
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return out;
+        }
+        Location center = getCityLocation(cityId, "center");
+        if (center == null || center.getWorld() == null) return out;
+        for (Entity e : center.getWorld().getNearbyEntities(center, getCityRadius(), getCityHeight(), getCityRadius(),
+                entity -> entity instanceof Villager)) {
+            if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && seen.add(v.getUniqueId())) {
+                out.add(v);
+            }
+        }
+        return out;
+    }
+
+    private boolean isAnyCityChunkLoaded(String cityId) {
+        if (cityId == null || !hasCity(cityId)) return false;
+        Location barnLoc = getCityLocation(cityId, "barn");
+        if (barnLoc != null && barnLoc.getWorld() != null
+                && barnLoc.getWorld().isChunkLoaded(barnLoc.getBlockX() >> 4, barnLoc.getBlockZ() >> 4)) {
+            return true;
+        }
+        for (String raw : getCityChunks(cityId)) {
+            String[] parts = raw.split(":");
+            if (parts.length != 3) continue;
+            World w = Bukkit.getWorld(parts[0]);
+            if (w == null) continue;
+            try {
+                if (w.isChunkLoaded(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]))) {
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private List<Location> collectCityFoodContainers(String cityId, List<Villager> loadedCitizens) {
+        List<Location> out = new ArrayList<>();
+        Set<String> seenKeys = new java.util.HashSet<>();
+        // Priority 1: City Barn (Chest or Barrel)
+        addLoadedFoodContainer(out, seenKeys, getCityLocation(cityId, "barn"), false);
+        // Priority 2: Bound work chests/barrels of this city's FARMER, BUTCHER, and FISHERMAN villagers
+        if (loadedCitizens != null) {
+            for (Villager v : loadedCitizens) {
+                Villager.Profession prof = v.getProfession();
+                if (prof != Villager.Profession.FARMER
+                        && prof != Villager.Profession.BUTCHER
+                        && prof != Villager.Profession.FISHERMAN) {
+                    continue;
+                }
+                PersistentDataContainer pdc = v.getPersistentDataContainer();
+                String chestRaw = pdc.get(workChestPdcKey, PersistentDataType.STRING);
+                if (chestRaw == null || chestRaw.isBlank()) {
+                    chestRaw = pdc.get(workChestLegacyPdcKey, PersistentDataType.STRING);
+                }
+                addLoadedFoodContainer(out, seenKeys, parseWorkLocPdc(chestRaw), false);
+                if (prof == Villager.Profession.FISHERMAN) {
+                    String stationRaw = pdc.get(workStationPdcKey, PersistentDataType.STRING);
+                    addLoadedFoodContainer(out, seenKeys, parseWorkLocPdc(stationRaw), true);
+                }
+            }
+        }
+        return out;
+    }
+
+    private int countEdibleFoodInContainer(Location loc) {
+        if (loc == null || loc.getWorld() == null) return 0;
+        if (!loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return 0;
+        if (!(loc.getBlock().getState() instanceof Container container)) return 0;
+        int total = 0;
+        for (ItemStack it : container.getInventory().getContents()) {
+            if (isEdibleFoodStack(it)) {
+                total += it.getAmount();
+            }
+        }
+        return total;
+    }
+
+    private int countEdibleFoodInContainers(List<Location> containers) {
+        int total = 0;
+        if (containers == null) return 0;
+        for (Location loc : containers) {
+            total += countEdibleFoodInContainer(loc);
+        }
+        return total;
+    }
+
+    private Material takeOneEdibleFromContainer(Location loc) {
+        if (loc == null || loc.getWorld() == null) return null;
+        if (!loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return null;
+        if (!(loc.getBlock().getState() instanceof Container container)) return null;
+        Inventory inv = container.getInventory();
+        int bestSlot = -1;
+        int bestValue = -1;
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack it = inv.getItem(i);
+            if (!isEdibleFoodStack(it)) continue;
+            int val = foodSatietyValue(it.getType());
+            if (val > bestValue) {
+                bestValue = val;
+                bestSlot = i;
+                if (val >= 40) break;
+            }
+        }
+        if (bestSlot < 0) return null;
+        ItemStack chosen = inv.getItem(bestSlot);
+        if (chosen == null) return null;
+        Material eaten = chosen.getType();
+        if (chosen.getAmount() <= 1) {
+            inv.setItem(bestSlot, null);
+        } else {
+            chosen.setAmount(chosen.getAmount() - 1);
+        }
+        return eaten;
+    }
+
+    private Location findNearestFoodContainerWithFood(Location from, List<Location> containers) {
+        if (from == null || from.getWorld() == null || containers == null || containers.isEmpty()) return null;
+        Location best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Location cLoc : containers) {
+            if (cLoc == null || cLoc.getWorld() == null || !cLoc.getWorld().equals(from.getWorld())) continue;
+            if (countEdibleFoodInContainer(cLoc) <= 0) continue;
+            double dSq = from.distanceSquared(cLoc.clone().add(0.5, 0.5, 0.5));
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = cLoc;
+            }
+        }
+        return best;
+    }
+
+    public int getCityAverageSatiety(String cityId) {
+        if (cityId == null || !hasCity(cityId)) return DEFAULT_VILLAGER_SATIETY;
+        List<Villager> loaded = collectLoadedCityVillagers(cityId);
+        if (!loaded.isEmpty()) {
+            int sum = 0;
+            for (Villager v : loaded) {
+                sum += getVillagerSatiety(v);
+            }
+            return clampSatiety((int) Math.round((double) sum / loaded.size()));
+        }
+        return clampSatiety(plugin.getConfig().getInt("cities." + cityId + ".food_avg_satiety", DEFAULT_VILLAGER_SATIETY));
+    }
+
+    public static boolean shouldFallbackToCachedFoodStock(int loadedContainerCount,
+                                                          int loadedCitizenCount,
+                                                          boolean hasBarn,
+                                                          boolean barnChunkLoaded) {
+        if (loadedContainerCount > 0) return false;
+        return loadedCitizenCount <= 0 || (hasBarn && !barnChunkLoaded);
+    }
+
+    private boolean isLocationChunkLoaded(Location loc) {
+        return loc != null && loc.getWorld() != null
+                && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+    }
+
+    public int getCityAvailableFoodCount(String cityId) {
+        if (cityId == null || !hasCity(cityId)) return 0;
+        if (!isAnyCityChunkLoaded(cityId)) {
+            return Math.max(0, plugin.getConfig().getInt("cities." + cityId + ".food_stock", 0));
+        }
+        List<Villager> loaded = collectLoadedCityVillagers(cityId);
+        List<Location> containers = collectCityFoodContainers(cityId, loaded);
+        Location barnLoc = getCityLocation(cityId, "barn");
+        if (shouldFallbackToCachedFoodStock(containers.size(), loaded.size(), barnLoc != null, isLocationChunkLoaded(barnLoc))) {
+            return Math.max(0, plugin.getConfig().getInt("cities." + cityId + ".food_stock", 0));
+        }
+        return countEdibleFoodInContainers(containers);
     }
 
     public int getCityNaturalGrowthLimit(String cityId) {
@@ -854,6 +1248,167 @@ public class SultanateModule implements Listener, TabCompleter {
         Location center = getCityLocation(cityId, "center");
         if (center == null || center.getWorld() == null) return 0;
         return scanBedsNear(cityId, center);
+    }
+
+    public static int effectiveGrowthCooldownMinutes(int baseCooldownMinutes, int happiness) {
+        int base = Math.max(1, baseCooldownMinutes);
+        if (happiness >= 85) {
+            return Math.max(5, (int) Math.round(base * 0.48));
+        }
+        if (happiness >= 70) {
+            return Math.max(5, (int) Math.round(base * 0.72));
+        }
+        return base;
+    }
+
+    public static double effectiveGrowthChance(double baseChance, int happiness) {
+        double clamped = Math.max(0.0, Math.min(1.0, baseChance));
+        if (happiness >= 85) {
+            return Math.min(1.0, clamped * 2.0);
+        }
+        if (happiness >= 70) {
+            return Math.min(1.0, clamped * 1.5);
+        }
+        return clamped;
+    }
+
+    public static int computeRemainingCooldownMinutes(long nowMs, long lastBirthMs, int effectiveCooldownMinutes) {
+        if (lastBirthMs <= 0L) return 0;
+        long cooldownMs = Math.max(1, effectiveCooldownMinutes) * 60_000L;
+        long elapsed = nowMs - lastBirthMs;
+        if (elapsed >= cooldownMs) return 0;
+        long remainingMs = cooldownMs - Math.max(0L, elapsed);
+        return (int) Math.ceil(remainingMs / 60_000.0);
+    }
+
+    public int getNaturalGrowthRemainingCooldownMinutes(String cityId, int happiness) {
+        if (cityId == null) return 0;
+        long lastBirthMs = plugin.getConfig().getLong("cities." + cityId + ".last_birth_at", 0L);
+        int effCooldown = effectiveGrowthCooldownMinutes(getNaturalGrowthCooldownMinutes(), happiness);
+        return computeRemainingCooldownMinutes(System.currentTimeMillis(), lastBirthMs, effCooldown);
+    }
+
+    private static String normalizeChunkKeyForYaml(String chunkKey) {
+        if (chunkKey == null) return "";
+        return chunkKey.replace(':', '_').replace('.', '_');
+    }
+
+    public static int mergeChunkCounts(Set<String> ownedChunks,
+                                       Map<String, Integer> loadedLiveCounts,
+                                       Map<String, Integer> cachedCounts) {
+        if (ownedChunks == null || ownedChunks.isEmpty()) return 0;
+        int total = 0;
+        for (String key : ownedChunks) {
+            if (key == null) continue;
+            if (loadedLiveCounts != null && loadedLiveCounts.containsKey(key)) {
+                total += Math.max(0, loadedLiveCounts.getOrDefault(key, 0));
+            } else if (cachedCounts != null && cachedCounts.containsKey(key)) {
+                total += Math.max(0, cachedCounts.getOrDefault(key, 0));
+            }
+        }
+        return total;
+    }
+
+    private void loadChunkCaches() {
+        cachedChunkVillagers.clear();
+        cachedChunkBeds.clear();
+        for (String cityId : getAllCityIds()) {
+            Map<String, Integer> vMap = new HashMap<>();
+            Map<String, Integer> bMap = new HashMap<>();
+            for (String rawKey : getCityChunks(cityId)) {
+                String norm = normalizeChunkKeyForYaml(rawKey);
+                String vPath = "cities." + cityId + ".chunk_cache.villagers." + norm;
+                String bPath = "cities." + cityId + ".chunk_cache.beds." + norm;
+                if (plugin.getConfig().contains(vPath)) {
+                    vMap.put(rawKey, Math.max(0, plugin.getConfig().getInt(vPath, 0)));
+                }
+                if (plugin.getConfig().contains(bPath)) {
+                    bMap.put(rawKey, Math.max(0, plugin.getConfig().getInt(bPath, 0)));
+                }
+            }
+            if (!vMap.isEmpty()) cachedChunkVillagers.put(cityId, vMap);
+            if (!bMap.isEmpty()) cachedChunkBeds.put(cityId, bMap);
+        }
+    }
+
+    private boolean updateChunkCacheInConfig(String cityId, String rawChunkKey, Integer villagers, Integer beds) {
+        if (cityId == null || rawChunkKey == null) return false;
+        String norm = normalizeChunkKeyForYaml(rawChunkKey);
+        boolean changed = false;
+        if (villagers != null) {
+            int val = Math.max(0, villagers);
+            cachedChunkVillagers.computeIfAbsent(cityId, k -> new HashMap<>()).put(rawChunkKey, val);
+            String path = "cities." + cityId + ".chunk_cache.villagers." + norm;
+            if (!plugin.getConfig().contains(path) || plugin.getConfig().getInt(path, -1) != val) {
+                plugin.getConfig().set(path, val);
+                changed = true;
+            }
+        }
+        if (beds != null) {
+            int val = Math.max(0, beds);
+            cachedChunkBeds.computeIfAbsent(cityId, k -> new HashMap<>()).put(rawChunkKey, val);
+            String path = "cities." + cityId + ".chunk_cache.beds." + norm;
+            if (!plugin.getConfig().contains(path) || plugin.getConfig().getInt(path, -1) != val) {
+                plugin.getConfig().set(path, val);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private void scheduleChunkCacheSave() {
+        if (chunkCacheSaveScheduled || !plugin.isEnabled()) return;
+        chunkCacheSaveScheduled = true;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            chunkCacheSaveScheduled = false;
+            plugin.saveConfig();
+        }, 100L);
+    }
+
+    private int countLiveBedsInChunk(Chunk chunk, int centerY, int cityHeight) {
+        if (chunk == null) return 0;
+        int maxDy = Math.max(4, cityHeight);
+        int beds = 0;
+        for (BlockState state : chunk.getTileEntities()) {
+            if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
+            if (Math.abs(state.getY() - centerY) <= maxDy) {
+                beds++;
+            }
+        }
+        return beds;
+    }
+
+    private int countLiveVillagersInChunk(Chunk chunk, String cityId, UUID excludeEntityId) {
+        if (chunk == null || cityId == null) return 0;
+        int count = 0;
+        Set<UUID> seen = new java.util.HashSet<>();
+        for (Entity e : chunk.getEntities()) {
+            if (e instanceof Villager v
+                    && (excludeEntityId == null || !excludeEntityId.equals(v.getUniqueId()))
+                    && isEligibleCityVillager(v, cityId)
+                    && seen.add(v.getUniqueId())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public void refreshOwnedChunkCache(String cityId, Chunk chunk, UUID excludeEntityId, boolean saveSoon) {
+        if (cityId == null || chunk == null || !hasCity(cityId)) return;
+        String rawKey = getChunkKey(chunk);
+        if (rawKey == null || !getCityChunks(cityId).contains(rawKey)) return;
+        Integer liveVillagers = chunk.isEntitiesLoaded()
+                ? countLiveVillagersInChunk(chunk, cityId, excludeEntityId)
+                : null;
+        Integer liveBeds = null;
+        Location center = getCityLocation(cityId, "center");
+        if (center != null && center.getWorld() != null && center.getWorld().equals(chunk.getWorld())) {
+            liveBeds = countLiveBedsInChunk(chunk, center.getBlockY(), (int) Math.ceil(getCityHeight()));
+        }
+        boolean changed = updateChunkCacheInConfig(cityId, rawKey, liveVillagers, liveBeds);
+        if (changed && saveSoon) {
+            scheduleChunkCacheSave();
+        }
     }
 
     public static long packChunkKey(int cx, int cz) {
@@ -925,12 +1480,23 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public static boolean shouldSpawnNaturalVillager(boolean growthEnabled, int totalVillagers, int beds,
                                                      int growthLimit, int trust, double roll, double chance) {
+        return shouldSpawnNaturalVillager(growthEnabled, totalVillagers, beds, growthLimit, trust,
+                60, 55, 1_000_000L, 0L, 25, roll, chance);
+    }
+
+    public static boolean shouldSpawnNaturalVillager(boolean growthEnabled, int totalVillagers, int beds,
+                                                     int growthLimit, int trust, int happiness, int minHappiness,
+                                                     long nowMs, long lastBirthMs, int baseCooldownMin,
+                                                     double roll, double baseChance) {
         if (!growthEnabled || totalVillagers <= 0 || growthLimit <= 0) return false;
         if (totalVillagers >= growthLimit) return false;
         if (beds <= totalVillagers) return false;
         if (trust < 40) return false;
-        double clampedChance = Math.max(0.0, Math.min(1.0, chance));
-        return clampedChance > 0.0 && roll >= 0.0 && roll < clampedChance;
+        if (happiness < Math.max(0, minHappiness)) return false;
+        int effCooldown = effectiveGrowthCooldownMinutes(baseCooldownMin, happiness);
+        if (lastBirthMs > 0L && (nowMs - lastBirthMs) < effCooldown * 60_000L) return false;
+        double effChance = effectiveGrowthChance(baseChance, happiness);
+        return effChance > 0.0 && roll >= 0.0 && roll < effChance;
     }
 
     public static String formatGrowthStatusLine(boolean growthEnabled, int villagers, int beds,
@@ -948,6 +1514,39 @@ public class SultanateModule implements Listener, TabCompleter {
             return "§7Рост: §aидёт §7(до " + growthLimit + ")";
         }
         return "§7Рост: §eнужно >" + villagers + " кроватей";
+    }
+
+    public static String formatGrowthStatusLine(boolean growthEnabled, int villagers, int beds,
+                                                int growthLimit, int trust, int happiness,
+                                                int cooldownMinutesRemaining) {
+        if (!growthEnabled || growthLimit <= 0) {
+            return "§7Рост: §cвыкл.";
+        }
+        if (villagers >= growthLimit) {
+            return "§7Рост: §aмакс. (" + growthLimit + ")";
+        }
+        if (villagers <= 0) {
+            return "§7Рост: §eнужен ≥1 житель";
+        }
+        if (trust < 40) {
+            return "§7Рост: §eнужно доверие ≥40";
+        }
+        if (happiness < 55) {
+            return "§7Рост: §eнужно счастье ≥55% §7(сейчас " + happiness + "%)";
+        }
+        if (beds <= villagers) {
+            return "§7Рост: §eнужно >" + villagers + " кроватей";
+        }
+        if (cooldownMinutesRemaining > 0) {
+            return "§7Рост: §eпауза ~" + cooldownMinutesRemaining + " мин. §7(до " + growthLimit + ")";
+        }
+        if (happiness >= 85) {
+            return "§7Рост: §aидёт §6(×2, до " + growthLimit + ")";
+        }
+        if (happiness >= 70) {
+            return "§7Рост: §aидёт §a(×1.5, до " + growthLimit + ")";
+        }
+        return "§7Рост: §aидёт §7(до " + growthLimit + ")";
     }
 
     private double getMinCityDistance() {
@@ -1161,36 +1760,43 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     private int countCityVillagers(String cityId) {
-        Location center = getCityLocation(cityId, "center");
-        if (center == null || center.getWorld() == null) return 0;
-        java.util.Set<UUID> seen = new java.util.HashSet<>();
-        for (Entity e : center.getWorld().getNearbyEntities(center, getCityRadius(), getCityHeight(), getCityRadius(),
-                entity -> entity instanceof Villager)) {
-            if (e instanceof Villager v && !isSpecialNpc(v)) {
-                String existing = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
-                if (existing == null || cityId.equals(existing)) {
-                    seen.add(v.getUniqueId());
-                }
-            }
-        }
-        for (String raw : getCityChunks(cityId)) {
-            String[] parts = raw.split(":");
-            if (parts.length != 3) continue;
-            World w = Bukkit.getWorld(parts[0]);
-            if (w == null) continue;
-            try {
-                int cx = Integer.parseInt(parts[1]);
-                int cz = Integer.parseInt(parts[2]);
-                if (!w.isChunkLoaded(cx, cz)) continue;
-                for (Entity e : w.getChunkAt(cx, cz).getEntities()) {
-                    if (e instanceof Villager v && !isSpecialNpc(v)) {
-                        String existing = v.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
-                        if (existing == null || cityId.equals(existing)) {
-                            seen.add(v.getUniqueId());
+        if (cityId == null || !hasCity(cityId)) return 0;
+        Set<String> ownedChunks = getCityChunks(cityId);
+        if (!ownedChunks.isEmpty()) {
+            Map<String, Integer> liveCounts = new HashMap<>();
+            Map<String, Integer> cache = cachedChunkVillagers.computeIfAbsent(cityId, k -> new HashMap<>());
+            Set<UUID> seen = new java.util.HashSet<>();
+            for (String raw : ownedChunks) {
+                String[] parts = raw.split(":");
+                if (parts.length != 3) continue;
+                World w = Bukkit.getWorld(parts[0]);
+                if (w == null) continue;
+                try {
+                    int cx = Integer.parseInt(parts[1]);
+                    int cz = Integer.parseInt(parts[2]);
+                    if (!w.isChunkLoaded(cx, cz)) continue;
+                    Chunk chunk = w.getChunkAt(cx, cz);
+                    if (!chunk.isEntitiesLoaded()) continue;
+                    int inChunk = 0;
+                    for (Entity e : chunk.getEntities()) {
+                        if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && seen.add(v.getUniqueId())) {
+                            inChunk++;
                         }
                     }
+                    liveCounts.put(raw, inChunk);
+                    cache.put(raw, inChunk);
+                } catch (NumberFormatException ignored) {
                 }
-            } catch (NumberFormatException ignored) {
+            }
+            return mergeChunkCounts(ownedChunks, liveCounts, cache);
+        }
+        Location center = getCityLocation(cityId, "center");
+        if (center == null || center.getWorld() == null) return 0;
+        Set<UUID> seen = new java.util.HashSet<>();
+        for (Entity e : center.getWorld().getNearbyEntities(center, getCityRadius(), getCityHeight(), getCityRadius(),
+                entity -> entity instanceof Villager)) {
+            if (e instanceof Villager v && isEligibleCityVillager(v, cityId)) {
+                seen.add(v.getUniqueId());
             }
         }
         return seen.size();
@@ -1255,6 +1861,9 @@ public class SultanateModule implements Listener, TabCompleter {
         chunks.add(chunkKey(world, cx, cz));
         plugin.getConfig().set("cities." + cityId + ".chunks", chunks);
         plugin.saveConfig();
+        if (world.isChunkLoaded(cx, cz)) {
+            refreshOwnedChunkCache(cityId, world.getChunkAt(cx, cz), null, true);
+        }
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.1f);
         spawnChunkBorderParticles(player, world, cx, cz);
         player.sendMessage("§a[Город] §fЧанк (§e" + cx + ", " + cz + "§f) куплен за §e" + cost + " изумрудов§f! Всего чанков: §e" + chunks.size() + "§f. Следующий чанк: §e" + getNextChunkPrice(cityId) + " изумр.");
@@ -1424,7 +2033,7 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
-    private CitizenJob getJob(Villager v) {
+    public CitizenJob getJob(Villager v) {
         return CitizenJob.fromString(v.getPersistentDataContainer().get(npcJobKey, PersistentDataType.STRING));
     }
 
@@ -1631,6 +2240,28 @@ public class SultanateModule implements Listener, TabCompleter {
                                     if (curfew && skyLight < 12) {
                                         // Already safe indoors at night: stop wandering out the door!
                                         v.getPathfinder().stopPathfinding();
+                                    } else if (isHungerEnabled() && !v.isLeashed() && villagerSeekingFood.containsKey(vid)) {
+                                        Location foodLoc = villagerSeekingFood.get(vid);
+                                        long since = villagerSeekingFoodSince.getOrDefault(vid, 0L);
+                                        if (foodLoc == null || foodLoc.getWorld() == null
+                                                || !foodLoc.getWorld().equals(w)
+                                                || now - since > 60_000L
+                                                || getVillagerSatiety(v) > 75) {
+                                            villagerSeekingFood.remove(vid);
+                                            villagerSeekingFoodSince.remove(vid);
+                                        } else {
+                                            Location targetCenter = foodLoc.clone().add(0.5, 0.5, 0.5);
+                                            if (v.getLocation().distanceSquared(targetCenter) <= 12.25) { // 3.5 blocks
+                                                Material eaten = takeOneEdibleFromContainer(foodLoc);
+                                                if (eaten != null) {
+                                                    feedVillager(v, eaten);
+                                                }
+                                                villagerSeekingFood.remove(vid);
+                                                villagerSeekingFoodSince.remove(vid);
+                                            } else {
+                                                v.getPathfinder().moveTo(foodLoc.clone().add(0.5, 0.0, 0.5), 0.72);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1784,11 +2415,11 @@ public class SultanateModule implements Listener, TabCompleter {
     }
 
     private void runEconomyTick() {
-        ConfigurationSection sec = plugin.getConfig().getConfigurationSection("cities");
-        if (sec == null) return;
+        Set<String> cityIds = getAllCityIds();
+        if (cityIds.isEmpty()) return;
 
         boolean dirty = false;
-        for (String cityId : sec.getKeys(false)) {
+        for (String cityId : cityIds) {
             Location center = getCityLocation(cityId, "center");
             if (center == null || center.getWorld() == null) continue;
             // Only simulate cities with an online player nearby to protect 2GB RAM
@@ -1803,68 +2434,159 @@ public class SultanateModule implements Listener, TabCompleter {
             if (!anyNear) continue;
 
             int farmers = 0, traders = 0, workers = 0, janissaries = 0, total = 0;
+            int beds = 0;
             java.util.Set<UUID> counted = new java.util.HashSet<>();
-            for (Entity e : center.getWorld().getNearbyEntities(center, getCityRadius(), getCityHeight(), getCityRadius(),
-                    entity -> entity instanceof Villager)) {
-                if (e instanceof Villager v && !isSpecialNpc(v) && counted.add(v.getUniqueId())) {
-                    ensureCitizenIdentity(v, cityId);
-                    total++;
-                    switch (getJob(v)) {
-                        case FARMER -> farmers++;
-                        case TRADER -> traders++;
-                        case WORKER -> workers++;
-                        case JANISSARY -> janissaries++;
-                        default -> {}
+            List<Villager> loadedCitizens = new ArrayList<>();
+            Set<String> ownedChunks = getCityChunks(cityId);
+            if (!ownedChunks.isEmpty()) {
+                Map<String, Integer> loadedLiveVillagers = new HashMap<>();
+                Map<String, Integer> loadedLiveBeds = new HashMap<>();
+                int centerY = center.getBlockY();
+                int cityHeight = (int) Math.ceil(getCityHeight());
+                for (String raw : ownedChunks) {
+                    String[] parts = raw.split(":");
+                    if (parts.length != 3) continue;
+                    World cw = Bukkit.getWorld(parts[0]);
+                    if (cw == null) continue;
+                    try {
+                        int cx = Integer.parseInt(parts[1]);
+                        int cz = Integer.parseInt(parts[2]);
+                        if (!cw.isChunkLoaded(cx, cz)) continue;
+                        Chunk chunk = cw.getChunkAt(cx, cz);
+                        Integer inChunk = null;
+                        if (chunk.isEntitiesLoaded()) {
+                            int countHere = 0;
+                            for (Entity e : chunk.getEntities()) {
+                                if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && counted.add(v.getUniqueId())) {
+                                    ensureCitizenIdentity(v, cityId);
+                                    loadedCitizens.add(v);
+                                    countHere++;
+                                    switch (getJob(v)) {
+                                        case FARMER -> farmers++;
+                                        case TRADER -> traders++;
+                                        case WORKER -> workers++;
+                                        case JANISSARY -> janissaries++;
+                                        default -> {}
+                                    }
+                                }
+                            }
+                            inChunk = countHere;
+                            loadedLiveVillagers.put(raw, countHere);
+                        }
+                        Integer bedsInChunk = null;
+                        if (cw.equals(center.getWorld())) {
+                            bedsInChunk = countLiveBedsInChunk(chunk, centerY, cityHeight);
+                            loadedLiveBeds.put(raw, bedsInChunk);
+                        }
+                        if (updateChunkCacheInConfig(cityId, raw, inChunk, bedsInChunk)) {
+                            dirty = true;
+                        }
+                    } catch (NumberFormatException ignored) {
                     }
                 }
-            }
-            for (String raw : getCityChunks(cityId)) {
-                String[] parts = raw.split(":");
-                if (parts.length != 3) continue;
-                World cw = Bukkit.getWorld(parts[0]);
-                if (cw == null) continue;
-                try {
-                    int cx = Integer.parseInt(parts[1]);
-                    int cz = Integer.parseInt(parts[2]);
-                    if (!cw.isChunkLoaded(cx, cz)) continue;
-                    for (Entity e : cw.getChunkAt(cx, cz).getEntities()) {
-                        if (e instanceof Villager v && !isSpecialNpc(v) && counted.add(v.getUniqueId())) {
-                            ensureCitizenIdentity(v, cityId);
-                            total++;
-                            switch (getJob(v)) {
-                                case FARMER -> farmers++;
-                                case TRADER -> traders++;
-                                case WORKER -> workers++;
-                                case JANISSARY -> janissaries++;
-                                default -> {}
-                            }
+                total = mergeChunkCounts(ownedChunks, loadedLiveVillagers, cachedChunkVillagers.get(cityId));
+                beds = mergeChunkCounts(ownedChunks, loadedLiveBeds, cachedChunkBeds.get(cityId));
+            } else {
+                for (Entity e : center.getWorld().getNearbyEntities(center, getCityRadius(), getCityHeight(), getCityRadius(),
+                        entity -> entity instanceof Villager)) {
+                    if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && counted.add(v.getUniqueId())) {
+                        ensureCitizenIdentity(v, cityId);
+                        loadedCitizens.add(v);
+                        total++;
+                        switch (getJob(v)) {
+                            case FARMER -> farmers++;
+                            case TRADER -> traders++;
+                            case WORKER -> workers++;
+                            case JANISSARY -> janissaries++;
+                            default -> {}
                         }
                     }
-                } catch (NumberFormatException ignored) {
                 }
+                beds = scanBedsNear(cityId, center);
             }
             if (total == 0) continue;
-            int beds = scanBedsNear(cityId, center);
 
             Location barnLoc = getCityLocation(cityId, "barn");
             Location treasLoc = getTreasuryChestLocation(cityId);
-            Chest barn = (barnLoc != null && barnLoc.getBlock().getState() instanceof Chest c) ? c : null;
-            Chest treasury = (treasLoc != null && treasLoc.getBlock().getState() instanceof Chest c) ? c : null;
+            Container barn = loadedContainer(barnLoc);
+            Chest treasury = loadedChest(treasLoc);
 
-            // Farmers produce bread into Barn
+            // Legacy hired FARMER role produces bread into Barn if present
             if (barn != null && farmers > 0) {
                 barn.getInventory().addItem(new ItemStack(Material.BREAD, farmers * 2));
             }
 
-            // Food consumption: only enforced if the city has a legacy Barn chest set.
-            boolean hasBarn = barn != null;
-            int neededFood = Math.max(1, (total + janissaries) / 2);
-            boolean fed = hasBarn ? consumeFood(barn, neededFood) : true;
+            // Real City Food & Villager Satiety cycle (offline-safe: only runs when player is near!)
+            long nowMs = System.currentTimeMillis();
+            List<Location> foodContainers = collectCityFoodContainers(cityId, loadedCitizens);
+            int avgSatiety = getCityAverageSatiety(cityId);
+            boolean anyStarvingNoFood = false;
+            if (isHungerEnabled() && !loadedCitizens.isEmpty()) {
+                int decay = getHungerDecayPerCycle();
+                int satietySum = 0;
+                for (Villager v : loadedCitizens) {
+                    UUID vid = v.getUniqueId();
+                    int satiety = clampSatiety(getVillagerSatiety(v) - decay);
+                    setVillagerSatiety(v, satiety);
+                    if (satiety <= 65) {
+                        Location foodLoc = findNearestFoodContainerWithFood(v.getLocation(), foodContainers);
+                        if (foodLoc != null) {
+                            boolean wasSeeking = villagerSeekingFood.containsKey(vid);
+                            double distSq = v.getLocation().distanceSquared(foodLoc.clone().add(0.5, 0.5, 0.5));
+                            if (!v.isLeashed()) {
+                                v.getPathfinder().moveTo(foodLoc.clone().add(0.5, 0.0, 0.5), 0.72);
+                            }
+                            if (distSq <= 42.25 || (wasSeeking && distSq <= 256.0)) { // <=6.5 blocks, or retry <=16 blocks
+                                Material eaten = takeOneEdibleFromContainer(foodLoc);
+                                if (eaten != null) {
+                                    satiety = feedVillager(v, eaten);
+                                }
+                                villagerSeekingFood.remove(vid);
+                                villagerSeekingFoodSince.remove(vid);
+                            } else {
+                                villagerSeekingFood.put(vid, foodLoc);
+                                villagerSeekingFoodSince.put(vid, nowMs);
+                            }
+                        } else {
+                            villagerSeekingFood.remove(vid);
+                            villagerSeekingFoodSince.remove(vid);
+                            if (satiety < 35) {
+                                anyStarvingNoFood = true;
+                                v.getWorld().spawnParticle(Particle.ANGRY_VILLAGER, v.getLocation().add(0, 1.8, 0), 4, 0.3, 0.2, 0.3, 0.02);
+                            }
+                        }
+                    } else {
+                        villagerSeekingFood.remove(vid);
+                        villagerSeekingFoodSince.remove(vid);
+                    }
+                    satietySum += satiety;
+                }
+                avgSatiety = clampSatiety((int) Math.round((double) satietySum / loadedCitizens.size()));
+            }
+            int availableFood = countEdibleFoodInContainers(foodContainers);
+            int prevCachedSatiety = plugin.getConfig().getInt("cities." + cityId + ".food_avg_satiety", -1);
+            int prevCachedStock = plugin.getConfig().getInt("cities." + cityId + ".food_stock", -1);
+            if (prevCachedSatiety != avgSatiety) {
+                plugin.getConfig().set("cities." + cityId + ".food_avg_satiety", avgSatiety);
+                dirty = true;
+            }
+            if (prevCachedStock != availableFood) {
+                plugin.getConfig().set("cities." + cityId + ".food_stock", availableFood);
+                dirty = true;
+            }
+            if (anyStarvingNoFood) {
+                long lastWarn = lastHungerWarningAt.getOrDefault(cityId, 0L);
+                if (nowMs - lastWarn >= 240_000L) {
+                    lastHungerWarningAt.put(cityId, nowMs);
+                    notifyCity(cityId, "§e[Питание] §fЖители города голодают! Положите еду в Амбар (§e/city setbarn§f) или в сундук Фермера/Мясника/Рыбака.");
+                }
+            }
+
             int prevTrust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
             int trust = prevTrust;
             String cityTag = getCityColor(cityId) + "[" + getCityTypeLabel(cityId) + "]";
 
-            if (!shouldApplyStarvationPenalty(hasBarn, fed)) {
+            if (!isHungerEnabled() || avgSatiety >= 40) {
                 trust = Math.min(100, trust + 2);
                 if (plugin.getConfig().getBoolean("cities.passive-income-enabled", false) && traders > 0 && trust >= 20) {
                     int traderIncome = Math.min(traders, maxTraderIncome());
@@ -1890,18 +2612,27 @@ public class SultanateModule implements Listener, TabCompleter {
                         }
                     }
                 }
-                // Honest population growth if beds > total and food plenty (respects owned chunks & config limits)
+                // Honest population growth linked to happiness, beds, cap, and cooldown (never force-loads center chunk)
                 int growthLimit = getCityNaturalGrowthLimit(cityId);
-                if (shouldSpawnNaturalVillager(isNaturalGrowthEnabled(), total, beds, growthLimit, trust,
-                        random.nextDouble(), getNaturalGrowthChance())) {
+                int happiness = districtModule != null ? districtModule.getCityHappiness(cityId) : 50;
+                long lastBirthMs = plugin.getConfig().getLong("cities." + cityId + ".last_birth_at", 0L);
+                if (center.getWorld().isChunkLoaded(center.getBlockX() >> 4, center.getBlockZ() >> 4)
+                        && shouldSpawnNaturalVillager(isNaturalGrowthEnabled(), total, beds, growthLimit, trust,
+                        happiness, getNaturalGrowthMinHappiness(), nowMs, lastBirthMs,
+                        getNaturalGrowthCooldownMinutes(), random.nextDouble(), getNaturalGrowthChance())) {
                     Location spawn = findSafeSpawnNear(center);
                     Villager newborn = (Villager) center.getWorld().spawnEntity(spawn, EntityType.VILLAGER);
+                    newborn.setRemoveWhenFarAway(false);
                     ensureCitizenIdentity(newborn, cityId);
+                    plugin.getConfig().set("cities." + cityId + ".last_birth_at", nowMs);
+                    dirty = true;
+                    if (spawn.getWorld() != null && spawn.getWorld().isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) {
+                        refreshOwnedChunkCache(cityId, spawn.getChunk(), null, false);
+                    }
                     notifyCity(cityId, cityTag + " §fВ вашем городе родился новый житель!");
                 }
-            } else {
-                trust = Math.max(-100, trust - 6);
-                notifyCity(cityId, cityTag + " §eЖители голодают! Пополните Амбар едой или назначьте Крестьян (Доверие: " + trust + ").");
+            } else if (avgSatiety < 25) {
+                trust = Math.max(-100, trust - 2);
             }
             if (trust != prevTrust) {
                 plugin.getConfig().set("cities." + cityId + ".trust", trust);
@@ -1931,54 +2662,44 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
-    private boolean consumeFood(Chest barn, int amount) {
-        if (barn == null) return false;
-        Inventory inv = barn.getInventory();
-        int remaining = amount;
-        for (int i = 0; i < inv.getSize() && remaining > 0; i++) {
-            ItemStack it = inv.getItem(i);
-            if (it != null && it.getType().isEdible()) {
-                int take = Math.min(remaining, it.getAmount());
-                if (take >= it.getAmount()) {
-                    inv.setItem(i, null);
-                } else {
-                    it.setAmount(it.getAmount() - take);
-                }
-                remaining -= take;
-            }
-        }
-        return remaining == 0;
-    }
-
     private int scanBedsNear(String cityId, Location center) {
         World w = center.getWorld();
         if (w == null) return 0;
-        int radius = (int) Math.ceil(getBedRadius());
-        int bedHeight = (int) Math.ceil(getBedHeight());
         int cityHeight = (int) Math.ceil(getCityHeight());
         Set<String> ownedRaw = cityId != null ? getCityChunks(cityId) : Collections.emptySet();
-        Set<Long> ownedKeys = new java.util.HashSet<>();
-        for (String raw : ownedRaw) {
-            if (raw == null) continue;
-            String[] parts = raw.split(":");
-            if (parts.length != 3 || !w.getName().equals(parts[0])) continue;
-            try {
-                ownedKeys.add(packChunkKey(Integer.parseInt(parts[1]), Integer.parseInt(parts[2])));
-            } catch (NumberFormatException ignored) {
+        if (cityId != null && !ownedRaw.isEmpty()) {
+            Map<String, Integer> liveCounts = new HashMap<>();
+            Map<String, Integer> cache = cachedChunkBeds.computeIfAbsent(cityId, k -> new HashMap<>());
+            int centerY = center.getBlockY();
+            for (String raw : ownedRaw) {
+                if (raw == null) continue;
+                String[] parts = raw.split(":");
+                if (parts.length != 3 || !w.getName().equals(parts[0])) continue;
+                try {
+                    int cx = Integer.parseInt(parts[1]);
+                    int cz = Integer.parseInt(parts[2]);
+                    if (!w.isChunkLoaded(cx, cz)) continue;
+                    int inChunk = countLiveBedsInChunk(w.getChunkAt(cx, cz), centerY, cityHeight);
+                    liveCounts.put(raw, inChunk);
+                    cache.put(raw, inChunk);
+                } catch (NumberFormatException ignored) {
+                }
             }
+            return mergeChunkCounts(ownedRaw, liveCounts, cache);
         }
+        int radius = (int) Math.ceil(getBedRadius());
+        int bedHeight = (int) Math.ceil(getBedHeight());
         Set<Long> scanChunks = collectBedScanChunkKeys(
-                center.getBlockX(), center.getBlockZ(), radius, ownedRaw, w.getName());
+                center.getBlockX(), center.getBlockZ(), radius, Collections.emptyList(), w.getName());
         int beds = 0;
         for (long key : scanChunks) {
             int chunkX = unpackChunkX(key);
             int chunkZ = unpackChunkZ(key);
             if (!w.isChunkLoaded(chunkX, chunkZ)) continue;
-            boolean inOwnedChunk = ownedKeys.contains(key);
             for (BlockState state : w.getChunkAt(chunkX, chunkZ).getTileEntities()) {
                 if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
                 Location bed = state.getLocation();
-                if (!isBedCountedForCity(inOwnedChunk, bed.getBlockX(), bed.getBlockY(), bed.getBlockZ(),
+                if (!isBedCountedForCity(false, bed.getBlockX(), bed.getBlockY(), bed.getBlockZ(),
                         center.getBlockX(), center.getBlockY(), center.getBlockZ(),
                         radius, bedHeight, cityHeight)) {
                     continue;
@@ -2640,7 +3361,7 @@ public class SultanateModule implements Listener, TabCompleter {
             return;
         }
 
-        Chest barn = loadedChest(getCityLocation(cityId, "barn"));
+        Container barn = loadedContainer(getCityLocation(cityId, "barn"));
         Chest treasury = loadedChest(getTreasuryChestLocation(cityId));
         int food = 0;
         if (barn != null) for (ItemStack item : barn.getInventory().getContents()) {
@@ -2698,15 +3419,23 @@ public class SultanateModule implements Listener, TabCompleter {
         return loc.getBlock().getState() instanceof Chest chest ? chest : null;
     }
 
+    private Container loadedContainer(Location loc) {
+        if (loc == null || loc.getWorld() == null
+                || !loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return null;
+        Block b = loc.getBlock();
+        if (!isCityFoodContainerType(b.getType())) return null;
+        return b.getState() instanceof Container c ? c : null;
+    }
+
     // --- Commands: /sultan ---
 
     private void sendHelp(Player player) {
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§6§lКоманды города (/city, /город, /sultan):");
-        player.sendMessage("§6• Меню и основы: §emenu§7, §ecreate <имя> [тип]§7, §einfo§7, §elist");
+        player.sendMessage("§6• Меню и основы: §emenu§7, §ecreate <имя> [тип]§7, §einfo§7, §ehappiness§7, §elist");
         player.sendMessage("§d• Стиль и тип: §etype <тип>§7, §etitle <титул>§7, §ecolor <цвет>§7, §emotto <девиз>§7, §erename <имя>");
         player.sendMessage("§b• Чанки и районы: §ebuychunk§7, §echunks§7, §emap§7, §esurveyor§7 (карта в руку), §edistrict <тип>§7, §eguard");
-        player.sendMessage("§a• Жители и казна: §erecruit§7, §emerchant§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
+        player.sendMessage("§a• Жители и казна: §erecruit§7, §epassport§7, §emigrants§7, §emerchant§7, §etreasury§7, §edeposit <N>§7, §ewithdraw <N>§7, §equest");
         player.sendMessage("§e• Участники и союзы: §einvite <ник>§7, §ejoin <город>§7, §eleave§7, §ekick <ник>§7, §erole§7, §eally§7, §eneutral");
         player.sendMessage("§7• Прочее: §fhire§7, §fsetshelter§7 (убежище от штурмов), §fsetbarn§7, §fsettreasury§7, §fcouncil§7, §fadvisor§7, §fclaim§7, §freligion");
         player.sendMessage("§8§m----------------------------------------");
@@ -2716,8 +3445,8 @@ public class SultanateModule implements Listener, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             List<String> subs = Arrays.asList(
-                    "menu", "info", "help", "create", "type", "title", "color", "motto", "rename",
-                    "recruit", "buychunk", "chunks", "borders",
+                    "menu", "info", "happiness", "help", "create", "type", "title", "color", "motto", "rename",
+                    "recruit", "passport", "migrants", "buychunk", "chunks", "borders",
                     "map", "surveyor", "district", "guard",
                     "treasury", "deposit", "withdraw", "role", "ally", "neutral",
                     "invite", "join", "leave", "kick", "list", "quest",
@@ -2740,6 +3469,7 @@ public class SultanateModule implements Listener, TabCompleter {
                 case "district", "район" -> Arrays.asList("residential", "farm", "market", "workshop", "fort", "park", "list", "clear");
                 case "guard", "страж" -> Arrays.asList("hire", "list", "post", "patrol", "free", "help");
                 case "quest", "заказ" -> Arrays.asList("turnin");
+                case "passport", "паспорт" -> Arrays.asList("issue", "выдать");
                 case "council", "совет" -> Arrays.asList("build", "claim");
                 case "religion", "религия" -> Arrays.asList("islam", "christianity", "buddhism", "secular");
                 case "visit", "визит", "ally", "союз", "neutral", "нейтрал", "join", "вступить" -> {
@@ -2844,6 +3574,9 @@ public class SultanateModule implements Listener, TabCompleter {
             updateVillagerLabel(citizen);
             String cName = getCitizenName(citizen);
             if (cName != null) starterNames.add(cName);
+            if (spawnLoc.getWorld() != null && spawnLoc.getWorld().isChunkLoaded(spawnLoc.getBlockX() >> 4, spawnLoc.getBlockZ() >> 4)) {
+                refreshOwnedChunkCache(cityId, spawnLoc.getChunk(), null, true);
+            }
         }
 
         if (plugin.getNpcAiModule() != null) {
@@ -2895,12 +3628,15 @@ public class SultanateModule implements Listener, TabCompleter {
             int villagerCap = getCityVillagerCap(cityId);
             int bedsCount = getCityBedCount(cityId);
             int growthLimit = getCityNaturalGrowthLimit(cityId);
-            String growthStatus = formatGrowthStatusLine(isNaturalGrowthEnabled(), villagersCount, bedsCount, growthLimit, trust);
             int nextChunkPrice = getNextChunkPrice(cityId);
             int treasury = getCityTreasury(cityId);
             int level = diplomacyModule != null ? diplomacyModule.getCityLevel(cityId) : 1;
             String levelTitle = diplomacyModule != null ? diplomacyModule.getCityLevelTitle(cityId, level) : type.getLevelTitle(level);
             int happiness = districtModule != null ? districtModule.getCityHappiness(cityId) : 50;
+            String happinessTier = CityDistrictModule.happinessTierLabel(happiness);
+            int growthCooldown = getNaturalGrowthRemainingCooldownMinutes(cityId, happiness);
+            String growthStatus = formatGrowthStatusLine(
+                    isNaturalGrowthEnabled(), villagersCount, bedsCount, growthLimit, trust, happiness, growthCooldown);
             int distinctDistricts = districtModule != null ? districtModule.getDistinctDistrictCount(cityId) : 0;
             List<String> allies = new ArrayList<>();
             if (diplomacyModule != null) {
@@ -2916,9 +3652,14 @@ public class SultanateModule implements Listener, TabCompleter {
                 player.sendMessage("§7Девиз: §f«" + motto + "»");
             }
             player.sendMessage("§aБонус типа: §f" + type.getBonusDescription());
-            player.sendMessage("§aСчастье: §f" + happiness + "% §7| §2Казна: §a" + treasury + " изумр. §7| §bРайонов: §f" + distinctDistricts);
+            player.sendMessage("§aСчастье: §f" + happiness + "% §7(" + happinessTier + "§7) §8(/city happiness) §7| §2Казна: §a" + treasury + " изумр. §7| §bРайонов: §f" + distinctDistricts);
             player.sendMessage("§bЧанки: §f" + chunkCount + " §7(след.: §a" + nextChunkPrice + " изумр.§7) §7| §eЖители: §f" + villagersCount + "/" + villagerCap);
             player.sendMessage("§dКровати: §f" + bedsCount + " §7| " + growthStatus);
+            int avgSatiety = getCityAverageSatiety(cityId);
+            int foodStock = getCityAvailableFoodCount(cityId);
+            String satColor = avgSatiety >= 60 ? "§a" : (avgSatiety >= 40 ? "§e" : "§c");
+            player.sendMessage("§6Питание: " + satColor + avgSatiety + "% §7(запас: §e" + foodStock + " §7еды"
+                    + (hasCityBarn(cityId) ? "§7, Амбар §a✔" : "§7, §e/city setbarn") + "§7)");
             player.sendMessage("§eВера: §f" + ReligionModule.Faith.fromString(faith).getDisplay() + " §7| §aДоверие: §f" + trust + " §7| §eДанники: §f" + vassals + "/" + maxVassals(cityId));
             player.sendMessage("§dСоюзники: §f" + (allies.isEmpty() ? "нет" : String.join(", ", allies)));
             player.sendMessage("§7Меню: §e/city §7| Карта: §f/city map §7| Чанк: §f/city buychunk §7| Стиль: §f/city type");
@@ -2930,6 +3671,25 @@ public class SultanateModule implements Listener, TabCompleter {
         switch (sub) {
             case "help", "помощь", "?" -> {
                 sendHelp(player);
+                return true;
+            }
+            case "happiness", "счастье", "настроение" -> {
+                if (districtModule != null) return districtModule.handleHappinessCommand(player);
+                player.sendMessage("§cМодуль счастья недоступен.");
+                return true;
+            }
+            case "passport", "паспорт" -> {
+                if (plugin.getCityMigrationModule() != null) {
+                    return plugin.getCityMigrationModule().handlePassportCommand(player, args);
+                }
+                player.sendMessage("§cМодуль паспортов и миграции недоступен.");
+                return true;
+            }
+            case "migrants", "мигранты", "миграция" -> {
+                if (plugin.getCityMigrationModule() != null) {
+                    return plugin.getCityMigrationModule().handleMigrantsCommand(player, args);
+                }
+                player.sendMessage("§cМодуль паспортов и миграции недоступен.");
                 return true;
             }
             case "district", "район" -> {
@@ -3192,6 +3952,9 @@ public class SultanateModule implements Listener, TabCompleter {
                 citizen.setProfession(prof);
                 citizen.setVillagerExperience(1);
                 updateVillagerLabel(citizen);
+                if (spawnLoc.getWorld() != null && spawnLoc.getWorld().isChunkLoaded(spawnLoc.getBlockX() >> 4, spawnLoc.getBlockZ() >> 4)) {
+                    refreshOwnedChunkCache(cityId, spawnLoc.getChunk(), null, true);
+                }
                 String vName = getCitizenName(citizen);
                 String profRu = russianProfessionName(prof.getKey().getKey());
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_YES, 1.0f, 1.0f);
@@ -3277,32 +4040,36 @@ public class SultanateModule implements Listener, TabCompleter {
                 player.sendMessage("§b[Советник] §aМагистр Тарик прибыл в Султанат!");
                 return true;
             }
-            case "setbarn", "амбар" -> {
+            case "setbarn", "амбар", "склад_еды" -> {
                 String cityId = getPlayerCity(player);
                 if (cityId == null || !canCommandCity(player, cityId)) {
-                    player.sendMessage("§cВы должны быть правителем/визирем своего Султаната.");
+                    player.sendMessage("§cВы должны быть правителем/заместителем своего города.");
                     return true;
                 }
                 Block target = player.getTargetBlockExact(6);
-                if (target == null || !(target.getState() instanceof Chest)) {
-                    player.sendMessage("§cПосмотрите на сундук (в радиусе 6 блоков), чтобы назначить Амбар!");
+                if (target == null || !isCityFoodContainerType(target.getType()) || !(target.getState() instanceof Container)) {
+                    player.sendMessage("§cПосмотрите на сундук или бочку (в радиусе 6 блоков), чтобы назначить Амбар!");
                     return true;
                 }
                 if (!isInCityTerritory(cityId, target.getLocation())) {
-                    player.sendMessage("§cАмбар должен находиться внутри границ вашего Султаната.");
+                    player.sendMessage("§cАмбар должен находиться внутри границ вашего города.");
                     return true;
                 }
                 String storageOwner = getStorageCity(target.getLocation());
                 if (storageOwner != null && !storageOwner.equals(cityId)) {
-                    player.sendMessage("§cЭтот сундук уже принадлежит другому Султанату.");
+                    player.sendMessage("§cЭтот контейнер уже принадлежит другому городу.");
                     return true;
                 }
                 if (sameBlock(getTreasuryChestLocation(cityId), target.getLocation())) {
-                    player.sendMessage("§cЭтот сундук уже назначен Казной. Выберите отдельный сундук.");
+                    player.sendMessage("§cЭтот контейнер уже назначен Казной. Выберите отдельный сундук или бочку.");
                     return true;
                 }
                 setCityLocation(cityId, "barn", target.getLocation());
-                player.sendMessage("§a[Султанат] §fЭтот сундук назначен §eАмбаром§f (еда и стройматериалы).");
+                int foodNow = getCityAvailableFoodCount(cityId);
+                plugin.getConfig().set("cities." + cityId + ".food_stock", foodNow);
+                plugin.saveConfig();
+                player.playSound(target.getLocation(), Sound.BLOCK_BARREL_OPEN, 0.8f, 1.15f);
+                player.sendMessage("§a[Город] §fЭтот контейнер назначен §eАмбаром§f (склад еды для жителей и стройматериалов). Запас еды: §e" + foodNow + "§f.");
                 return true;
             }
             case "settreasury", "сундукказны" -> {
@@ -3819,8 +4586,75 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCityEntitiesUnload(EntitiesUnloadEvent event) {
+        Chunk chunk = event.getChunk();
+        String cityId = findCityAtChunk(chunk);
+        if (cityId == null || !hasCity(cityId)) return;
+        String rawKey = getChunkKey(chunk);
+        if (rawKey == null || !getCityChunks(cityId).contains(rawKey)) return;
+        int count = 0;
+        Set<UUID> seen = new java.util.HashSet<>();
+        for (Entity e : event.getEntities()) {
+            if (e instanceof Villager v && isEligibleCityVillager(v, cityId) && seen.add(v.getUniqueId())) {
+                count++;
+            }
+        }
+        if (updateChunkCacheInConfig(cityId, rawKey, count, null)) {
+            scheduleChunkCacheSave();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCityEntitiesLoad(EntitiesLoadEvent event) {
+        Chunk chunk = event.getChunk();
+        String cityId = findCityAtChunk(chunk);
+        if (cityId != null) {
+            refreshOwnedChunkCache(cityId, chunk, null, false);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCityChunkUnload(ChunkUnloadEvent event) {
+        Chunk chunk = event.getChunk();
+        String cityId = findCityAtChunk(chunk);
+        if (cityId != null) {
+            refreshOwnedChunkCache(cityId, chunk, null, true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCityChunkLoad(ChunkLoadEvent event) {
+        Chunk chunk = event.getChunk();
+        String cityId = findCityAtChunk(chunk);
+        if (cityId == null || !plugin.isEnabled()) return;
+        World w = chunk.getWorld();
+        int cx = chunk.getX();
+        int cz = chunk.getZ();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (w.isChunkLoaded(cx, cz)) {
+                refreshOwnedChunkCache(cityId, w.getChunkAt(cx, cz), null, false);
+            }
+        }, 5L);
+    }
+
     @EventHandler
     public void onDefenderDeath(EntityDeathEvent event) {
+        if (event.getEntity() instanceof Villager deadVillager && !isSpecialNpc(deadVillager)) {
+            villagerSeekingFood.remove(deadVillager.getUniqueId());
+            villagerSeekingFoodSince.remove(deadVillager.getUniqueId());
+            String vCity = deadVillager.getPersistentDataContainer().get(npcCityKey, PersistentDataType.STRING);
+            if (vCity == null) {
+                vCity = findCityAtChunk(deadVillager.getLocation());
+            }
+            if (vCity != null && hasCity(vCity)) {
+                Location loc = deadVillager.getLocation();
+                if (loc.getWorld() != null && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) {
+                    refreshOwnedChunkCache(vCity, loc.getChunk(), deadVillager.getUniqueId(), true);
+                }
+            }
+            return;
+        }
         PersistentDataContainer pdc = event.getEntity().getPersistentDataContainer();
         if (pdc.has(raiderMobKey, PersistentDataType.BYTE)) {
             String raidCity = pdc.get(raidCityKey, PersistentDataType.STRING);
@@ -4008,7 +4842,7 @@ public class SultanateModule implements Listener, TabCompleter {
     private void executeOrder(Player player, String cityId, List<Villager> workers, String task, Location targetLoc) {
         Location center = getCityLocation(cityId, "center");
         Location barnLoc = getCityLocation(cityId, "barn");
-        Chest barn = (barnLoc != null && barnLoc.getBlock().getState() instanceof Chest c) ? c : null;
+        Container barn = loadedContainer(barnLoc);
 
         for (Villager v : workers) {
             String name = v.getPersistentDataContainer().get(npcNameKey, PersistentDataType.STRING);
@@ -4092,7 +4926,7 @@ public class SultanateModule implements Listener, TabCompleter {
         }
     }
 
-    private int repairNearby(String cityId, Location loc, Chest barn) {
+    private int repairNearby(String cityId, Location loc, Container barn) {
         if (barn == null) return 0;
         int fixed = 0;
         List<DamagedBlock> done = new ArrayList<>();
@@ -4126,7 +4960,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return true;
     }
 
-    private boolean consumeMaterial(Chest barn, Material mat, int amount) {
+    private boolean consumeMaterial(Container barn, Material mat, int amount) {
         Inventory inv = barn.getInventory();
         if (!inv.contains(mat, amount)) return false;
         inv.removeItem(new ItemStack(mat, amount));

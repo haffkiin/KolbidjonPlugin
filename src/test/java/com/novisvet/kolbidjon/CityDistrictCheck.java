@@ -67,6 +67,12 @@ public final class CityDistrictCheck {
         int clampedLow = CityDistrictModule.calculateHappiness(-3, -2, -5, 0, -100);
         check(clampedLow == 45, "negative inputs safely clamped to base 45, got " + clampedLow);
 
+        // 6b. New transparent HappinessBreakdown contract
+        CityDistrictModule.HappinessBreakdown bd = CityDistrictModule.calculateHappinessBreakdown(3, 1, 6, 8, 30, true, 0);
+        check(bd.total() == 85 && bd.housing() == 15 && bd.civic() == 5,
+                "HappinessBreakdown should compute 40+15+15+5+5+5=85, got " + bd.total());
+        check("§6Золотой век".equals(CityDistrictModule.happinessTierLabel(bd.total())), "85% -> Golden Age tier");
+
         // 7. Monster spawn protection in/near cities and bright light
         check(CityDistrictModule.shouldBlockMonsterSpawn(true, 0), "block monster inside/near city even in dark");
         check(CityDistrictModule.shouldBlockMonsterSpawn(false, 8), "block monster in bright block light (>=8)");

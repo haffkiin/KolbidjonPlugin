@@ -2,6 +2,7 @@ package com.novisvet.kolbidjon;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.EntityEffect;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -11,6 +12,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.type.Snow;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -18,9 +20,12 @@ import org.bukkit.entity.IronGolem;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -35,6 +40,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,6 +72,10 @@ public class CityGuardModule implements Listener {
     public static final long AUTO_REPAIR_COOLDOWN_MS = 4_000L;
     public static final int MAX_POST_CHUNK_DISTANCE = 3;
     public static final int MAX_PATROL_WAYPOINTS = 32;
+    public static final int MAX_WALKABLE_SNOW_LAYERS = 4;
+    public static final double MELEE_ASSIST_MAX_HORIZ = 3.2;
+    public static final double MELEE_ASSIST_MAX_VERT = 2.2;
+    public static final long MELEE_ASSIST_COOLDOWN_MS = 1_100L;
 
     private static final double PEACETIME_AGGRO_RADIUS = 14.0;
     private static final double POST_RAID_AGGRO_RADIUS = 24.0;
@@ -161,11 +171,13 @@ public class CityGuardModule implements Listener {
     private final NamespacedKey guardIndexKey;
 
     private final Map<UUID, Long> lastAutoRepairMs = new HashMap<>();
+    private final Map<UUID, Long> lastGuardAttackMs = new HashMap<>();
     private final Map<UUID, PatrolRuntime> patrolRuntimes = new HashMap<>();
     private final Map<String, Integer> cachedCityRouteHash = new HashMap<>();
     private final Map<String, List<int[]>> cachedCityRoutes = new HashMap<>();
 
     private BukkitTask guardAiTask;
+    private BukkitTask guardCombatTask;
 
     public CityGuardModule(KolbidjonPlugin plugin,
                            SultanateModule sultanate,
@@ -184,6 +196,8 @@ public class CityGuardModule implements Listener {
         stop();
         // Tick every 30 ticks (1.5s) for lightweight AI, patrol, post hold & auto-repair
         guardAiTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickAllGuards, 40L, 30L);
+        // Lightweight 10-tick (0.5s) combat-assist loop so snow layers never break Iron Golem strikes
+        guardCombatTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickGuardCombatAssist, 20L, 10L);
     }
 
     public void stop() {
@@ -191,7 +205,12 @@ public class CityGuardModule implements Listener {
             guardAiTask.cancel();
             guardAiTask = null;
         }
+        if (guardCombatTask != null) {
+            guardCombatTask.cancel();
+            guardCombatTask = null;
+        }
         lastAutoRepairMs.clear();
+        lastGuardAttackMs.clear();
         patrolRuntimes.clear();
         cachedCityRouteHash.clear();
         cachedCityRoutes.clear();
@@ -260,6 +279,63 @@ public class CityGuardModule implements Listener {
         if (!raidActive) return false;
         GuardMode safeMode = mode != null ? mode : GuardMode.FREE;
         return safeMode != GuardMode.POST;
+    }
+
+    public static boolean isSnowPassableForGuard(Material mat, int snowLayers) {
+        return mat == Material.SNOW && snowLayers >= 1 && snowLayers <= MAX_WALKABLE_SNOW_LAYERS;
+    }
+
+    public static boolean isFeetBlockWalkableForGuard(Material mat, boolean isPassable, boolean isLiquid, int snowLayers) {
+        if (mat == null || isLiquid) return false;
+        if (isPassable) return true;
+        return isSnowPassableForGuard(mat, snowLayers);
+    }
+
+    public static double adjustYForSnowLayers(int blockY, Material feetMat, int snowLayers) {
+        if (feetMat == Material.SNOW && snowLayers >= 2 && snowLayers <= MAX_WALKABLE_SNOW_LAYERS) {
+            return blockY + (snowLayers - 1) * 0.125;
+        }
+        return blockY;
+    }
+
+    public static boolean isValidGuardCombatTargetData(boolean isHostileMonster, boolean isPlayer,
+                                                       boolean isVillager, boolean isTamedPet,
+                                                       boolean isIronGolem, boolean valid, boolean dead) {
+        if (!valid || dead) return false;
+        if (isPlayer || isVillager || isTamedPet || isIronGolem) return false;
+        return isHostileMonster;
+    }
+
+    public static boolean canAssistGuardMeleeStrike(boolean validHostileTarget,
+                                                    double horizDist, double vertDist,
+                                                    boolean hasClearSightOrSnowOnly,
+                                                    long nowMs, long lastAttackMs) {
+        if (!validHostileTarget || !hasClearSightOrSnowOnly) return false;
+        if (horizDist < 0.0 || horizDist > MELEE_ASSIST_MAX_HORIZ) return false;
+        if (vertDist < 0.0 || vertDist > MELEE_ASSIST_MAX_VERT) return false;
+        return (nowMs - lastAttackMs) >= MELEE_ASSIST_COOLDOWN_MS;
+    }
+
+    public static boolean shouldPausePatrolForCombat(boolean hasValidCombatTarget) {
+        return hasValidCombatTarget;
+    }
+
+    public static boolean shouldNudgeGuardOverSnow(boolean hasValidCombatTarget,
+                                                   double horizDist,
+                                                   boolean pathfinderFailedOrStalled,
+                                                   boolean inOrFacingWalkableSnow,
+                                                   boolean onGround) {
+        return hasValidCombatTarget
+                && horizDist > 2.8
+                && horizDist <= 28.0
+                && pathfinderFailedOrStalled
+                && inOrFacingWalkableSnow
+                && onGround;
+    }
+
+    public static double computeGuardStrikeDamage(CityGovernance.CityType type) {
+        double typeScale = CityGovernance.getGuardDamage(type != null ? type : CityGovernance.CityType.SULTANATE) / 4.5;
+        return Math.round(14.0 * typeScale * 2.0) / 2.0;
     }
 
     public static String serializePost(String world, int x, int y, int z) {
@@ -763,6 +839,7 @@ public class CityGuardModule implements Listener {
         plugin.saveConfig();
         patrolRuntimes.remove(guardId);
         lastAutoRepairMs.remove(guardId);
+        lastGuardAttackMs.remove(guardId);
 
         if (iron > 0) {
             Map<Integer, ItemStack> overflow = player.getInventory().addItem(new ItemStack(Material.IRON_INGOT, iron));
@@ -830,6 +907,13 @@ public class CityGuardModule implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGuardVanillaAttack(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof IronGolem golem)) return;
+        if (!golem.getPersistentDataContainer().has(guardCityKey, PersistentDataType.STRING)) return;
+        lastGuardAttackMs.put(golem.getUniqueId(), System.currentTimeMillis());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGuardDeath(EntityDeathEvent event) {
         if (!(event.getEntity() instanceof IronGolem golem)) return;
         String cityId = golem.getPersistentDataContainer().get(guardCityKey, PersistentDataType.STRING);
@@ -848,6 +932,7 @@ public class CityGuardModule implements Listener {
         plugin.saveConfig();
         patrolRuntimes.remove(gid);
         lastAutoRepairMs.remove(gid);
+        lastGuardAttackMs.remove(gid);
 
         Location loc = golem.getLocation();
         String msg = "§c⚔ [Стража] §fСтраж §e#" + idx + " §fпал в бою! §7("
@@ -1291,6 +1376,143 @@ public class CityGuardModule implements Listener {
         }
     }
 
+    private void tickGuardCombatAssist() {
+        long now = System.currentTimeMillis();
+        for (World world : Bukkit.getWorlds()) {
+            if (world.getPlayers().isEmpty()) continue;
+            for (IronGolem golem : world.getEntitiesByClass(IronGolem.class)) {
+                if (!golem.isValid() || golem.isDead()) continue;
+                String cityId = golem.getPersistentDataContainer().get(guardCityKey, PersistentDataType.STRING);
+                if (cityId == null || !sultanate.hasCity(cityId)) continue;
+                LivingEntity target = golem.getTarget();
+                if (!isValidGuardCombatTarget(target) || !target.getWorld().equals(world)) continue;
+                boolean raidActive = sultanate.isRaidActive(cityId);
+                stepGuardCombat(golem, cityId, target, raidActive, now);
+            }
+        }
+    }
+
+    private boolean isValidGuardCombatTarget(LivingEntity target) {
+        if (target == null) return false;
+        boolean isTamed = (target instanceof Tameable t) && t.isTamed();
+        return isValidGuardCombatTargetData(
+                target instanceof Monster,
+                target instanceof Player,
+                target instanceof Villager,
+                isTamed,
+                target instanceof IronGolem,
+                target.isValid(),
+                target.isDead()
+        );
+    }
+
+    private int getSnowLayers(Block block) {
+        if (block == null || block.getType() != Material.SNOW) return 0;
+        if (block.getBlockData() instanceof Snow snow) {
+            return snow.getLayers();
+        }
+        return 1;
+    }
+
+    private Location adjustLocationForSnow(Location loc) {
+        if (loc == null || loc.getWorld() == null) return loc;
+        Block feet = loc.getBlock();
+        if (feet.getType() == Material.SNOW) {
+            int layers = getSnowLayers(feet);
+            double adjY = adjustYForSnowLayers(feet.getY(), feet.getType(), layers);
+            if (adjY > loc.getY()) {
+                return new Location(loc.getWorld(), loc.getX(), adjY, loc.getZ());
+            }
+        }
+        return loc;
+    }
+
+    private boolean hasClearSightOrSnowOnly(IronGolem golem, LivingEntity target) {
+        if (golem.hasLineOfSight(target)) return true;
+        Location from = golem.getLocation().add(0, 1.1, 0);
+        Location to = target.getLocation().add(0, 0.9, 0);
+        World w = golem.getWorld();
+        if (!w.equals(target.getWorld())) return false;
+        for (int i = 1; i <= 3; i++) {
+            double t = i / 4.0;
+            double sx = from.getX() + (to.getX() - from.getX()) * t;
+            double sy = from.getY() + (to.getY() - from.getY()) * t;
+            double sz = from.getZ() + (to.getZ() - from.getZ()) * t;
+            Block mid = w.getBlockAt((int) Math.floor(sx), (int) Math.floor(sy), (int) Math.floor(sz));
+            if (!isFeetBlockWalkableForGuard(mid.getType(), mid.isPassable(), mid.isLiquid(), getSnowLayers(mid))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isStandingInOrFacingSnow(IronGolem golem, Location targetLoc) {
+        Block feet = golem.getLocation().getBlock();
+        if (isSnowPassableForGuard(feet.getType(), getSnowLayers(feet))) return true;
+        Block below = golem.getLocation().clone().add(0, -0.2, 0).getBlock();
+        if (isSnowPassableForGuard(below.getType(), getSnowLayers(below))) return true;
+        if (targetLoc != null && targetLoc.getWorld().equals(golem.getWorld())) {
+            Block targetFeet = targetLoc.getBlock();
+            if (isSnowPassableForGuard(targetFeet.getType(), getSnowLayers(targetFeet))) return true;
+            double dx = targetLoc.getX() - golem.getLocation().getX();
+            double dz = targetLoc.getZ() - golem.getLocation().getZ();
+            double len = Math.hypot(dx, dz);
+            if (len > 0.1) {
+                Block front = golem.getLocation().clone().add(dx / len, 0.0, dz / len).getBlock();
+                if (isSnowPassableForGuard(front.getType(), getSnowLayers(front))) return true;
+            }
+        }
+        return false;
+    }
+
+    private void stepGuardCombat(IronGolem golem, String cityId, LivingEntity target, boolean raidActive, long now) {
+        if (!isValidGuardCombatTarget(target)) return;
+        Location gLoc = golem.getLocation();
+        Location tLoc = target.getLocation();
+        if (!gLoc.getWorld().equals(tLoc.getWorld())) return;
+
+        double dx = tLoc.getX() - gLoc.getX();
+        double dz = tLoc.getZ() - gLoc.getZ();
+        double horizDist = Math.hypot(dx, dz);
+        double vertDist = Math.abs(tLoc.getY() - gLoc.getY());
+
+        long lastAtk = lastGuardAttackMs.getOrDefault(golem.getUniqueId(), 0L);
+        if (canAssistGuardMeleeStrike(true, horizDist, vertDist, hasClearSightOrSnowOnly(golem, target), now, lastAtk)) {
+            lastGuardAttackMs.put(golem.getUniqueId(), now);
+            golem.swingMainHand();
+            golem.playEffect(EntityEffect.ENTITY_ATTACK);
+            double dmg = computeGuardStrikeDamage(sultanate.getCityType(cityId));
+            target.damage(dmg, golem);
+            Vector kb = horizDist > 0.05
+                    ? new Vector(dx / horizDist * 0.35, 0.42, dz / horizDist * 0.35)
+                    : new Vector(0.0, 0.42, 0.0);
+            target.setVelocity(target.getVelocity().add(kb));
+            golem.getWorld().playSound(gLoc, Sound.ENTITY_IRON_GOLEM_ATTACK, 1.0f, 1.0f);
+            return;
+        }
+
+        if (horizDist > 2.8) {
+            Location chaseLoc = adjustLocationForSnow(tLoc);
+            boolean pathOk = true;
+            if (raidActive || !golem.getPathfinder().hasPath()) {
+                pathOk = golem.getPathfinder().moveTo(chaseLoc, raidActive ? 1.25 : 1.12);
+            }
+            boolean stalled = !pathOk || !golem.getPathfinder().hasPath() || golem.getVelocity().lengthSquared() < 0.0025;
+            if (shouldNudgeGuardOverSnow(true, horizDist, stalled, isStandingInOrFacingSnow(golem, tLoc), golem.isOnGround())) {
+                double nx = dx / horizDist;
+                double nz = dz / horizDist;
+                Block frontFeet = gLoc.clone().add(nx * 0.9, 0.0, nz * 0.9).getBlock();
+                Block frontHead = frontFeet.getRelative(0, 1, 0);
+                int frontSnow = getSnowLayers(frontFeet);
+                if (isFeetBlockWalkableForGuard(frontFeet.getType(), frontFeet.isPassable(), frontFeet.isLiquid(), frontSnow)
+                        && frontHead.isPassable() && !frontHead.isLiquid()) {
+                    double stepY = (frontSnow >= 2 && frontSnow <= MAX_WALKABLE_SNOW_LAYERS) ? 0.24 : 0.04;
+                    golem.setVelocity(new Vector(nx * 0.26, stepY, nz * 0.26));
+                }
+            }
+        }
+    }
+
     private void stepGuardAi(IronGolem golem, String cityId, GuardMode mode, boolean raidActive, long now) {
         double aggroRadius = effectiveAggroRadius(mode, raidActive);
         boolean interceptRaid = shouldInterceptCityRaid(mode, raidActive);
@@ -1311,9 +1533,8 @@ public class CityGuardModule implements Listener {
         // Check if current target is still valid and within allowed leash
         LivingEntity currentTarget = golem.getTarget();
         if (currentTarget != null) {
-            boolean invalid = !currentTarget.isValid() || currentTarget.isDead()
-                    || !currentTarget.getWorld().equals(golem.getWorld())
-                    || !(currentTarget instanceof Monster);
+            boolean invalid = !isValidGuardCombatTarget(currentTarget)
+                    || !currentTarget.getWorld().equals(golem.getWorld());
             boolean tooFarFromPost = postLoc != null && postLoc.getWorld().equals(golem.getWorld())
                     && currentTarget.getLocation().distanceSquared(postLoc) > POST_MAX_CHASE_DIST * POST_MAX_CHASE_DIST;
             if (invalid || tooFarFromPost) {
@@ -1327,14 +1548,12 @@ public class CityGuardModule implements Listener {
             Monster best = findBestTarget(golem, cityId, anchor, aggroRadius, interceptRaid);
             if (best != null) {
                 golem.setTarget(best);
-                golem.getPathfinder().moveTo(best.getLocation(), raidActive ? 1.25 : 1.12);
-                return;
+                currentTarget = best;
             }
-        } else {
-            // Keep actively pursuing raid targets even across city distance
-            if (raidActive && golem.getLocation().distanceSquared(currentTarget.getLocation()) > 9.0) {
-                golem.getPathfinder().moveTo(currentTarget.getLocation(), 1.22);
-            }
+        }
+
+        if (shouldPausePatrolForCombat(currentTarget != null)) {
+            stepGuardCombat(golem, cityId, currentTarget, raidActive, now);
             return;
         }
 
@@ -1403,7 +1622,9 @@ public class CityGuardModule implements Listener {
         int[] wp = route.get(rt.waypointIndex);
         World world = golem.getWorld();
         int wy = findSafePatrolY(world, wp[0], wp[1], golem.getLocation().getBlockY());
-        Location targetLoc = new Location(world, wp[0] + 0.5, wy, wp[1] + 0.5);
+        Block wpFeet = world.isChunkLoaded(wp[0] >> 4, wp[1] >> 4) ? world.getBlockAt(wp[0], wy, wp[1]) : null;
+        double adjY = wpFeet != null ? adjustYForSnowLayers(wy, wpFeet.getType(), getSnowLayers(wpFeet)) : wy;
+        Location targetLoc = new Location(world, wp[0] + 0.5, adjY, wp[1] + 0.5);
 
         double dx = golem.getLocation().getX() - targetLoc.getX();
         double dz = golem.getLocation().getZ() - targetLoc.getZ();
@@ -1415,7 +1636,9 @@ public class CityGuardModule implements Listener {
             rt.waypointSinceMs = now;
             wp = route.get(rt.waypointIndex);
             wy = findSafePatrolY(world, wp[0], wp[1], golem.getLocation().getBlockY());
-            targetLoc = new Location(world, wp[0] + 0.5, wy, wp[1] + 0.5);
+            wpFeet = world.isChunkLoaded(wp[0] >> 4, wp[1] >> 4) ? world.getBlockAt(wp[0], wy, wp[1]) : null;
+            adjY = wpFeet != null ? adjustYForSnowLayers(wy, wpFeet.getType(), getSnowLayers(wpFeet)) : wy;
+            targetLoc = new Location(world, wp[0] + 0.5, adjY, wp[1] + 0.5);
         }
 
         golem.getPathfinder().moveTo(targetLoc, 1.0);
@@ -1698,7 +1921,8 @@ public class CityGuardModule implements Listener {
         }
         Block feet = world.getBlockAt(x, y, z);
         Block head = world.getBlockAt(x, y + 1, z);
-        return feet.isPassable() && !feet.isLiquid() && head.isPassable() && !head.isLiquid();
+        return isFeetBlockWalkableForGuard(feet.getType(), feet.isPassable(), feet.isLiquid(), getSnowLayers(feet))
+                && head.isPassable() && !head.isLiquid();
     }
 
     private void spawnPostParticles(Player player, Location post) {

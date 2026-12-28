@@ -174,7 +174,6 @@ public class CityMenuModule implements Listener {
         String motto = sultanate.getCityMotto(cityId);
         int level = diplomacy != null ? diplomacy.getCityLevel(cityId) : 1;
         String levelTitle = diplomacy != null ? diplomacy.getCityLevelTitle(cityId, level) : type.getLevelTitle(level);
-        int happiness = districts != null ? districts.getCityHappiness(cityId) : 50;
         int treasury = sultanate.getCityTreasury(cityId);
         int chunks = sultanate.getCityChunkCount(cityId);
         int nextChunkPrice = sultanate.getNextChunkPrice(cityId);
@@ -184,8 +183,17 @@ public class CityMenuModule implements Listener {
         int growthLimit = sultanate.getCityNaturalGrowthLimit(cityId);
         int recruitCost = sultanate.getVillagerRecruitCost(cityId);
         int distinctDistricts = districts != null ? districts.getDistinctDistrictCount(cityId) : 0;
+        CityDistrictModule.HappinessBreakdown hBreakdown = districts != null
+                ? districts.getHappinessBreakdown(cityId)
+                : CityDistrictModule.calculateHappinessBreakdown(
+                        0, 0, villagers, beds, treasury, false, CityGovernance.getBonusHappiness(type),
+                        sultanate.getCityAverageSatiety(cityId), sultanate.getCityAvailableFoodCount(cityId));
+        int happiness = hBreakdown.total();
+        int growthCooldown = sultanate.getNaturalGrowthRemainingCooldownMinutes(cityId, happiness);
         int trust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
         boolean isManager = sultanate.isCityManager(cityId, player.getUniqueId());
+        String growthLine = SultanateModule.formatGrowthStatusLine(
+                sultanate.isNaturalGrowthEnabled(), villagers, beds, growthLimit, trust, happiness, growthCooldown);
 
         CityMenuHolder holder = new CityMenuHolder(MenuKind.MAIN, cityId, null);
         Inventory inv = Bukkit.createInventory(holder, 54, color + "§l" + truncate(cityName, 22) + " §8• Меню");
@@ -201,11 +209,13 @@ public class CityMenuModule implements Listener {
             passportLore.add("§7Девиз: §f«" + motto + "»");
         }
         passportLore.add("");
-        passportLore.add("§aСчастье: §f" + happiness + "% §8| §eДоверие: §f" + trust);
+        passportLore.add("§7Счастье: " + CityDistrictModule.happinessColorCode(happiness) + happiness + "% §7("
+                + CityDistrictModule.happinessTierLabel(happiness) + "§7) §8| §eДоверие: §f" + trust);
         passportLore.add("§2Казна: §a" + treasury + " изумр. §8| §bРайонов: §f" + distinctDistricts);
         passportLore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers + "/" + villagerCap);
-        passportLore.add("§dКровати: §f" + beds + " §8| "
-                + SultanateModule.formatGrowthStatusLine(sultanate.isNaturalGrowthEnabled(), villagers, beds, growthLimit, trust));
+        String foodColor = hBreakdown.avgSatiety() >= 60 ? "§a" : (hBreakdown.avgSatiety() >= 30 ? "§e" : "§c");
+        passportLore.add("§dКровати: §f" + beds + " §8| " + growthLine);
+        passportLore.add("§6Питание: " + foodColor + hBreakdown.avgSatiety() + "% §8(запас: §f" + hBreakdown.foodStock() + " еды§8)");
         passportLore.add("");
         passportLore.add("§aБонус типа: §f" + type.getBonusDescription());
         passportLore.add("§6Перк уровня: §f" + CityDiplomacyAndEventsModule.levelPerkDescription(level));
@@ -216,6 +226,27 @@ public class CityMenuModule implements Listener {
             passportLore.add("§e▶ Клик — получить Знамя города");
         }
         inv.setItem(4, makeItem(type.getIcon(), color + "§l" + cityName, passportLore.toArray(new String[0])));
+
+        // Slot 13: Dedicated City Happiness Breakdown Button (directly under Passport)
+        List<String> happinessLore = new ArrayList<>();
+        happinessLore.add(CityDistrictModule.formatHappinessBar(happiness) + " " + CityDistrictModule.happinessTierLabel(happiness));
+        happinessLore.add("");
+        happinessLore.add("§eИз чего складывается:");
+        happinessLore.addAll(CityDistrictModule.formatHappinessBreakdownLines(hBreakdown));
+        happinessLore.add("");
+        happinessLore.add("§aАктивные эффекты:");
+        happinessLore.addAll(CityDistrictModule.formatHappinessActivePerks(happiness));
+        happinessLore.add(CityDistrictModule.formatNextHappinessThreshold(happiness));
+        if (hBreakdown.food() < 0) {
+            happinessLore.add("§c⚠ Жители голодают! Положите еду в /city setbarn или сундук Фермера");
+        }
+        happinessLore.add("");
+        happinessLore.add("§e▶ Клик — подробный разбор и советы в чат");
+        inv.setItem(13, makeItem(
+                Material.SUNFLOWER,
+                CityDistrictModule.happinessColorCode(happiness) + "§lСчастье города: " + happiness + "%",
+                happinessLore.toArray(new String[0])
+        ));
 
         // Slot 19: Map & Surveyor
         inv.setItem(19, makeItem(
@@ -286,9 +317,10 @@ public class CityMenuModule implements Listener {
         inv.setItem(23, makeItem(
                 Material.VILLAGER_SPAWN_EGG,
                 "§e§lНанять жителя §7(" + villagers + "/" + villagerCap + ")",
-                "§7Призовёт нового жителя с именем",
-                "§7культуры §f" + type.getDisplayName() + " §7и редкой профессией.",
-                "§7Цена: §e" + recruitCost + " изумр.",
+                "§7Жители: §f" + villagers + "/" + villagerCap + " §8| §dКровати: §f" + beds,
+                "§7Бесплатный рост: " + growthLine,
+                "§7Мгновенный найм: §e" + recruitCost + " изумр. §8(сразу, без ожидания)",
+                "§7Культура: §f" + type.getDisplayName() + " §7+ редкая профессия.",
                 "",
                 "§e▶ Клик — нанять жителя рядом"
         ));
@@ -322,6 +354,24 @@ public class CityMenuModule implements Listener {
                     "§7Награда: §a+" + reward + " изумр. в казну §8+ 25 опыта",
                     "",
                     ready ? "§a▶ Клик — сдать заказ!" : "§7Соберите ресурсы и нажмите сюда"
+            ));
+        }
+
+        // Slot 30: Passports & Migration (CityMigrationModule)
+        CityMigrationModule mig = plugin.getCityMigrationModule();
+        if (mig != null) {
+            CityMigrationModule.CityMigrationSummary ms = mig.getCityMigrationSummary(cityId);
+            List<String> migLore = new ArrayList<>();
+            migLore.add("§aГраждан: §f" + ms.citizens() + " §8| §eМигрантов: §f" + ms.migrants() + " §8| §cНелегалов: §f" + ms.illegals());
+            migLore.add("§7В зоне риска: " + (ms.atRisk() > 0 ? "§c" + ms.atRisk() : "§a0")
+                    + (ms.pendingArrivals() > 0 ? " §8| §bВ пути: §f" + ms.pendingArrivals() : ""));
+            migLore.add("§7ПКМ бумагой — паспорт, Shift+ПКМ — выдать");
+            migLore.add("");
+            migLore.add("§e▶ Клик — открыть сводку (/city migrants)");
+            inv.setItem(30, makeItem(
+                    Material.PAPER,
+                    "§e§lПаспорта и Миграция",
+                    migLore.toArray(new String[0])
             ));
         }
 
@@ -386,19 +436,20 @@ public class CityMenuModule implements Listener {
 
         Chunk here = player.getLocation().getChunk();
         String current = districts.getChunkDistrict(cityId, sultanate.getChunkKey(here));
+        boolean passiveIncome = plugin.getConfig().getBoolean("cities.passive-income-enabled", false);
 
         addDistrictButton(inv, holder, 10, cityId, CityDistrictModule.DISTRICT_RESIDENTIAL, Material.RED_BED,
-                "§e§lЖилой квартал", "+2 к лимиту жителей и +1 к доходу", current);
+                "§e§lЖилой квартал", "+2 к лимиту жителей" + (passiveIncome ? " и +1 к доходу" : " (+5% счастья за новый тип)"), current);
         addDistrictButton(inv, holder, 11, cityId, CityDistrictModule.DISTRICT_FARM, Material.WHEAT,
-                "§a§lФерма", "Ускоренный рост культур и +2 к доходу", current);
+                "§a§lФерма", "Ускоренный рост культур и +40% бонус-урожай" + (passiveIncome ? " (+2 доход)" : ""), current);
         addDistrictButton(inv, holder, 12, cityId, CityDistrictModule.DISTRICT_MARKET, Material.EMERALD,
-                "§6§lБазар", "+3 к доходу казны и удача торговцев", current);
+                "§6§lБазар", "Герой деревни I при счастье ≥60%" + (passiveIncome ? " и +3 к доходу" : " (+5% счастья за новый тип)"), current);
         addDistrictButton(inv, holder, 13, cityId, CityDistrictModule.DISTRICT_WORKSHOP, Material.ANVIL,
-                "§b§lМастерская", "Спешка I (ускорение копки и стройки)", current);
+                "§b§lМастерская", "Спешка I для горожан в этом чанке", current);
         addDistrictButton(inv, holder, 14, cityId, CityDistrictModule.DISTRICT_FORT, Material.SHIELD,
                 "§9§lКрепость", "+1 к лимиту стражей, анти-спавн мобов, Сопротивление I", current);
         addDistrictButton(inv, holder, 15, cityId, CityDistrictModule.DISTRICT_PARK, Material.OAK_SAPLING,
-                "§2§lПарк", "+5% к счастью города и Регенерация I", current);
+                "§2§lПарк", "+5% к счастью (до +15%), Скорость I и Регенерация I", current);
 
         holder.getSlotData().put(16, CityDistrictModule.DISTRICT_NONE);
         inv.setItem(16, makeItem(
@@ -690,6 +741,12 @@ public class CityMenuModule implements Listener {
                     player.sendMessage("§a[Город] §fВы получили " + color + "Знамя города§f!");
                 }
             }
+            case 13 -> {
+                player.closeInventory();
+                if (districts != null) {
+                    districts.handleHappinessCommand(player);
+                }
+            }
             case 19 -> {
                 if (click == ClickType.RIGHT && plugin.getCitySurveyorModule() != null) {
                     player.closeInventory();
@@ -736,6 +793,12 @@ public class CityMenuModule implements Listener {
             case 25 -> {
                 sultanate.handleCommand(player, new String[]{"quest", "turnin"});
                 openMainMenu(player, cityId);
+            }
+            case 30 -> {
+                player.closeInventory();
+                if (plugin.getCityMigrationModule() != null) {
+                    plugin.getCityMigrationModule().handleMigrantsCommand(player, new String[0]);
+                }
             }
             case 31 -> openDiplomacyMenu(player, cityId);
             case 39 -> openCitiesListMenu(player);

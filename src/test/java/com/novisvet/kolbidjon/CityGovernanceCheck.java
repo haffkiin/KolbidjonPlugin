@@ -69,6 +69,38 @@ public final class CityGovernanceCheck {
         check(CityGovernance.applyChunkDiscount(CityGovernance.CityType.EMPIRE, 40) == 34, "Empire -15% chunk price");
         check(CityGovernance.getBonusMaxVassals(CityGovernance.CityType.EMPIRE) == 1, "Empire +1 vassal cap");
 
-        System.out.println("PASS: CityGovernance 6 presets, aliases, colors, sanitization, and all type bonuses");
+        // 5. Shared funny/meme citizen names available across ALL city types without duplicates or losing classic names
+        java.util.List<String> requiredFunnyNames = java.util.List.of(
+                "Голда", "Навальный", "Санька Бредихин", "Муххамед", "Путин",
+                "Эль Патрон", "Аркадий Паровозов", "Джошуа", "Камшут"
+        );
+        for (CityGovernance.CityType t : types) {
+            java.util.List<String> pool = t.getCitizenNames();
+            Set<String> uniquePool = new HashSet<>(pool);
+            check(uniquePool.size() == pool.size(), "duplicate citizen names found in " + t);
+            for (String required : requiredFunnyNames) {
+                check(uniquePool.contains(required), "missing required funny name '" + required + "' in " + t);
+            }
+        }
+        // Classic cultural names remain intact
+        check(CityGovernance.CityType.SULTANATE.getCitizenNames().contains("Юсуф"), "classic Sultanate name intact");
+        check(CityGovernance.CityType.KINGDOM.getCitizenNames().contains("Ярослав"), "classic Kingdom name intact");
+        check(CityGovernance.CityType.REPUBLIC.getCitizenNames().contains("Марк"), "classic Republic name intact");
+        check(CityGovernance.CityType.FREE_CITY.getCitizenNames().contains("Ганс"), "classic Free City name intact");
+        check(CityGovernance.CityType.CITADEL.getCitizenNames().contains("Рагнар"), "classic Citadel name intact");
+        check(CityGovernance.CityType.EMPIRE.getCitizenNames().contains("Константин"), "classic Empire name intact");
+
+        // Random sampling actually yields funny names
+        java.util.Random rng = new java.util.Random(42L);
+        boolean sawFunny = false;
+        for (int i = 0; i < 200; i++) {
+            if (requiredFunnyNames.contains(CityGovernance.CityType.REPUBLIC.pickRandomCitizenName(rng))) {
+                sawFunny = true;
+                break;
+            }
+        }
+        check(sawFunny, "pickRandomCitizenName should be able to pick user-requested funny names");
+
+        System.out.println("PASS: CityGovernance 6 presets, aliases, colors, sanitization, funny names, and all type bonuses");
     }
 }

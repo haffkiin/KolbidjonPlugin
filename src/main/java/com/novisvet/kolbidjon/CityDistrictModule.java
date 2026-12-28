@@ -36,6 +36,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -253,6 +254,26 @@ public class CityDistrictModule implements Listener {
         return Math.min(MAX_GUARDS_PER_CITY, 1 + Math.max(0, fortChunks));
     }
 
+    public record HappinessBreakdown(
+            int base,
+            int housing,
+            int food,
+            int diversity,
+            int parks,
+            int treasury,
+            int civic,
+            int governance,
+            int total,
+            int villagers,
+            int beds,
+            int avgSatiety,
+            int foodStock,
+            int distinctDistricts,
+            int parkChunks,
+            int treasuryAmount,
+            boolean hasCivicBonus
+    ) {}
+
     public static int calculateHappiness(int distinctDistricts, int parkChunks, int villagerCount, int villagerCap, int treasury) {
         int base = 45;
         int diversityBonus = Math.min(25, Math.max(0, distinctDistricts) * 5);
@@ -265,6 +286,218 @@ public class CityDistrictModule implements Listener {
         int treasuryBonus = Math.min(10, Math.max(0, treasury) / 6);
         int total = base + diversityBonus + parkBonus + villagerBonus + treasuryBonus;
         return Math.max(0, Math.min(100, total));
+    }
+
+    public static HappinessBreakdown calculateHappinessBreakdown(
+            int distinctDistricts,
+            int parkChunks,
+            int villagerCount,
+            int bedCount,
+            int treasury,
+            boolean hasCivicBonus,
+            int governanceBonus
+    ) {
+        return calculateHappinessBreakdown(
+                distinctDistricts, parkChunks, villagerCount, bedCount, treasury, hasCivicBonus, governanceBonus, 50, 0
+        );
+    }
+
+    public static HappinessBreakdown calculateHappinessBreakdown(
+            int distinctDistricts,
+            int parkChunks,
+            int villagerCount,
+            int bedCount,
+            int treasury,
+            boolean hasCivicBonus,
+            int governanceBonus,
+            int avgSatiety,
+            int foodStock
+    ) {
+        int safeDistinct = Math.max(0, distinctDistricts);
+        int safeParks = Math.max(0, parkChunks);
+        int safeVillagers = Math.max(0, villagerCount);
+        int safeBeds = Math.max(0, bedCount);
+        int safeTreasury = Math.max(0, treasury);
+        int safeSatiety = Math.max(0, Math.min(100, avgSatiety));
+        int safeFoodStock = Math.max(0, foodStock);
+
+        int base = 40;
+        int housing;
+        if (safeVillagers <= 0) {
+            housing = 0;
+        } else if (safeBeds >= safeVillagers + 2) {
+            housing = 15;
+        } else if (safeBeds >= safeVillagers) {
+            housing = 10;
+        } else {
+            housing = -Math.min(10, (safeVillagers - safeBeds) * 2);
+        }
+        int food = SultanateModule.computeCityFoodHappinessDelta(safeSatiety, safeFoodStock, safeVillagers);
+        int diversity = Math.min(25, safeDistinct * 5);
+        int parks = Math.min(15, safeParks * 5);
+        int treasuryBonus = Math.min(10, safeTreasury / 6);
+        int civic = hasCivicBonus ? 5 : 0;
+        int governance = Math.max(0, governanceBonus);
+        int total = Math.max(0, Math.min(100, base + housing + food + diversity + parks + treasuryBonus + civic + governance));
+
+        return new HappinessBreakdown(
+                base, housing, food, diversity, parks, treasuryBonus, civic, governance, total,
+                safeVillagers, safeBeds, safeSatiety, safeFoodStock, safeDistinct, safeParks, safeTreasury, hasCivicBonus
+        );
+    }
+
+    public static String happinessTierLabel(int happiness) {
+        if (happiness >= 85) return "§6Золотой век";
+        if (happiness >= 70) return "§aПроцветание";
+        if (happiness >= 45) return "§eСпокойствие";
+        return "§cУныние";
+    }
+
+    public static String happinessColorCode(int happiness) {
+        if (happiness >= 85) return "§6";
+        if (happiness >= 70) return "§a";
+        if (happiness >= 45) return "§e";
+        return "§c";
+    }
+
+    public static String formatHappinessBar(int happiness) {
+        int clamped = Math.max(0, Math.min(100, happiness));
+        int filled = (int) Math.round(clamped / 10.0);
+        return "§8[" + happinessColorCode(clamped) + "█".repeat(filled) + "§7" + "░".repeat(10 - filled) + "§8]";
+    }
+
+    public static double workshopSpeedMultiplier(int happiness) {
+        if (happiness >= 85) return 0.75;
+        if (happiness >= 70) return 0.85;
+        if (happiness < 45) return 1.15;
+        return 1.0;
+    }
+
+    public static double workshopBonusOutputChance(int happiness) {
+        if (happiness >= 85) return 0.25;
+        if (happiness >= 70) return 0.15;
+        return 0.0;
+    }
+
+    public static double questRewardMultiplier(int happiness) {
+        return happiness >= 85 ? 1.10 : 1.0;
+    }
+
+    public static List<String> formatHappinessBreakdownLines(HappinessBreakdown b) {
+        List<String> lines = new ArrayList<>(8);
+        lines.add("§7• База: §f+" + b.base() + "%");
+        if (b.villagers() <= 0) {
+            lines.add("§7• Жильё: §7+0% §8(нет жителей; кроватей: " + b.beds() + ")");
+        } else if (b.housing() >= 15) {
+            lines.add("§7• Жильё (§f" + b.beds() + "§7 кров. / §f" + b.villagers() + "§7 жит.): §a+" + b.housing() + "% §8(запас ≥2)");
+        } else if (b.housing() > 0) {
+            lines.add("§7• Жильё (§f" + b.beds() + "§7 кров. / §f" + b.villagers() + "§7 жит.): §e+" + b.housing() + "% §8(+2 кров. = +15%)");
+        } else {
+            lines.add("§7• Жильё (§f" + b.beds() + "§7 кров. / §f" + b.villagers() + "§7 жит.): §c" + b.housing() + "% §8(нехватка кроватей!)");
+        }
+        if (b.villagers() <= 0) {
+            lines.add("§7• Питание: §7+0% §8(нет жителей; запас еды: " + b.foodStock() + ")");
+        } else if (b.food() >= 10) {
+            lines.add("§7• Питание (сытость §f" + b.avgSatiety() + "%§7, запас §f" + b.foodStock() + "§7): §a+" + b.food() + "% §8(сыты + запас)");
+        } else if (b.food() > 0) {
+            lines.add("§7• Питание (сытость §f" + b.avgSatiety() + "%§7, запас §f" + b.foodStock() + "§7): §e+" + b.food() + "% §8(запас ≥ жит. = +10%)");
+        } else if (b.food() == 0) {
+            lines.add("§7• Питание (сытость §f" + b.avgSatiety() + "%§7, запас §f" + b.foodStock() + "§7): §7+0% §8(сытость ≥60% = +5%)");
+        } else {
+            lines.add("§7• Питание (сытость §f" + b.avgSatiety() + "%§7, запас §f" + b.foodStock() + "§7): §c" + b.food() + "% §8(голодают!)");
+        }
+        lines.add("§7• Разнообразие районов (§f" + b.distinctDistricts() + "/6§7): "
+                + (b.diversity() > 0 ? "§a+" : "§7+") + b.diversity() + "% §8(макс +25%)");
+        lines.add("§7• Парки (§f" + b.parkChunks() + "§7 ч.): "
+                + (b.parks() > 0 ? "§a+" : "§7+") + b.parks() + "% §8(макс +15%)");
+        lines.add("§7• Казна (§f" + b.treasuryAmount() + "§7 изумр.): "
+                + (b.treasury() > 0 ? "§a+" : "§7+") + b.treasury() + "% §8(макс +10%)");
+        lines.add("§7• Союз или стража: "
+                + (b.civic() > 0 ? "§a+5%" : "§7+0% §8(нужен ≥1 союз или страж)"));
+        lines.add("§7• Форма правления: "
+                + (b.governance() > 0 ? "§a+" + b.governance() + "% §8(Республика)" : "§7+0%"));
+        return lines;
+    }
+
+    public static List<String> formatHappinessActivePerks(int happiness) {
+        List<String> perks = new ArrayList<>(3);
+        if (happiness < 55) {
+            perks.add("§c• Рост населения: приостановлен (нужно ≥55%)");
+        } else if (happiness < 70) {
+            perks.add("§e• Рост населения: стандартный");
+        } else if (happiness < 85) {
+            perks.add("§a• Рост населения: ускорен (кулдаун −28%, шанс ×1.5)");
+        } else {
+            perks.add("§6• Рост населения: Золотой век (кулдаун −52%, шанс ×2)");
+        }
+
+        if (happiness < 45) {
+            perks.add("§c• Мастерские: замедлены (+15% к циклу)");
+        } else if (happiness < 70) {
+            perks.add("§7• Мастерские: стандартная скорость (от 70% — ускорение)");
+        } else if (happiness < 85) {
+            perks.add("§a• Мастерские: −15% к циклу, 15% шанс +1 товара");
+        } else {
+            perks.add("§6• Мастерские: −25% к циклу, 25% шанс +1 товара");
+        }
+
+        if (happiness >= 85) {
+            perks.add("§6• Город: Удача I + Скорость I, Герой I в Базаре, +10% заказы");
+        } else if (happiness >= 75) {
+            perks.add("§a• Город: Скорость I по городу, Герой I в Базаре");
+        } else if (happiness >= 60) {
+            perks.add("§e• Город: Герой деревни I в районе «Базар»");
+        } else {
+            perks.add("§7• Город: баффов нет (от 60% — Герой I в Базаре)");
+        }
+        return perks;
+    }
+
+    public static String formatNextHappinessThreshold(int happiness) {
+        if (happiness < 45) return "§7Следующий порог: §e45% §8(убрать штраф мастерских)";
+        if (happiness < 55) return "§7Следующий порог: §e55% §8(включить естественный рост)";
+        if (happiness < 60) return "§7Следующий порог: §e60% §8(Герой деревни I в Базаре)";
+        if (happiness < 70) return "§7Следующий порог: §a70% Процветание §8(ускорение роста и мастерских)";
+        if (happiness < 75) return "§7Следующий порог: §a75% §8(Скорость I по всему городу)";
+        if (happiness < 85) return "§7Следующий порог: §685% Золотой век §8(Удача I, +10% заказы, −25% цикл)";
+        return "§6★ Достигнут максимальный ранг — Золотой век!";
+    }
+
+    public static List<String> formatHappinessTips(HappinessBreakdown b) {
+        List<String> tips = new ArrayList<>();
+        if (b.total() >= 100) {
+            return tips;
+        }
+        if (b.villagers() <= 0) {
+            tips.add("§e• Поселите жителя и поставьте кровати (§f+10..+15%§e)");
+        } else if (b.housing() < 15) {
+            int need = Math.max(1, (b.villagers() + 2) - b.beds());
+            if (b.housing() < 0) {
+                tips.add("§c• Поставьте ещё §e" + need + " кров.§c — сейчас нехватка кроватей даёт " + b.housing() + "%!");
+            } else {
+                tips.add("§e• Поставьте ещё §f" + need + " кров.§e для запаса ≥2 (+15% вместо +" + b.housing() + "%)");
+            }
+        }
+        if (b.villagers() > 0 && b.food() < 10) {
+            if (b.food() < 0) {
+                tips.add("§c• Положите еду в Амбар (§e/city setbarn§c) или сундук Фермера/Мясника/Рыбака (голод даёт " + b.food() + "%!)");
+            } else {
+                tips.add("§e• Пополните запас еды в Амбаре (§f/city setbarn§e) или у Фермера/Мясника/Рыбака (до +10%)");
+            }
+        }
+        if (b.diversity() < 25) {
+            tips.add("§e• Назначьте новый тип района (§f/city district§e): +5% за каждый уникальный тип");
+        }
+        if (b.parks() < 15) {
+            tips.add("§e• Выделите район «Парк» (§f/city district park§e): +5% за каждый чанк (до +15%)");
+        }
+        if (b.treasury() < 10) {
+            tips.add("§e• Пополните казну (§f/city deposit§e): +1% за каждые 6 изумр. (до +10% при 60 изумр.)");
+        }
+        if (!b.hasCivicBonus()) {
+            tips.add("§e• Наймите стража (§f/city guard§e) или заключите союз (§f/city ally§e): +5%");
+        }
+        return tips;
     }
 
     // --- Public Query Contract ---
@@ -287,17 +520,62 @@ public class CityDistrictModule implements Listener {
         return districtDisplayName(districtType);
     }
 
-    public int getCityHappiness(String cityId) {
-        if (cityId == null) return 0;
+    public HappinessBreakdown getHappinessBreakdown(String cityId) {
+        if (cityId == null) {
+            return new HappinessBreakdown(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+        }
         Map<String, Integer> counts = getDistrictCounts(cityId);
         int distinct = counts.size();
         int parks = counts.getOrDefault(DISTRICT_PARK, 0);
         int villagers = sultanate.getCityVillagerCount(cityId);
-        int villagerCap = sultanate.getCityVillagerCap(cityId);
+        int beds = sultanate.getCityBedCount(cityId);
         int treasury = sultanate.getCityTreasury(cityId);
-        int base = calculateHappiness(distinct, parks, villagers, villagerCap, treasury);
-        int bonus = CityGovernance.getBonusHappiness(sultanate.getCityType(cityId));
-        return Math.max(0, Math.min(100, base + bonus));
+        int avgSatiety = sultanate.getCityAverageSatiety(cityId);
+        int foodStock = sultanate.getCityAvailableFoodCount(cityId);
+        CityDiplomacyAndEventsModule dip = plugin.getCityDiplomacyModule();
+        boolean hasAlly = dip != null && dip.hasAnyAlly(cityId);
+        boolean hasGuard = countCityGuards(cityId) > 0;
+        int govBonus = CityGovernance.getBonusHappiness(sultanate.getCityType(cityId));
+        return calculateHappinessBreakdown(distinct, parks, villagers, beds, treasury, hasAlly || hasGuard, govBonus, avgSatiety, foodStock);
+    }
+
+    public int getCityHappiness(String cityId) {
+        if (cityId == null) return 0;
+        return getHappinessBreakdown(cityId).total();
+    }
+
+    public boolean handleHappinessCommand(Player player) {
+        String cityId = sultanate.getPlayerCityId(player.getUniqueId());
+        if (cityId == null) {
+            cityId = sultanate.findCityAtChunk(player.getLocation().getChunk());
+        }
+        if (cityId == null) {
+            player.sendMessage("§c[Счастье] §fВы не состоите в городе и не стоите на территории города.");
+            return true;
+        }
+        HappinessBreakdown b = getHappinessBreakdown(cityId);
+        int total = b.total();
+        String cityName = sultanate.getCityDisplayName(cityId);
+
+        player.sendMessage("§6§l═══ Счастье города «§e" + cityName + "§6§l» ═══");
+        player.sendMessage(formatHappinessBar(total) + " " + happinessColorCode(total) + "§l" + total + "% §7(" + happinessTierLabel(total) + "§7)");
+        player.sendMessage("§eИз чего складывается:");
+        for (String line : formatHappinessBreakdownLines(b)) {
+            player.sendMessage(line);
+        }
+        player.sendMessage("§aАктивные бонусы сейчас:");
+        for (String perk : formatHappinessActivePerks(total)) {
+            player.sendMessage(perk);
+        }
+        player.sendMessage(formatNextHappinessThreshold(total));
+        List<String> tips = formatHappinessTips(b);
+        if (!tips.isEmpty()) {
+            player.sendMessage("§bКак поднять счастье:");
+            for (String tip : tips) {
+                player.sendMessage(tip);
+            }
+        }
+        return true;
     }
 
     public int getDistrictCost(String cityId, String districtType) {
@@ -706,6 +984,9 @@ public class CityDistrictModule implements Listener {
                 if (happiness >= 75) {
                     applySoftEffect(player, PotionEffectType.SPEED, 100, 0);
                 }
+                if (happiness >= 85) {
+                    applySoftEffect(player, PotionEffectType.LUCK, 100, 0);
+                }
                 CityDiplomacyAndEventsModule dip = plugin.getCityDiplomacyModule();
                 if (dip != null) {
                     int lvl = dip.getCityLevel(cityId);
@@ -838,15 +1119,21 @@ public class CityDistrictModule implements Listener {
         int guardCap = getCityGuardCap(cityId);
         int cost = getDistrictCost(cityId, DISTRICT_RESIDENTIAL);
 
+        boolean passiveIncome = plugin.getConfig().getBoolean("cities.passive-income-enabled", false);
         player.sendMessage("§6§l═══ Районы города §e" + sultanate.getCityDisplayName(cityId) + " §6§l═══");
-        player.sendMessage("§7Счастье: §a" + happiness + "% §7• Разнообразие: §f" + counts.size() + "/6 §7• Бонус дохода: §a+" + incomeBonus + " изумр.");
-        player.sendMessage("§7Лимит жителей: §a+" + villagerBonus + " §7• Лимит стражей: §9" + countCityGuards(cityId) + "/" + guardCap);
-        player.sendMessage("§e• Жилой квартал (residential): §f" + counts.getOrDefault(DISTRICT_RESIDENTIAL, 0) + " §7(+2 к лимиту жителей, +1 доход)");
-        player.sendMessage("§a• Ферма (farm): §f" + counts.getOrDefault(DISTRICT_FARM, 0) + " §7(рост урожая, бонус-сбор, +2 доход)");
-        player.sendMessage("§6• Базар (market): §f" + counts.getOrDefault(DISTRICT_MARKET, 0) + " §7(+3 доход, Герой деревни при счастье ≥60%)");
+        player.sendMessage("§7Счастье: " + happinessColorCode(happiness) + happiness + "% §7(" + happinessTierLabel(happiness)
+                + "§7) • Разнообразие: §f" + counts.size() + "/6 §8(/city happiness)");
+        player.sendMessage("§7Лимит жителей: §a+" + villagerBonus + " §7• Лимит стражей: §9" + countCityGuards(cityId) + "/" + guardCap
+                + (passiveIncome ? " §7• Бонус дохода: §a+" + incomeBonus + " изумр." : ""));
+        player.sendMessage("§e• Жилой квартал (residential): §f" + counts.getOrDefault(DISTRICT_RESIDENTIAL, 0)
+                + " §7(+2 к лимиту жителей" + (passiveIncome ? ", +1 доход" : ", +5% счастья за новый тип") + ")");
+        player.sendMessage("§a• Ферма (farm): §f" + counts.getOrDefault(DISTRICT_FARM, 0)
+                + " §7(рост урожая, +40% бонус-сбор" + (passiveIncome ? ", +2 доход" : "") + ")");
+        player.sendMessage("§6• Базар (market): §f" + counts.getOrDefault(DISTRICT_MARKET, 0)
+                + " §7(Герой деревни I при счастье ≥60%" + (passiveIncome ? ", +3 доход" : ", +5% счастья за новый тип") + ")");
         player.sendMessage("§b• Мастерская (workshop): §f" + counts.getOrDefault(DISTRICT_WORKSHOP, 0) + " §7(Спешка I для горожан)");
-        player.sendMessage("§9• Крепость (fort): §f" + fortChunks + " §7(нет спавна монстров, подсветка чужаков, +1 страж)");
-        player.sendMessage("§2• Парк (park): §f" + counts.getOrDefault(DISTRICT_PARK, 0) + " §7(Скорость I + Регенерация I, +5% счастья)");
+        player.sendMessage("§9• Крепость (fort): §f" + fortChunks + " §7(анти-спавн мобов, Сопротивление I, подсветка чужаков, +1 страж)");
+        player.sendMessage("§2• Парк (park): §f" + counts.getOrDefault(DISTRICT_PARK, 0) + " §7(Скорость I + Регенерация I, +5% счастья за парк до +15%)");
 
         Chunk chunk = player.getLocation().getChunk();
         if (cityId.equals(sultanate.findCityAtChunk(chunk))) {
@@ -870,13 +1157,14 @@ public class CityDistrictModule implements Listener {
     }
 
     private String getDistrictDescription(String districtType) {
+        boolean passiveIncome = plugin.getConfig().getBoolean("cities.passive-income-enabled", false);
         return switch (districtType) {
-            case DISTRICT_RESIDENTIAL -> "+2 к лимиту жителей и +1 изумр. к доходу города.";
-            case DISTRICT_FARM -> "Ускоренный рост культур, шанс бонусного урожая и +2 изумр. к доходу.";
-            case DISTRICT_MARKET -> "+3 изумр. к доходу и «Герой деревни I» при счастье ≥60%.";
+            case DISTRICT_RESIDENTIAL -> "+2 к лимиту жителей" + (passiveIncome ? " и +1 изумр. к доходу." : " (+5% счастья за новый тип района).");
+            case DISTRICT_FARM -> "Ускоренный рост культур и +40% шанс бонусного урожая" + (passiveIncome ? " (+2 доход)." : ".");
+            case DISTRICT_MARKET -> "«Герой деревни I» при счастье ≥60%" + (passiveIncome ? " и +3 изумр. к доходу." : " (+5% счастья за новый тип района).");
             case DISTRICT_WORKSHOP -> "«Спешка I» для жителей города внутри чанка.";
-            case DISTRICT_FORT -> "Защита от спавна монстров, подсветка чужаков и +1 к лимиту стражей.";
-            case DISTRICT_PARK -> "«Скорость I» и «Регенерация I» для жителей, +5% к счастью города.";
+            case DISTRICT_FORT -> "Анти-спавн монстров, Сопротивление I, подсветка чужаков и +1 к лимиту стражей.";
+            case DISTRICT_PARK -> "«Скорость I» и «Регенерация I» для жителей, +5% к счастью города (до +15%).";
             default -> "Обычная территория города.";
         };
     }

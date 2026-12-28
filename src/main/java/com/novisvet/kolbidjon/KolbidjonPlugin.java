@@ -152,6 +152,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private CitySurveyorModule citySurveyorModule;
     private CityAnthemModule cityAnthemModule;
     private CityGuardModule cityGuardModule;
+    private CityMigrationModule cityMigrationModule;
     private StructureModule structureModule;
     private MysteryModule mysteryModule;
     private NpcAiModule npcAiModule;
@@ -182,6 +183,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public CitySurveyorModule getCitySurveyorModule() { return citySurveyorModule; }
     public CityAnthemModule getCityAnthemModule() { return cityAnthemModule; }
     public CityGuardModule getCityGuardModule() { return cityGuardModule; }
+    public CityMigrationModule getCityMigrationModule() { return cityMigrationModule; }
     public StructureModule getStructureModule() { return structureModule; }
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
@@ -387,8 +389,17 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.bed-radius", 48.0);
         getConfig().addDefault("sultanate.bed-height", 32.0);
         getConfig().addDefault("sultanate.natural-growth-enabled", true);
-        getConfig().addDefault("sultanate.natural-growth-max", 18);
-        getConfig().addDefault("sultanate.natural-growth-chance", 0.25);
+        getConfig().addDefault("sultanate.natural-growth-max", 12);
+        getConfig().addDefault("sultanate.natural-growth-chance", 0.20);
+        getConfig().addDefault("sultanate.natural-growth-cooldown-minutes", 25);
+        getConfig().addDefault("sultanate.natural-growth-min-happiness", 55);
+        getConfig().addDefault("sultanate.hunger-enabled", true);
+        getConfig().addDefault("sultanate.hunger-decay-per-cycle", 6);
+        getConfig().addDefault("sultanate.migration.enabled", true);
+        getConfig().addDefault("sultanate.migration.min-city-villagers", 2);
+        getConfig().addDefault("sultanate.migration.city-cooldown-minutes", 25);
+        getConfig().addDefault("sultanate.migration.villager-cooldown-minutes", 60);
+        getConfig().addDefault("sultanate.migration.flee-loyalty-threshold", 25);
         getConfig().addDefault("sultanate.min-city-distance", 260.0);
         getConfig().addDefault("sultanate.claim-spacing", 160.0);
         getConfig().addDefault("sultanate.economy-radius", 160.0);
@@ -535,6 +546,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         citySurveyorModule = new CitySurveyorModule(this, sultanateModule, cityDistrictModule, cityDiplomacyModule, cityMenuModule);
         cityAnthemModule = new CityAnthemModule(this, sultanateModule);
         cityGuardModule = new CityGuardModule(this, sultanateModule, cityDistrictModule);
+        cityMigrationModule = new CityMigrationModule(this, sultanateModule, cityDistrictModule);
         sultanateModule.setExtensions(cityDistrictModule, cityDiplomacyModule);
         sultanateModule.setMenuModule(cityMenuModule);
         structureModule = new StructureModule(this);
@@ -616,6 +628,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getPluginManager().registerEvents(citySurveyorModule, this);
         Bukkit.getPluginManager().registerEvents(cityAnthemModule, this);
         Bukkit.getPluginManager().registerEvents(cityGuardModule, this);
+        Bukkit.getPluginManager().registerEvents(cityMigrationModule, this);
         Bukkit.getPluginManager().registerEvents(structureModule, this);
         Bukkit.getPluginManager().registerEvents(mysteryModule, this);
         Bukkit.getPluginManager().registerEvents(npcAiModule, this);
@@ -627,6 +640,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         citySurveyorModule.start();
         cityAnthemModule.start();
         cityGuardModule.start();
+        cityMigrationModule.start();
 
         for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries", "vanish", "limbo", "rvote")) {
             if (getCommand(cmd) != null) {
@@ -784,6 +798,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (cityGuardModule != null) {
             cityGuardModule.stop();
+        }
+        if (cityMigrationModule != null) {
+            cityMigrationModule.stop();
         }
         if (smartMobAiModule != null) {
             smartMobAiModule.stopTasks();

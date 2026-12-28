@@ -235,9 +235,31 @@ public class CityDiplomacyAndEventsModule implements Listener {
         return ensureActiveQuest(cityId);
     }
 
+    public static int calculateEffectiveQuestReward(CityGovernance.CityType type, int baseReward, int happiness) {
+        int afterType = CityGovernance.applyQuestRewardBonus(type, baseReward);
+        double mult = CityDistrictModule.questRewardMultiplier(happiness);
+        if (mult > 1.0) {
+            int boosted = (int) Math.round(afterType * mult);
+            if (baseReward >= 5 && boosted <= afterType) {
+                boosted = afterType + 1;
+            }
+            return Math.max(1, boosted);
+        }
+        return Math.max(1, afterType);
+    }
+
     public int getEffectiveQuestReward(String cityId, int baseReward) {
         if (cityId == null) return Math.max(1, baseReward);
-        return CityGovernance.applyQuestRewardBonus(sultanate.getCityType(cityId), baseReward);
+        CityGovernance.CityType type = sultanate.getCityType(cityId);
+        if (districts != null) {
+            return calculateEffectiveQuestReward(type, baseReward, districts.getCityHappiness(cityId));
+        }
+        return CityGovernance.applyQuestRewardBonus(type, baseReward);
+    }
+
+    public boolean hasAnyAlly(String cityId) {
+        if (cityId == null) return false;
+        return !getAllies(cityId).isEmpty();
     }
 
     public int getVisitFee(String ownCityId, String targetCityId) {
@@ -408,7 +430,9 @@ public class CityDiplomacyAndEventsModule implements Listener {
         player.sendMessage("§8§m----------------------------------------");
         player.sendMessage("§6§lКазна города «§e" + sultanate.getCityDisplayName(cityId) + "§6§l»");
         player.sendMessage("§7Баланс казны: §a" + balance + " изумр.");
-        player.sendMessage("§7Уровень: §e" + level + " (" + levelTitle + ") §8| §7Счастье: §a" + happiness + "%");
+        player.sendMessage("§7Уровень: §e" + level + " (" + levelTitle + ") §8| §7Счастье: "
+                + CityDistrictModule.happinessColorCode(happiness) + happiness + "% §7("
+                + CityDistrictModule.happinessTierLabel(happiness) + "§7)");
         if (plugin.getConfig().getBoolean("cities.passive-income-enabled", false)) {
             player.sendMessage("§7Ожидаемый доход (раз в 15 мин): §e+" + estIncome + " изумр." + (hasAlly ? " §a(+15% союз)" : ""));
         } else {
@@ -739,7 +763,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
             String rulerTitle = sultanate.getCityType(cid).getRulerTitle();
             List<String> allies = getAllies(cid);
             String allyInfo = allies.isEmpty() ? "§7нет" : "§a" + allies.size();
-            player.sendMessage(color + "• " + name + " §7[" + typeLabel + " • Ур." + level + " " + title + "] §8| §b" + chunks + " ч. §8| §a" + villagers + " жит. §8| §e☺" + happiness + "% §8| §7" + rulerTitle + ": §f" + mayor + " §8| §7Союзы: " + allyInfo);
+            player.sendMessage(color + "• " + name + " §7[" + typeLabel + " • Ур." + level + " " + title + "] §8| §b" + chunks + " ч. §8| §a" + villagers + " жит. §8| " + CityDistrictModule.happinessColorCode(happiness) + "☺" + happiness + "% §8| §7" + rulerTitle + ": §f" + mayor + " §8| §7Союзы: " + allyInfo);
         }
         player.sendMessage("§7Визит: §f/city visit <город> §8| Меню: §f/city");
         player.sendMessage("§8§m----------------------------------------");
@@ -854,7 +878,7 @@ public class CityDiplomacyAndEventsModule implements Listener {
                 String districtName = getDistrictLabelForChunk(toCity, toChunk);
                 String motto = sultanate.getCityMotto(toCity);
                 int happiness = districts != null ? districts.getCityHappiness(toCity) : 50;
-                String subtitle = "§f" + typeLabel + " §8• §7" + levelTitle + " §8• §b" + districtName + " §8• §a" + happiness + "%";
+                String subtitle = "§f" + typeLabel + " §8• §7" + levelTitle + " §8• §b" + districtName + " §8• " + CityDistrictModule.happinessColorCode(happiness) + happiness + "%";
                 player.sendTitle(
                         color + "✦ " + cityName + " ✦",
                         subtitle,

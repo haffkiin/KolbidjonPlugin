@@ -18,10 +18,22 @@ sultanate:
   # Радиус и полувысота вокруг центра, в которых дополнительно считаются кровати (все купленные чанки города тоже считаются целиком!).
   bed-radius: 48
   bed-height: 32
-  # Естественный рост населения города (если кроватей больше, чем жителей, и доверие >= 40).
+  # Естественный рост населения города (если кроватей больше, чем жителей, счастье >= 55% и доверие >= 40).
   natural-growth-enabled: true
-  natural-growth-max: 18
-  natural-growth-chance: 0.25
+  natural-growth-max: 12
+  natural-growth-chance: 0.20
+  natural-growth-cooldown-minutes: 25
+  natural-growth-min-happiness: 55
+  # Питание и сытость жителей (0..100): жители сами ходят к Амбару (/city setbarn) и сундукам Фермера/Мясника/Рыбака.
+  hunger-enabled: true
+  hunger-decay-per-cycle: 6
+  # Паспорта, лояльность и миграция жителей между городами (не трогает маленькие города и не удаляет жителей).
+  migration:
+    enabled: true
+    min-city-villagers: 2
+    city-cooldown-minutes: 25
+    villager-cooldown-minutes: 60
+    flee-loyalty-threshold: 25
   # Минимальное расстояние между центрами султанатов (не меньше 2 * city-radius).
   min-city-distance: 260
   # Минимальное расстояние между захваченными деревнями.

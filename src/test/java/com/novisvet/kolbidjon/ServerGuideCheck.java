@@ -53,15 +53,25 @@ public class ServerGuideCheck {
         assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("кастомная пластинка гимн города youtube")), "пластинки/гимн -> server_tech");
         assertEquals("restart", idOf(ServerGuideCatalog.findTopic("голосование rvote рестарт")), "рестарт -> restart");
         assertEquals("villagers", idOf(ServerGuideCatalog.findTopic("рост населения кровати плодятся жители")), "рост населения -> villagers");
+        assertEquals("villagers", idOf(ServerGuideCatalog.findTopic("паспорт мигранты")), "паспорт мигранты -> villagers");
+        assertEquals("cities", idOf(ServerGuideCatalog.findTopic("счастье города")), "счастье города -> cities");
+        assertEquals("villagers", idOf(ServerGuideCatalog.findTopic("голод амбар")), "голод амбар -> villagers");
         assertTrue(ServerGuideCatalog.findTopic("абракадабра12345") == null, "Unknown gibberish -> null");
         ServerGuideCatalog.Topic villagers = ServerGuideCatalog.byId("villagers");
         assertTrue(villagers != null && villagers.lines().stream().anyMatch(l -> l.contains("Рост населения") && l.contains("чанкам")), "villagers must document city-wide bed growth");
+        assertTrue(villagers != null && villagers.lines().stream().anyMatch(l -> l.contains("/city setbarn") && l.contains("сытост")), "villagers must document hunger and /city setbarn");
+        assertTrue(villagers != null && villagers.lines().stream().anyMatch(l -> l.contains("/city passport") && l.contains("/city migrants")), "villagers must document passports and migration");
+        ServerGuideCatalog.Topic cities = ServerGuideCatalog.byId("cities");
+        assertTrue(cities != null && cities.lines().stream().anyMatch(l -> l.contains("/city happiness")), "cities must document /city happiness");
+        ServerGuideCatalog.Topic assaults = ServerGuideCatalog.byId("assaults");
+        assertTrue(assaults != null && assaults.lines().stream().anyMatch(l -> l.contains("снег")), "assaults must document snow-safe guards");
         ServerGuideCatalog.Topic tech = ServerGuideCatalog.byId("server_tech");
         assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/cd create remote")), "server_tech must document /cd create remote");
         assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/city anthem")), "server_tech must document /city anthem");
         ServerGuideCatalog.Topic cmds = ServerGuideCatalog.byId("commands");
         assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/cd")), "commands must list /cd");
         assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/city anthem")), "commands must list /city anthem");
+        assertTrue(cmds != null && cmds.lines().stream().anyMatch(l -> l.contains("/city happiness") && l.contains("/city passport")), "commands must list /city happiness and /city passport");
     }
 
     private static void testNpcPromptInjectionAndBookPages() {

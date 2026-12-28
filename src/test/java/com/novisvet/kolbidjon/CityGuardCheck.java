@@ -1,5 +1,7 @@
 package com.novisvet.kolbidjon;
 
+import org.bukkit.Material;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -132,7 +134,62 @@ public final class CityGuardCheck {
         check(CityGuardModule.parsePost("bad_string") == null, "bad post string -> null");
         check(CityGuardModule.parsePost(null) == null, "null post string -> null");
 
-        System.out.printf("PASS: city guards (modes, iron stock/blocks, auto-repair, post distance, patrol routes 1x1=%d 2x2=%d L=%d huge=%d, raid rules)%n",
+        // 8. Snow-layer walkability & height adjustment (WinterWorldPlugin 1..4 layers fix)
+        check(CityGuardModule.isSnowPassableForGuard(Material.SNOW, 1), "1 snow layer walkable");
+        check(CityGuardModule.isSnowPassableForGuard(Material.SNOW, 2), "2 snow layers walkable");
+        check(CityGuardModule.isSnowPassableForGuard(Material.SNOW, 3), "3 snow layers walkable");
+        check(CityGuardModule.isSnowPassableForGuard(Material.SNOW, 4), "4 snow layers walkable");
+        check(!CityGuardModule.isSnowPassableForGuard(Material.SNOW, 5), "5+ snow layers blocked");
+        check(!CityGuardModule.isSnowPassableForGuard(Material.SNOW, 8), "full snow block blocked");
+        check(!CityGuardModule.isSnowPassableForGuard(Material.SNOW, 0), "0 snow layers invalid");
+        check(!CityGuardModule.isSnowPassableForGuard(Material.STONE, 2), "non-snow stone not snow-passable");
+
+        check(CityGuardModule.isFeetBlockWalkableForGuard(Material.AIR, true, false, 0), "air walkable");
+        check(CityGuardModule.isFeetBlockWalkableForGuard(Material.SNOW, false, false, 3), "3 snow layers walkable even when isPassable=false");
+        check(!CityGuardModule.isFeetBlockWalkableForGuard(Material.SNOW, false, false, 6), "6 snow layers not walkable");
+        check(!CityGuardModule.isFeetBlockWalkableForGuard(Material.WATER, true, true, 0), "water not walkable");
+        check(!CityGuardModule.isFeetBlockWalkableForGuard(Material.OAK_FENCE, false, false, 0), "fence not walkable");
+        check(!CityGuardModule.isFeetBlockWalkableForGuard(null, false, false, 0), "null feet not walkable");
+
+        check(Math.abs(CityGuardModule.adjustYForSnowLayers(64, Material.SNOW, 1) - 64.0) < 0.001, "1 snow layer y=64");
+        check(Math.abs(CityGuardModule.adjustYForSnowLayers(64, Material.SNOW, 2) - 64.125) < 0.001, "2 snow layers y=64.125");
+        check(Math.abs(CityGuardModule.adjustYForSnowLayers(64, Material.SNOW, 3) - 64.25) < 0.001, "3 snow layers y=64.25");
+        check(Math.abs(CityGuardModule.adjustYForSnowLayers(64, Material.AIR, 0) - 64.0) < 0.001, "air y unchanged");
+
+        // 9. Target safety (hostile monsters ONLY; NEVER players, villagers, pets, or golems)
+        check(CityGuardModule.isValidGuardCombatTargetData(true, false, false, false, false, true, false), "alive hostile monster valid");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, true, false, false, false, true, false), "player NEVER valid target");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, false, true, false, false, true, false), "villager NEVER valid target");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, false, false, true, false, true, false), "tamed pet NEVER valid target");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, false, false, false, true, true, false), "iron golem NEVER valid target");
+        check(!CityGuardModule.isValidGuardCombatTargetData(false, false, false, false, false, true, false), "non-hostile entity rejected");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, false, false, false, false, false, false), "invalid entity rejected");
+        check(!CityGuardModule.isValidGuardCombatTargetData(true, false, false, false, false, true, true), "dead entity rejected");
+
+        // 10. Snow-safe melee strike assist (reach, vertical tolerance, sight/snow, 1100ms cooldown)
+        long t = 50_000L;
+        check(CityGuardModule.canAssistGuardMeleeStrike(true, 2.5, 0.5, true, t, t - 1_100L), "valid strike at 2.5h/0.5v after 1100ms");
+        check(CityGuardModule.canAssistGuardMeleeStrike(true, 3.2, 2.2, true, t, 0L), "valid strike at exact max reach 3.2h/2.2v");
+        check(!CityGuardModule.canAssistGuardMeleeStrike(true, 3.21, 0.5, true, t, 0L), "blocked beyond 3.2 horiz reach");
+        check(!CityGuardModule.canAssistGuardMeleeStrike(true, 2.0, 2.21, true, t, 0L), "blocked beyond 2.2 vert reach");
+        check(!CityGuardModule.canAssistGuardMeleeStrike(true, 2.0, 0.5, false, t, 0L), "blocked when solid wall blocks sight");
+        check(!CityGuardModule.canAssistGuardMeleeStrike(true, 2.0, 0.5, true, t, t - 1_099L), "blocked before 1100ms cooldown");
+        check(!CityGuardModule.canAssistGuardMeleeStrike(false, 1.5, 0.0, true, t, 0L), "blocked for invalid target");
+
+        // 11. Combat vs patrol priority, snow nudge, and Citadel damage bonus
+        check(CityGuardModule.shouldPausePatrolForCombat(true), "active combat pauses patrol/post moveTo");
+        check(!CityGuardModule.shouldPausePatrolForCombat(false), "no combat allows patrol/post");
+        check(CityGuardModule.shouldNudgeGuardOverSnow(true, 6.0, true, true, true), "nudge triggers when stalled on snow");
+        check(!CityGuardModule.shouldNudgeGuardOverSnow(true, 2.5, true, true, true), "no nudge inside melee range");
+        check(!CityGuardModule.shouldNudgeGuardOverSnow(true, 6.0, false, true, true), "no nudge if pathfinder succeeding");
+        check(!CityGuardModule.shouldNudgeGuardOverSnow(true, 6.0, true, false, true), "no nudge when not in/facing snow");
+        check(!CityGuardModule.shouldNudgeGuardOverSnow(true, 6.0, true, true, false), "no nudge mid-air");
+
+        double normalDmg = CityGuardModule.computeGuardStrikeDamage(CityGovernance.CityType.REPUBLIC);
+        double citadelDmg = CityGuardModule.computeGuardStrikeDamage(CityGovernance.CityType.CITADEL);
+        check(normalDmg >= 12.0 && citadelDmg > normalDmg, "Citadel guard hits harder than normal (" + normalDmg + " vs " + citadelDmg + ")");
+
+        System.out.printf("PASS: city guards (modes, iron stock/blocks, auto-repair, post distance, patrol routes 1x1=%d 2x2=%d L=%d huge=%d, raid rules, snow combat)%n",
                 route1x1.size(), route2x2.size(), routeL.size(), routeHuge.size());
     }
 }
