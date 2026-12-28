@@ -1,8 +1,8 @@
 # Прогресс: Города 3.0, Районы, Дипломатия и Карта межевания
 
 Последнее обновление: **2026-12-28**  
-Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `CityAnthemModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`  
-Тесты: `CityGovernanceCheck`, `CityDistrictCheck`, `CityDiplomacyCheck`, `CitySurveyorCheck`, `CityAnthemCheck`, `CityRaidAndDoorsCheck`, `SecularMeritCheck`, `CouncilLayoutLoreCheck`, `Wave12UxAndFixesCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`
+Модули: `CityGovernance.java`, `CityMenuModule.java`, `CitySurveyorModule.java`, `CityAnthemModule.java`, `CityGuardModule.java`, `SultanateModule.java`, `CityDistrictModule.java`, `CityDiplomacyAndEventsModule.java`, `CouncilLayout.java`  
+Тесты: `CityGovernanceCheck`, `CityDistrictCheck`, `CityDiplomacyCheck`, `CitySurveyorCheck`, `CityAnthemCheck`, `CityGuardCheck`, `CityRaidAndDoorsCheck`, `SecularMeritCheck`, `CouncilLayoutLoreCheck`, `Wave12UxAndFixesCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`
 
 ---
 
@@ -31,4 +31,8 @@
   - 12 встроенных гимнов (`superearth`, `russia`, `ukraine`, `arab`, `jewish`, `ussr`, `imperial`, `skyrim`, `pirates`, `marseillaise`, `rome`, `newyear`) в потоковом OGG (`stream: true`, `loudnorm`) — слышат **100% игроков без Simple Voice Chat**.
   - GUI в `/city` → «♪ Гимн города» (`/city anthem`): ПКМ — личное превью 12 сек, ЛКМ (с **настоящей добытой ванильной пластинкой** в руке) — закрепляет гимн за городом и прошивает пластинку в именную «Пластинку гимна города» (работает в любом Jukebox в мире!).
   - Кнопка в центре города (`/city anthem button`) — играет по всей территории города с `BossBar`, нотами, авто-остановкой при выходе из города, баффом Скорость I + Спешка I (кд 5 мин) и **автоматическим победным гимном + залпом салютов** при отражении Штурма города.
+- **Стражи города 2.0 (`CityGuardModule`, 2026-12-28):**
+  - **Управление через GUI и команды:** ПКМ по железному голему-стражу открывает его личное меню (HP, режим, координаты, запас железа, загрузка/починка, подсветка поста/маршрута, роспуск); в `/city` (слот 24) и `/city guard` открывается общий экран гарнизона (включая выгруженных стражей из реестра `cities.<id>.guards.<uuid>`); команды `/city guard [hire|list|post <#> [X Y Z]|patrol <#>|free <#>]`.
+  - **3 режима поведения:** `Пост` (`POST` — в городе или до 3 чанков от границы; агро 14 бл., во время Штурма держит точку с агро 24 бл.), `Патруль границ` (`PATROL` — автоматический замкнутый обход внешних границ чанков города с обновлением при расширении; при Штурме срывается на перехват) и `Свободный` (`FREE` — свободная охрана и перехват при Штурме).
+  - **Личный запас железа и автопочинка:** до `64` слитков на стража (принимаются слитки ×1 и железные блоки ×9 через меню или быстро `Shift+ПКМ` по голему); при падении `HP < 75%` тратит 1 слиток (кд 4с) и восстанавливает `+25 HP`; ручная починка через меню или обычным ПКМ слитком; при гибели остаток железа выпадает и городу приходит уведомление. Права: любой житель города может чинить/загружать железо, руководство (`OWNER`/`VIZIER`/`AGA`) управляет режимами и постами.
 - **Магистр Тарик (`ADVISOR`):** подключён к ночному комендантскому часу (`shouldParticipateInNightCurfew`), водится на поводке и привязывается к личной кровати (2026-12-14).

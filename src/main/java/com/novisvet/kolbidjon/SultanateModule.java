@@ -316,7 +316,7 @@ public class SultanateModule implements Listener, TabCompleter {
         return valid;
     }
 
-    private boolean hasCity(String cityId) {
+    public boolean hasCity(String cityId) {
         return cityId != null && plugin.getConfig().isConfigurationSection("cities." + cityId);
     }
 
@@ -512,6 +512,20 @@ public class SultanateModule implements Listener, TabCompleter {
 
     public boolean isRaidActive(String cityId) {
         return cityId != null && activeRaids.containsKey(cityId);
+    }
+
+    public List<Monster> getActiveRaidMonsters(String cityId) {
+        if (cityId == null) return Collections.emptyList();
+        ActiveRaidState state = activeRaids.get(cityId);
+        if (state == null || state.raiderIds.isEmpty()) return Collections.emptyList();
+        List<Monster> out = new ArrayList<>();
+        for (UUID rid : state.raiderIds) {
+            Entity ent = Bukkit.getEntity(rid);
+            if (ent instanceof Monster m && m.isValid() && !m.isDead()) {
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     public Location getBoundBedLocation(Villager v) {
@@ -2593,6 +2607,7 @@ public class SultanateModule implements Listener, TabCompleter {
                 case "color", "цвет" -> Arrays.asList("gold", "aqua", "green", "yellow", "blue", "purple", "red", "pink", "white");
                 case "title", "титул" -> Arrays.asList("reset");
                 case "district", "район" -> Arrays.asList("residential", "farm", "market", "workshop", "fort", "park", "list", "clear");
+                case "guard", "страж" -> Arrays.asList("hire", "list", "post", "patrol", "free", "help");
                 case "quest", "заказ" -> Arrays.asList("turnin");
                 case "council", "совет" -> Arrays.asList("build", "claim");
                 case "religion", "религия" -> Arrays.asList("islam", "christianity", "buddhism", "secular");
@@ -2807,6 +2822,7 @@ public class SultanateModule implements Listener, TabCompleter {
                 return true;
             }
             case "guard", "страж" -> {
+                if (plugin.getCityGuardModule() != null) return plugin.getCityGuardModule().handleGuardCommand(player, args);
                 if (districtModule != null) return districtModule.handleGuardCommand(player);
                 player.sendMessage("§cМодуль стражей недоступен.");
                 return true;

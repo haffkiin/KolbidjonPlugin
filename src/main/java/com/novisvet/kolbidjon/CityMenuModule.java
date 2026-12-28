@@ -289,18 +289,19 @@ public class CityMenuModule implements Listener {
                 "§e▶ Клик — нанять жителя рядом"
         ));
 
-        // Slot 24: Guard Golem
+        // Slot 24: Guard Golems 2.0
         int guardCap = districts != null ? districts.getCityGuardCap(cityId) : 1;
+        int guardCount = plugin.getCityGuardModule() != null ? plugin.getCityGuardModule().countCityGuards(cityId) : 0;
         int guardCost = districts != null ? districts.getGuardCost() : 20;
         inv.setItem(24, makeItem(
                 Material.IRON_CHESTPLATE,
                 "§9§lСтража города (" + type.getGuardLabel() + ")",
-                "§7Призвать Железного Стража для защиты",
-                "§7территории от монстров и набегов.",
-                "§7Лимит големов: §f" + guardCap + " §8(увеличивается «Крепостью»)",
-                "§7Цена: §e" + guardCost + " изумр.",
+                "§7Управление Железными Стражами города:",
+                "§7посты по координатам, патруль границ и железо.",
+                "§7Гарнизон: §e" + guardCount + "/" + guardCap + " §8(увеличивается «Крепостью»)",
+                "§7Найм нового: §e" + guardCost + " изумр.",
                 "",
-                isManager ? "§e▶ Клик — призвать стража" : "§8Только руководство города"
+                "§e▶ Клик — открыть меню стражи"
         ));
 
         // Slot 25: Quest
@@ -721,8 +722,12 @@ public class CityMenuModule implements Listener {
                 openMainMenu(player, cityId);
             }
             case 24 -> {
-                sultanate.handleCommand(player, new String[]{"guard"});
-                openMainMenu(player, cityId);
+                if (plugin.getCityGuardModule() != null) {
+                    plugin.getCityGuardModule().openCityGuardsMenu(player, cityId);
+                } else {
+                    sultanate.handleCommand(player, new String[]{"guard"});
+                    openMainMenu(player, cityId);
+                }
             }
             case 25 -> {
                 sultanate.handleCommand(player, new String[]{"quest", "turnin"});

@@ -151,6 +151,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     private CityMerchantModule cityMerchantModule;
     private CitySurveyorModule citySurveyorModule;
     private CityAnthemModule cityAnthemModule;
+    private CityGuardModule cityGuardModule;
     private StructureModule structureModule;
     private MysteryModule mysteryModule;
     private NpcAiModule npcAiModule;
@@ -180,6 +181,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
     public CityMerchantModule getCityMerchantModule() { return cityMerchantModule; }
     public CitySurveyorModule getCitySurveyorModule() { return citySurveyorModule; }
     public CityAnthemModule getCityAnthemModule() { return cityAnthemModule; }
+    public CityGuardModule getCityGuardModule() { return cityGuardModule; }
     public StructureModule getStructureModule() { return structureModule; }
     public MysteryModule getMysteryModule() { return mysteryModule; }
     public NpcAiModule getNpcAiModule() { return npcAiModule; }
@@ -529,6 +531,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cityMerchantModule = new CityMerchantModule(this, sultanateModule, cityDiplomacyModule);
         citySurveyorModule = new CitySurveyorModule(this, sultanateModule, cityDistrictModule, cityDiplomacyModule, cityMenuModule);
         cityAnthemModule = new CityAnthemModule(this, sultanateModule);
+        cityGuardModule = new CityGuardModule(this, sultanateModule, cityDistrictModule);
         sultanateModule.setExtensions(cityDistrictModule, cityDiplomacyModule);
         sultanateModule.setMenuModule(cityMenuModule);
         structureModule = new StructureModule(this);
@@ -609,6 +612,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         Bukkit.getPluginManager().registerEvents(cityMerchantModule, this);
         Bukkit.getPluginManager().registerEvents(citySurveyorModule, this);
         Bukkit.getPluginManager().registerEvents(cityAnthemModule, this);
+        Bukkit.getPluginManager().registerEvents(cityGuardModule, this);
         Bukkit.getPluginManager().registerEvents(structureModule, this);
         Bukkit.getPluginManager().registerEvents(mysteryModule, this);
         Bukkit.getPluginManager().registerEvents(npcAiModule, this);
@@ -619,6 +623,7 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         cityMerchantModule.start();
         citySurveyorModule.start();
         cityAnthemModule.start();
+        cityGuardModule.start();
 
         for (String cmd : Arrays.asList("kolbidjon", "halal", "dua", "quran", "arabic", "saints", "namaz", "tawba", "islam", "zakat", "pillars", "mosque", "shaitan", "war", "music", "religion", "church", "prayer", "city", "sultan", "guide", "discoveries", "vanish", "limbo", "rvote")) {
             if (getCommand(cmd) != null) {
@@ -773,6 +778,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (cityAnthemModule != null) {
             cityAnthemModule.stop();
+        }
+        if (cityGuardModule != null) {
+            cityGuardModule.stop();
         }
         if (smartMobAiModule != null) {
             smartMobAiModule.stopTasks();

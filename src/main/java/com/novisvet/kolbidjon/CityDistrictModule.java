@@ -768,6 +768,9 @@ public class CityDistrictModule implements Listener {
     }
 
     private int countCityGuards(String cityId) {
+        if (plugin.getCityGuardModule() != null) {
+            return plugin.getCityGuardModule().countCityGuards(cityId);
+        }
         int count = 0;
         for (World world : Bukkit.getWorlds()) {
             for (IronGolem golem : world.getEntitiesByClass(IronGolem.class)) {
