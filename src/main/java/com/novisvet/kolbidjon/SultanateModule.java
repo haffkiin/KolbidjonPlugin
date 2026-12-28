@@ -61,6 +61,7 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -831,6 +832,122 @@ public class SultanateModule implements Listener, TabCompleter {
 
     private double getBedHeight() {
         return Math.max(4.0, Math.min(getCityHeight(), plugin.getConfig().getDouble("sultanate.bed-height", 32.0)));
+    }
+
+    public boolean isNaturalGrowthEnabled() {
+        return plugin.getConfig().getBoolean("sultanate.natural-growth-enabled", true);
+    }
+
+    public int getNaturalGrowthMax() {
+        return Math.max(0, plugin.getConfig().getInt("sultanate.natural-growth-max", 18));
+    }
+
+    public double getNaturalGrowthChance() {
+        return Math.max(0.0, Math.min(1.0, plugin.getConfig().getDouble("sultanate.natural-growth-chance", 0.25)));
+    }
+
+    public int getCityNaturalGrowthLimit(String cityId) {
+        return computeNaturalGrowthLimit(getCityVillagerCap(cityId), getNaturalGrowthMax());
+    }
+
+    public int getCityBedCount(String cityId) {
+        Location center = getCityLocation(cityId, "center");
+        if (center == null || center.getWorld() == null) return 0;
+        return scanBedsNear(cityId, center);
+    }
+
+    public static long packChunkKey(int cx, int cz) {
+        return (((long) cx) << 32) | (cz & 0xffffffffL);
+    }
+
+    public static int unpackChunkX(long key) {
+        return (int) (key >> 32);
+    }
+
+    public static int unpackChunkZ(long key) {
+        return (int) key;
+    }
+
+    /**
+     * Collects all unique chunk keys to scan for city beds: the legacy square around the center
+     * plus every owned chunk of the city in the same world.
+     */
+    public static Set<Long> collectBedScanChunkKeys(int centerBlockX, int centerBlockZ, int bedRadius,
+                                                    Collection<String> cityChunks, String worldName) {
+        Set<Long> keys = new LinkedHashSet<>();
+        int r = Math.max(0, bedRadius);
+        int minChunkX = (centerBlockX - r) >> 4;
+        int maxChunkX = (centerBlockX + r) >> 4;
+        int minChunkZ = (centerBlockZ - r) >> 4;
+        int maxChunkZ = (centerBlockZ + r) >> 4;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                keys.add(packChunkKey(cx, cz));
+            }
+        }
+        if (cityChunks != null && worldName != null) {
+            for (String raw : cityChunks) {
+                if (raw == null) continue;
+                String[] parts = raw.split(":");
+                if (parts.length != 3 || !worldName.equals(parts[0])) continue;
+                try {
+                    int cx = Integer.parseInt(parts[1]);
+                    int cz = Integer.parseInt(parts[2]);
+                    keys.add(packChunkKey(cx, cz));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * Checks whether a bed head block belongs to the city's population bed count.
+     * Beds inside any owned chunk count within cityHeight; beds outside owned chunks only count
+     * within the legacy bedRadius/bedHeight box around the center.
+     */
+    public static boolean isBedCountedForCity(boolean inOwnedChunk, int bedX, int bedY, int bedZ,
+                                              int centerX, int centerY, int centerZ,
+                                              int bedRadius, int bedHeight, int cityHeight) {
+        int dy = Math.abs(bedY - centerY);
+        if (inOwnedChunk) {
+            return dy <= Math.max(4, cityHeight);
+        }
+        return Math.abs(bedX - centerX) <= Math.max(0, bedRadius)
+                && Math.abs(bedZ - centerZ) <= Math.max(0, bedRadius)
+                && dy <= Math.max(4, bedHeight);
+    }
+
+    public static int computeNaturalGrowthLimit(int cityVillagerCap, int configuredMax) {
+        if (cityVillagerCap <= 0 || configuredMax <= 0) return 0;
+        return Math.min(cityVillagerCap, configuredMax);
+    }
+
+    public static boolean shouldSpawnNaturalVillager(boolean growthEnabled, int totalVillagers, int beds,
+                                                     int growthLimit, int trust, double roll, double chance) {
+        if (!growthEnabled || totalVillagers <= 0 || growthLimit <= 0) return false;
+        if (totalVillagers >= growthLimit) return false;
+        if (beds <= totalVillagers) return false;
+        if (trust < 40) return false;
+        double clampedChance = Math.max(0.0, Math.min(1.0, chance));
+        return clampedChance > 0.0 && roll >= 0.0 && roll < clampedChance;
+    }
+
+    public static String formatGrowthStatusLine(boolean growthEnabled, int villagers, int beds,
+                                                int growthLimit, int trust) {
+        if (!growthEnabled || growthLimit <= 0) {
+            return "§7Рост: §cвыкл.";
+        }
+        if (villagers >= growthLimit) {
+            return "§7Рост: §aмакс. (" + growthLimit + ")";
+        }
+        if (trust < 40) {
+            return "§7Рост: §eнужно доверие ≥40";
+        }
+        if (beds > villagers) {
+            return "§7Рост: §aидёт §7(до " + growthLimit + ")";
+        }
+        return "§7Рост: §eнужно >" + villagers + " кроватей";
     }
 
     private double getMinCityDistance() {
@@ -1727,7 +1844,7 @@ public class SultanateModule implements Listener, TabCompleter {
                 }
             }
             if (total == 0) continue;
-            int beds = scanBedsNear(center);
+            int beds = scanBedsNear(cityId, center);
 
             Location barnLoc = getCityLocation(cityId, "barn");
             Location treasLoc = getTreasuryChestLocation(cityId);
@@ -1773,8 +1890,10 @@ public class SultanateModule implements Listener, TabCompleter {
                         }
                     }
                 }
-                // Honest population growth if beds > total and food plenty
-                if (total < 18 && beds > total && trust >= 40 && random.nextInt(4) == 0) {
+                // Honest population growth if beds > total and food plenty (respects owned chunks & config limits)
+                int growthLimit = getCityNaturalGrowthLimit(cityId);
+                if (shouldSpawnNaturalVillager(isNaturalGrowthEnabled(), total, beds, growthLimit, trust,
+                        random.nextDouble(), getNaturalGrowthChance())) {
                     Location spawn = findSafeSpawnNear(center);
                     Villager newborn = (Villager) center.getWorld().spawnEntity(spawn, EntityType.VILLAGER);
                     ensureCitizenIdentity(newborn, cityId);
@@ -1831,34 +1950,46 @@ public class SultanateModule implements Listener, TabCompleter {
         return remaining == 0;
     }
 
-    private int scanBedsNear(Location center) {
+    private int scanBedsNear(String cityId, Location center) {
         World w = center.getWorld();
         if (w == null) return 0;
         int radius = (int) Math.ceil(getBedRadius());
-        int height = (int) Math.ceil(getBedHeight());
-        int minChunkX = (center.getBlockX() - radius) >> 4;
-        int maxChunkX = (center.getBlockX() + radius) >> 4;
-        int minChunkZ = (center.getBlockZ() - radius) >> 4;
-        int maxChunkZ = (center.getBlockZ() + radius) >> 4;
+        int bedHeight = (int) Math.ceil(getBedHeight());
+        int cityHeight = (int) Math.ceil(getCityHeight());
+        Set<String> ownedRaw = cityId != null ? getCityChunks(cityId) : Collections.emptySet();
+        Set<Long> ownedKeys = new java.util.HashSet<>();
+        for (String raw : ownedRaw) {
+            if (raw == null) continue;
+            String[] parts = raw.split(":");
+            if (parts.length != 3 || !w.getName().equals(parts[0])) continue;
+            try {
+                ownedKeys.add(packChunkKey(Integer.parseInt(parts[1]), Integer.parseInt(parts[2])));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        Set<Long> scanChunks = collectBedScanChunkKeys(
+                center.getBlockX(), center.getBlockZ(), radius, ownedRaw, w.getName());
         int beds = 0;
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                if (!w.isChunkLoaded(chunkX, chunkZ)) continue;
-                for (BlockState state : w.getChunkAt(chunkX, chunkZ).getTileEntities()) {
-                    if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
-                    Location bed = state.getLocation();
-                    if (Math.abs(bed.getBlockX() - center.getBlockX()) > radius) continue;
-                    if (Math.abs(bed.getBlockZ() - center.getBlockZ()) > radius) continue;
-                    int dy = bed.getBlockY() - center.getBlockY();
-                    if (dy < -height || dy > height) continue;
-                    beds++;
+        for (long key : scanChunks) {
+            int chunkX = unpackChunkX(key);
+            int chunkZ = unpackChunkZ(key);
+            if (!w.isChunkLoaded(chunkX, chunkZ)) continue;
+            boolean inOwnedChunk = ownedKeys.contains(key);
+            for (BlockState state : w.getChunkAt(chunkX, chunkZ).getTileEntities()) {
+                if (!(state.getBlockData() instanceof Bed bedData) || bedData.getPart() != Bed.Part.HEAD) continue;
+                Location bed = state.getLocation();
+                if (!isBedCountedForCity(inOwnedChunk, bed.getBlockX(), bed.getBlockY(), bed.getBlockZ(),
+                        center.getBlockX(), center.getBlockY(), center.getBlockZ(),
+                        radius, bedHeight, cityHeight)) {
+                    continue;
                 }
+                beds++;
             }
         }
         if (beds == 0) {
             // Fallback is deliberately capped: the normal path reads loaded chunk tile entities.
             // A full 97x97x65 brute-force scan every 90s was a measurable lag spike.
-            beds = scanBedsByBlocks(center, Math.min(radius, 24), Math.min(height, 16));
+            beds = scanBedsByBlocks(center, Math.min(radius, 24), Math.min(bedHeight, 16));
         }
         return beds;
     }
@@ -2762,6 +2893,9 @@ public class SultanateModule implements Listener, TabCompleter {
             int chunkCount = getCityChunkCount(cityId);
             int villagersCount = getCityVillagerCount(cityId);
             int villagerCap = getCityVillagerCap(cityId);
+            int bedsCount = getCityBedCount(cityId);
+            int growthLimit = getCityNaturalGrowthLimit(cityId);
+            String growthStatus = formatGrowthStatusLine(isNaturalGrowthEnabled(), villagersCount, bedsCount, growthLimit, trust);
             int nextChunkPrice = getNextChunkPrice(cityId);
             int treasury = getCityTreasury(cityId);
             int level = diplomacyModule != null ? diplomacyModule.getCityLevel(cityId) : 1;
@@ -2784,6 +2918,7 @@ public class SultanateModule implements Listener, TabCompleter {
             player.sendMessage("§aБонус типа: §f" + type.getBonusDescription());
             player.sendMessage("§aСчастье: §f" + happiness + "% §7| §2Казна: §a" + treasury + " изумр. §7| §bРайонов: §f" + distinctDistricts);
             player.sendMessage("§bЧанки: §f" + chunkCount + " §7(след.: §a" + nextChunkPrice + " изумр.§7) §7| §eЖители: §f" + villagersCount + "/" + villagerCap);
+            player.sendMessage("§dКровати: §f" + bedsCount + " §7| " + growthStatus);
             player.sendMessage("§eВера: §f" + ReligionModule.Faith.fromString(faith).getDisplay() + " §7| §aДоверие: §f" + trust + " §7| §eДанники: §f" + vassals + "/" + maxVassals(cityId));
             player.sendMessage("§dСоюзники: §f" + (allies.isEmpty() ? "нет" : String.join(", ", allies)));
             player.sendMessage("§7Меню: §e/city §7| Карта: §f/city map §7| Чанк: §f/city buychunk §7| Стиль: §f/city type");

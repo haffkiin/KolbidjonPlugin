@@ -52,7 +52,10 @@ public class ServerGuideCheck {
         assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("голосовой чат моды voxy")), "моды/голос -> server_tech");
         assertEquals("server_tech", idOf(ServerGuideCatalog.findTopic("кастомная пластинка гимн города youtube")), "пластинки/гимн -> server_tech");
         assertEquals("restart", idOf(ServerGuideCatalog.findTopic("голосование rvote рестарт")), "рестарт -> restart");
+        assertEquals("villagers", idOf(ServerGuideCatalog.findTopic("рост населения кровати плодятся жители")), "рост населения -> villagers");
         assertTrue(ServerGuideCatalog.findTopic("абракадабра12345") == null, "Unknown gibberish -> null");
+        ServerGuideCatalog.Topic villagers = ServerGuideCatalog.byId("villagers");
+        assertTrue(villagers != null && villagers.lines().stream().anyMatch(l -> l.contains("Рост населения") && l.contains("чанкам")), "villagers must document city-wide bed growth");
         ServerGuideCatalog.Topic tech = ServerGuideCatalog.byId("server_tech");
         assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/cd create remote")), "server_tech must document /cd create remote");
         assertTrue(tech != null && tech.lines().stream().anyMatch(l -> l.contains("/city anthem")), "server_tech must document /city anthem");

@@ -12,7 +12,7 @@
 - **Телепорты отключены:** `/city home` и `/city visit` не телепортируют, а выводят координаты `X, Y, Z` и расстояние до города.
 - **6 типов государств:** Султанат (`§6`), Королевство (`§b`), Республика (`§a`), Вольный город (`§e`), Цитадель (`§9`), Империя (`§5`).
 - **Карта межевания (`CitySurveyorModule`):** крафт `Бумага + Компас` или `/city surveyor` — живая 2D-карта `15×15` чанков прямо в руке, 3D-подсветка текущего чанка и периметра городов рядом, интерактивная GUI-карта `9×5` (`/city map`) с покупкой чанков в 1 клик.
-- **Территория, районы и перки (без приватов для игроков):** `sultanate.territory-protection: false` по умолчанию — никаких приватов блоков, сундуков, воронок, поводков на заборах, жителей, ядер ДЦ и подарков. Стартовые `3×3` чанка, покупка примыкающих (`24 + 8 × доп.`), 6 районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), перки уровней 1–5, защита городов от спавна монстров (+ буфер 1 чанка и `blockLight >= 8`), цветные теги в Tab/чате, `BossBar` на набеги, ночной комендантский час для жителей и Магистра Тарика.
+- **Территория, районы и перки (без приватов для игроков):** `sultanate.territory-protection: false` по умолчанию — никаких приватов блоков, сундуков, воронок, поводков на заборах, жителей, ядер ДЦ и подарков. Стартовые `3×3` чанка, покупка примыкающих (`24 + 8 × доп.`), 6 районов (`residential`, `farm`, `market`, `workshop`, `fort`, `park`), перки уровней 1–5, защита городов от спавна монстров (+ буфер 1 чанка и `blockLight >= 8`), цветные теги в Tab/чате, `BossBar` на набеги, ночной комендантский час для жителей и Магистра Тарика, а также подсчёт кроватей для естественного роста населения по **всем купленным чанкам города** (`sultanate.natural-growth-*`, статус кроватей и роста виден в `/city` и `/city info`).
 
 ---
 
@@ -67,10 +67,10 @@
 
 ---
 
-## 6. Карта исходников (42 класса) и автотестов (35 проверок)
+## 6. Карта исходников (45 классов) и автотестов (42 проверки)
 
-- **Ядро и инфраструктура (8):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`), `StackSizeModule` (`StackSizeCheck`), `FenceLeadModule` (`FenceLeadCheck`)
-- **Города и экономика (10):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
+- **Ядро и инфраструктура (9):** `KolbidjonPlugin`, `ActionBarManager` (`Wave12UxAndFixesCheck`), `WorldPoint` (`WorldPointCheck`), `ServerTransferModule` (`ServerTransferCheck`), `VanishModule` (`VanishCheck`), `CraftingQolModule` (`CraftingQolCheck`), `StackSizeModule` (`StackSizeCheck`), `FenceLeadModule` (`FenceLeadCheck`), `ServerGuideCatalog` (`ServerGuideCheck`)
+- **Города и экономика (12):** `CityGovernance` (`CityGovernanceCheck`), `CityMenuModule`, `CitySurveyorModule` (`CitySurveyorCheck`), `CityAnthemModule` (`CityAnthemCheck`), `CityGuardModule` (`CityGuardCheck`), `SultanateModule` (`VillagerBedAndLeadCheck`, `CityPopulationGrowthCheck`, `CityRaidAndDoorsCheck`, `Wave3PolishCheck`, `Wave4GameplayCheck`), `CityDistrictModule` (`CityDistrictCheck`), `CityDiplomacyAndEventsModule` (`CityDiplomacyCheck`), `CouncilLayout` (`CouncilLayoutLoreCheck`), `VillagerWorkModule` (`VillagerWorkCheck`), `CityMerchantModule` (`CityMerchantCheck`), `SiliconValleyModule` (`SiliconValleyCheck`)
 - **Предметы и Новый год (4):** `KolbidjonItemsModule` (`KolbidjonItemsCheck`), `NewYearModule` (`NewYearCheck`), `DedMorozModule` (`DedMorozCheck`), `CocaineModule` (`CocaineCheck`)
 - **Религии (4):** `ReligionModule`, `PathBalance` (`PathBalanceCheck`), `PathAid`, `ChapelTemptation` (`ChapelTemptationCheck`)
 - **Постройки мира (6):** `StructureModule` (`LandmarkCheck`, `StructureWinterAndCleanCheck`), `CaravanseraiLayout`, `CaravanseraiTrail` (`CaravanseraiCheck`), `ChapelLayout`, `ShrineLayout` (`ShrineLayoutLoreCheck`), `OasisTemplate`

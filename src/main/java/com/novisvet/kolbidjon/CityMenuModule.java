@@ -180,6 +180,8 @@ public class CityMenuModule implements Listener {
         int nextChunkPrice = sultanate.getNextChunkPrice(cityId);
         int villagers = sultanate.getCityVillagerCount(cityId);
         int villagerCap = sultanate.getCityVillagerCap(cityId);
+        int beds = sultanate.getCityBedCount(cityId);
+        int growthLimit = sultanate.getCityNaturalGrowthLimit(cityId);
         int recruitCost = sultanate.getVillagerRecruitCost(cityId);
         int distinctDistricts = districts != null ? districts.getDistinctDistrictCount(cityId) : 0;
         int trust = plugin.getConfig().getInt("cities." + cityId + ".trust", 50);
@@ -202,6 +204,8 @@ public class CityMenuModule implements Listener {
         passportLore.add("§aСчастье: §f" + happiness + "% §8| §eДоверие: §f" + trust);
         passportLore.add("§2Казна: §a" + treasury + " изумр. §8| §bРайонов: §f" + distinctDistricts);
         passportLore.add("§bЧанки: §f" + chunks + " §8| §eЖители: §f" + villagers + "/" + villagerCap);
+        passportLore.add("§dКровати: §f" + beds + " §8| "
+                + SultanateModule.formatGrowthStatusLine(sultanate.isNaturalGrowthEnabled(), villagers, beds, growthLimit, trust));
         passportLore.add("");
         passportLore.add("§aБонус типа: §f" + type.getBonusDescription());
         passportLore.add("§6Перк уровня: §f" + CityDiplomacyAndEventsModule.levelPerkDescription(level));

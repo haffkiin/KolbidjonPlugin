@@ -386,6 +386,9 @@ public class KolbidjonPlugin extends JavaPlugin implements Listener, CommandExec
         getConfig().addDefault("sultanate.city-height", 64.0);
         getConfig().addDefault("sultanate.bed-radius", 48.0);
         getConfig().addDefault("sultanate.bed-height", 32.0);
+        getConfig().addDefault("sultanate.natural-growth-enabled", true);
+        getConfig().addDefault("sultanate.natural-growth-max", 18);
+        getConfig().addDefault("sultanate.natural-growth-chance", 0.25);
         getConfig().addDefault("sultanate.min-city-distance", 260.0);
         getConfig().addDefault("sultanate.claim-spacing", 160.0);
         getConfig().addDefault("sultanate.economy-radius", 160.0);
